@@ -350,43 +350,43 @@ def test_failed_initial_discovery_is_not_cached(
     assert len(slots) == 5
 
 
-def test_find_empty_slot_searches_from_start_without_reserving(tmp_path: Path) -> None:
+def test_find_empty_searches_from_start_without_reserving(tmp_path: Path) -> None:
     directory = SavesDir(tmp_path)
     assert len(directory.slots) == 3
     for number in (0, 2, 3):
         (tmp_path / f'{number}.celeste').write_bytes(b'corrupt but occupied')
     (tmp_path / '1-modsavedata.celeste').write_bytes(b'companion only')
-    assert directory.find_empty_slot(0) == SaveSlot(tmp_path, 1)
-    assert directory.find_empty_slot() == SaveSlot(tmp_path, 1)
-    assert directory.find_empty_slot(1) == SaveSlot(tmp_path, 1)
-    assert directory.find_empty_slot(2) == SaveSlot(tmp_path, 4)
-    assert directory.find_empty_slot(100) == SaveSlot(tmp_path, 100)
-    assert directory.find_empty_slot(2) == directory.find_empty_slot(2)
+    assert directory.slots.find_empty(0) == SaveSlot(tmp_path, 1)
+    assert directory.slots.find_empty() == SaveSlot(tmp_path, 1)
+    assert directory.slots.find_empty(1) == SaveSlot(tmp_path, 1)
+    assert directory.slots.find_empty(2) == SaveSlot(tmp_path, 4)
+    assert directory.slots.find_empty(100) == SaveSlot(tmp_path, 100)
+    assert directory.slots.find_empty(2) == directory.slots.find_empty(2)
     assert len(directory.slots) == 3
     assert not (tmp_path / '4.celeste').exists()
-    assert not SavesDir(tmp_path / 'missing').find_empty_slot(6)
-    assert SavesDir(tmp_path / 'missing').find_empty_slot() == SaveSlot(tmp_path / 'missing', 0)
+    assert not SavesDir(tmp_path / 'missing').slots.find_empty(6)
+    assert SavesDir(tmp_path / 'missing').slots.find_empty() == SaveSlot(tmp_path / 'missing', 0)
     assert not (tmp_path / 'missing').exists()
 
 
 @pytest.mark.parametrize('start', [-1, -2, True, 1.0])
-def test_find_empty_slot_rejects_invalid_start(start: object, tmp_path: Path) -> None:
+def test_find_empty_rejects_invalid_start(start: object, tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        SavesDir(tmp_path).find_empty_slot(start)  # pyright: ignore[reportArgumentType]
+        SavesDir(tmp_path).slots.find_empty(start)  # pyright: ignore[reportArgumentType]
 
 
-def test_find_empty_slot_does_not_coerce_text_start(tmp_path: Path) -> None:
+def test_find_empty_does_not_coerce_text_start(tmp_path: Path) -> None:
     with pytest.raises(TypeError):
-        SavesDir(tmp_path).find_empty_slot('1')  # pyright: ignore[reportArgumentType]
+        SavesDir(tmp_path).slots.find_empty('1')  # pyright: ignore[reportArgumentType]
 
 
-def test_find_empty_slot_does_not_hide_wrong_file_types_or_access_errors(
+def test_find_empty_does_not_hide_wrong_file_types_or_access_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     directory = SavesDir(tmp_path)
     (tmp_path / '0.celeste').mkdir()
     with pytest.raises(ValueError, match='main save file'):
-        directory.find_empty_slot(0)
+        directory.slots.find_empty(0)
     original = Path.lstat
 
     def denied(path: Path) -> os.stat_result:
@@ -396,7 +396,7 @@ def test_find_empty_slot_does_not_hide_wrong_file_types_or_access_errors(
 
     monkeypatch.setattr(Path, 'lstat', denied)
     with pytest.raises(PermissionError):
-        directory.find_empty_slot(1)
+        directory.slots.find_empty(1)
 
 
 @pytest.mark.parametrize('backup', (False, True))

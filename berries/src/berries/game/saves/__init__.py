@@ -30,6 +30,7 @@ from .progress.map import MapProgress as MapProgress
 from .progress.map import PersonalBests as PersonalBests
 from .progress.map_ref import MapRef as MapRef
 from .progress.members import CampaignMembers as CampaignMembers
+from .progress.members import CombinedLevelIndex as CombinedLevelIndex
 from .progress.members import LevelIndex as LevelIndex
 from .progress.members import LevelMembers as LevelMembers
 from .progress.session import Session as Session

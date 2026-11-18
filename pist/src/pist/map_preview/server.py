@@ -24,6 +24,7 @@ from pist import entity_stats, map_names
 from pist.paths import PIST_DIR
 from pist.routes import models as routes
 from pist.routes.store import RouteStore
+from pist.timing import observe_map_decode, timed, timed_async
 
 
 class MapPreviewMode(StrEnum):
@@ -188,6 +189,7 @@ class MapPreview:
             on_map_warning=on_map_warning,
             entity_rules=classification_rules,
             entrance_rules=entrance_rules,
+            observe_decode=observe_map_decode,
         )
         self._route_store = route_store
         self._on_route_saved = on_route_saved
@@ -229,6 +231,7 @@ class MapPreview:
         """Serialize the current page with the browser protocol's field aliases."""
         return web.json_response(self._state_data().model_dump(by_alias=True, exclude_none=True))
 
+    @timed
     def _state_data(self) -> _MapPreviewStateResp:
         page = self._navigation.current
         cumulative_times = page.first_clear_cumulative_times
@@ -322,6 +325,7 @@ class MapPreview:
             summary=summary,
         )
 
+    @timed_async
     async def _open(self, req: web.Request) -> web.Response:
         try:
             target_sid = OpenMapReq.model_validate(await req.json()).target_sid
@@ -391,6 +395,7 @@ class MapPreview:
         self._navigation.home()
         return self._state_response()
 
+    @timed_async
     async def _save(self, req: web.Request) -> web.Response:
         if self._read_only:
             return web.json_response({'error': '只读预览不能保存路线。'}, status=400)

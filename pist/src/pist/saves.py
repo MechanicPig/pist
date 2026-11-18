@@ -16,6 +16,7 @@ from berries.game.saves.paths import mod_save_path, settings_dir
 from berries.game.saves.progress.map import MapProgress
 from berries.game.saves.slot import SaveSlot
 from berries.map_entity_id import MapEntityID
+from pist.timing import Measurement, annotate, timed
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +81,11 @@ class SaveProgress:
             pending = self.collab.sessions.get(sid)
             if pending is None:
                 return False
-            session = pending.session
+            session = pending.get_session(
+                observe_decode=lambda xml_length: Measurement(
+                    'save.collab_session.decode', min_ms=50, xml_length=xml_length
+                )
+            )
             return session.in_level and session.side is side
         except ValueError as cause:
             error = ValueError(
@@ -112,7 +117,9 @@ class SaveProgressReader:
         except OSError as cause:
             raise ValueError(f'无法枚举存档目录（{self.directory.path}）：{cause}') from cause
 
+    @timed
     def load(self, number: int) -> SaveProgress:
+        annotate(slot=number)
         if number < 0:
             raise ValueError('Pist records require an ordinary non-negative save slot number.')
         collab_path = mod_save_path(self.directory.path, number, 'CollabUtils2')
@@ -148,10 +155,13 @@ class SaveProgressReader:
             raise ValueError(
                 f'无法读取存档 {number} 的地图进度（{self.directory.path}）：{details}'
             ) from cause
+        annotate(maps=len(stats))
         return SaveProgress(number, stats, current, collab, collab_path)
 
+    @timed
     def load_first_clear(self, number: int) -> EndersBlenderSave | None:
         """Read optional first-clear data only when opening a preview."""
+        annotate(slot=number)
         path = mod_save_path(self.directory.path, number, 'EndersBlender')
         try:
             return SaveSlot(self.directory.path, number).mod(EndersBlenderSave)

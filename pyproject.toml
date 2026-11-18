@@ -17,11 +17,13 @@ members = ["berries", "pist"]
 [tool.pytest.ini_options]
 testpaths = ["berries/tests", "pist/tests", "tests"]
 pythonpath = ["tests"]
+filterwarnings = ["default::DeprecationWarning", "default::PendingDeprecationWarning"]
 
 [tool.pyright]
 include = ["berries/src", "berries/tests", "pist/src/pist", "pist/tests", "tests", "examples"]
 exclude = [".pist", ".venv"]
 typeCheckingMode = "standard"
+reportDeprecated = "warning"
 reportUnusedCallResult = "none"
 executionEnvironments = [
     { root = "berries/src", reportUnusedCallResult = "warning" },

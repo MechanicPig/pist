@@ -8,7 +8,11 @@ from berries.entities.rules import EntityRules
 from berries.game.binmap import AttrValue, BinMap
 from berries.map_entity_id import MapEntityID
 
-type VariantReview = Callable[[str, Mapping[str, AttrValue], Mapping[str, AttrValue]], bool]
+from .audit.models import VariantObservation
+
+type VariantReview = Callable[
+    [str, Mapping[str, AttrValue], Mapping[str, AttrValue]], VariantObservation | bool
+]
 type VariantReviewLoader = Callable[[frozenset[str]], VariantReview | None]
 
 
@@ -22,8 +26,22 @@ class UnreviewedCollectedEntity:
     meta: dict[str, AttrValue] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class CollectedEntityRuleMismatch:
+    """A confirmed pickup classification differs from the active rule."""
+
+    collected_id: MapEntityID
+    entity_name: str
+    attrs: dict[str, AttrValue]
+    confirmed_kind: str | None
+    rule_kind: str | None
+    meta: dict[str, AttrValue] | None = None
+
+
 type CollectedEntityReviewIssue = (
-    classification.CollectedEntityRuleIssue | UnreviewedCollectedEntity
+    classification.CollectedEntityRuleIssue
+    | UnreviewedCollectedEntity
+    | CollectedEntityRuleMismatch
 )
 
 
@@ -35,7 +53,7 @@ def collected_entity_review_issues(
     needs_variant_review: VariantReview | None = None,
     variant_review_loader: VariantReviewLoader | None = None,
 ) -> tuple[CollectedEntityReviewIssue, ...]:
-    """Combine public pickup-rule issues with unresolved human-review variants.
+    """Combine pickup-rule issues with pending reviews and classification mismatches.
 
     Native saves only identify strawberry-style pickups as ``room:id``.  A missing
     map entity usually means the map was updated since the save was written, while
@@ -53,16 +71,33 @@ def collected_entity_review_issues(
     issues: list[CollectedEntityReviewIssue] = []
     for check in checks:
         entity = check.entity
-        if (
-            entity is not None
-            and needs_variant_review is not None
-            and needs_variant_review(entity.name, entity.attrs, check.meta)
-        ):
+        outcome = (
+            needs_variant_review(entity.name, entity.attrs, check.meta)
+            if entity is not None and needs_variant_review is not None
+            else False
+        )
+        if entity is not None and outcome is True:
             issues.append(
                 UnreviewedCollectedEntity(
                     check.collected_id,
                     entity.name,
                     entity.attrs.copy(),
+                    dict(check.meta) or None,
+                )
+            )
+        elif (
+            entity is not None
+            and isinstance(outcome, VariantObservation)
+            and check.rule is not None
+            and check.rule.kind != outcome.kind
+        ):
+            issues.append(
+                CollectedEntityRuleMismatch(
+                    check.collected_id,
+                    entity.name,
+                    entity.attrs.copy(),
+                    outcome.kind,
+                    check.rule.kind,
                     dict(check.meta) or None,
                 )
             )

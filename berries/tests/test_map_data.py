@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from pathlib import Path
 from struct import pack
 from typing import Literal
@@ -67,9 +68,17 @@ def test_map_data_reads_sources_and_allows_trailing_payload(
 def test_map_data_preserves_invalid_bin_diagnostics(
     tmp_path: Path, source: Literal['zip', 'directory', 'game']
 ) -> None:
-    loaded_map = _map_source(tmp_path, source, b'not a map')
+    data = b'not a map'
+    loaded_map = _map_source(tmp_path, source, data)
+    sizes: list[int] = []
+
+    def observe(size: int) -> nullcontext[None]:
+        sizes.append(size)
+        return nullcontext()
+
     with pytest.raises(BadMapBin):
-        map_data.load_map_data(loaded_map)
+        map_data.load_map_data(loaded_map, observe_decode=observe)
+    assert sizes == [len(data)]
     with pytest.raises(BadMapBin):
         map_data.load_map_data_from_path(_source_path(loaded_map), loaded_map.file_path)
 

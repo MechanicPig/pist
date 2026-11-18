@@ -31,12 +31,12 @@ type _SaveState = tuple[Duration, int, int, bool, tuple[_CampaignState, ...]]
 
 
 @pytest.mark.parametrize('same_candidate', [False, True])
-@pytest.mark.parametrize('copied_mods', [False, True])
+@pytest.mark.parametrize('copied_save', [False, True])
 def test_root_install_rejects_shared_actual_target_before_any_member_or_marker_change(
-    same_candidate: bool, copied_mods: bool
+    same_candidate: bool, copied_save: bool
 ) -> None:
     first, second, independent = MainSave(), MainSave(), MainSave()
-    second.install_mod_progress(copy(first.mods) if copied_mods else first.mods)
+    second.install_mod_progress(copy(first) if copied_save else first)
     left = CampaignProgress('Pack', [LevelProgress('Pack/First')])
     right = left if same_candidate else CampaignProgress('Pack', [LevelProgress('Pack/Second')])
     separate = CampaignProgress('Pack', [LevelProgress('Pack/Independent')])
@@ -218,7 +218,7 @@ def test_related_index_refusal_does_not_commit_any_root(move: bool) -> None:
     assert area is not None
     area.set('SID', _SID)
     observer = MainSave.fromstring(etree.tostring(root), strict=False)
-    observer.install_mod_progress(target.mods)
+    observer.install_mod_progress(target)
     views = source.flat_levels, target.flat_levels, observer.flat_levels
     before_views = tuple(dict(view) for view in views)
     before = _state(source), _state(target), _state(observer)

@@ -19,6 +19,7 @@ from pist.records.sync import (
     RecordSyncConflict,
     RecordSyncService,
 )
+from pist.routes.models import MapRoute
 from pist.smartsheet.fields import load_sheet_fields
 from pist.smartsheet.models import FieldType
 from pist.smartsheet.report import ManualRecordField, manual_fields_for_schema
@@ -97,14 +98,15 @@ class RecordEditorController:
             if observed is not None and not supported.issues(observed)
             else self.manual_fields
         )
-        edited = await self._dialog(factory(record, fields))
+        editor = factory(record, fields)
+        edited = await self._dialog(editor)
         if edited is None:
             return
         if self.service is None and not self.remote_requested:
-            self._local(edited)
+            self._local(edited, route=editor.route)
             return
         try:
-            saved = self.store.load(self.store.save(edited))
+            saved = self.store.load(self.store.save(edited, route=editor.route))
         except (RecordStorageError, ValueError) as error:
             self.app.notify(str(error), severity='error')
             return
@@ -244,10 +246,18 @@ class RecordEditorController:
         if self.service is None:
             self._local(record)
             return False
+        written = False
+
+        def confirming() -> None:
+            nonlocal written
+            written = True
+            if not quiet:
+                self.app.notify(f'记录 {record.record_number or "未编号"} 远端已写入，后台确认中。')
+
         while True:
             try:
                 if batch is None:
-                    result = await self.service.save(record, check)
+                    result = await self.service.save(record, check, on_confirming=confirming)
                 else:
                     assert check is not None
                     result = await batch.save(record, check)
@@ -295,8 +305,9 @@ class RecordEditorController:
                         f'本地记录 {result.record.record_number or "未编号"} 已保存并同步。'
                     )
             else:
+                message = '远端已写入，确认未完成' if written else '本地记录已保存，仍待推送'
                 self.app.notify(
-                    f'本地记录已保存，仍待推送：{result.error or "存在更新的本地修改"}',
+                    f'{message}：{result.error or "存在更新的本地修改"}',
                     severity='warning',
                 )
             return result.synced
@@ -330,9 +341,9 @@ class RecordEditorController:
             self.service.use_remote(record, check) if choice is RecordSyncChoice.REMOTE else record
         )
 
-    def _local(self, record: MapRecord) -> None:
+    def _local(self, record: MapRecord, *, route: MapRoute | None = None) -> None:
         try:
-            saved = self.store.load(self.store.save(record))
+            saved = self.store.load(self.store.save(record, route=route))
         except (RecordStorageError, ValueError) as error:
             self.app.notify(str(error), severity='error')
             return

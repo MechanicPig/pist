@@ -1,9 +1,9 @@
 """Encode campaign values and bound vanilla fields without intermediate models."""
 
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Self
 
 from lxml import etree
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from berries.game.saves.codecs import values
 
@@ -19,9 +19,17 @@ class CampaignFields(XmlFields, elements=True):
     """Validated metadata shared by domain preparation and XML output."""
 
     name: Annotated[XmlText, Xml('@Name')]
-    unlocked_levels: values.SaveCount = Field(alias='UnlockedAreas')
+    unlocked_levels: values.SaveInt = Field(alias='UnlockedAreas', ge=-1)
     total_strawberries: values.SaveCount = Field(alias='TotalStrawberries')
     poem: Annotated[list[XmlText], Xml('Poem/string')]
+
+    @model_validator(mode='after')
+    def validate_unlocked_levels(self) -> Self:
+        # Everest returns MaxArea for an unnamed campaign. ComputeBounds uses
+        # the loaded area count minus one, so an unloaded campaign writes -1.
+        if self.name and self.unlocked_levels < 0:
+            raise ValueError('Named campaigns require nonnegative UnlockedAreas.')
+        return self
 
 
 def metadata_fields(progress: CampaignProgress | VanillaProgressView) -> CampaignFields:

@@ -67,7 +67,7 @@ Assists、LastArea 与 SummitGems 使用 `Xml` 的节点 decoder／element_encod
 
 `ModSaveData` 拥有活动／回收 Campaign、safe_last_map_ref、safe_session 和 vanilla_entry，供 MainSaveData 与 ModBackupSave 共用；MainSaveData 另拥有原版 levels、unresolved_levels、poem、unlocked_levels、total_strawberries 和 vanilla_session。需要内部替换的 levels／campaigns／recycled_campaigns 使用私有属性及只读 property，不声明为冻结字段；安全会话及最后地图引用通过 Xml 路径绑定，Campaign 分区和占位项交给领域编解码。私有集合仍参与 FieldModel 的值比较和标准复制，不是另一份完整快照。vanilla／mods 分别是 VanillaProgressView／ModsProgressView，只绑定根对象，不保存第二份进度；它们没有 setter，不能整项赋值。字段和受控成员仍可通过视图编辑，变动直接反映在根模型中。
 
-集合 property 不提供 setter，防止直接换掉容器绕过索引协调；内部在预检后直接更新私有属性，不使用 object.__setattr__ 绕过 frozen。普通成员修改和 vanilla.levels 替换使用原有预检。显式安装准备好的数据使用 install_campaigns 或 install_mod_progress，后者用于恢复等整体业务操作，不替换视图本身。已持有的视图及索引保持活性。视图与索引声明为 `PrivateAttr(compare=False, copy=False)`，副本建立指向新根的视图；浅复制仍共享原有集合及进度值，深复制隔离可写数据。VanillaProgressView.snapshot() 将分散的原版字段组合为 CampaignProgress；ModsProgressView 不再提供 snapshot()，独立 Mod 数据统一由 ModSaveData 表达。需要递归隔离时显式 deepcopy 数据模型，复制视图本身不是复制进度的入口。
+集合 property 不提供 setter，防止直接换掉容器绕过索引协调；内部在预检后直接更新私有属性，不使用 object.__setattr__ 绕过 frozen。普通成员修改和 vanilla.levels 替换使用原有预检。显式安装准备好的数据使用 install_campaigns 或 install_mod_progress，后者仅接受完整 ModSaveData，用于恢复等整体业务操作，包含数据层的 vanilla_entry；ModsProgressView 不暴露这一兼容条目，也不作为安装输入，不替换视图本身。已持有的视图及索引保持活性。视图与索引声明为 `PrivateAttr(compare=False, copy=False)`，副本建立指向新根的视图；浅复制仍共享原有集合及进度值，深复制隔离可写数据。VanillaProgressView.snapshot() 将分散的原版字段组合为 CampaignProgress；ModsProgressView 不再提供 snapshot()，独立 Mod 数据统一由 ModSaveData 表达。需要递归隔离时显式 deepcopy 数据模型，复制视图本身不是复制进度的入口。
 
 ModSaveData 只持有活动 Mod 和回收区索引，MainSaveData 自己增加原版与活动 Mod 的合并索引；不通过两个私有字段先引用同一索引、再由子类覆盖来表达范围。备份的 flat_levels 和 mods.flat_levels 返回同一活视图，主存档两者范围不同。整体安装先收集全部相关索引的预检结果，再改字段并逐项应用；每个索引只处理一次，合并区冲突也不会部分安装 Mod 数据。
 
@@ -79,7 +79,7 @@ to_xml 从实际字段输出完整数据：包括原版位置 ID、Mod 进度、
 
 活动／回收 Campaign 的解码与跨 Campaign 冲突处理移入 Mod codec，返回带精确类型的构造输入字典，不创建临时根模型或索引。safe_last_map_ref 与 safe_session 使用 Xml 注解；会话输出仍调用当前安全会话编码器，保持 SID 位于数字 ID 之后的协议要求。MainSaveData 和 ModSaveData 将这些输入交给最终模型校验，再建立自身索引。成员顺序、宽松读取后的修复能力、冲突回调异常传播和两区独立性保持不变。
 
-ModSaveData 是唯一可独立持有这一组 Mod 数据的模型，整体安装接受该模型或 ModsProgressView，并沿用显式输入的引用语义。恢复备份时 deepcopy(backup).mods 提供独立数据，不再先创建快照外壳、建立临时索引再深复制。相等与复制复用 FieldModel 的字段元数据，不保留旧模型的手写比较。
+ModSaveData 是唯一可独立持有这一组 Mod 数据的模型，整体安装接受该模型及其子类，并沿用显式输入的引用语义。恢复备份时 deepcopy(backup) 提供独立数据，ModsProgressView 只投影领域进度，不承载完整文件数据的安装输入。相等与复制复用 FieldModel 的字段元数据，不保留旧模型的手写比较。
 
 ### 完整性核对与实际边界
 

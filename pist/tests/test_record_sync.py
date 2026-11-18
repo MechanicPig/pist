@@ -17,6 +17,53 @@ from pist.smartsheet.models import JsonObject, MainSheetSnapshot, SmartSheetReco
 NOW = datetime(2026, 10, 10, tzinfo=UTC)
 
 
+@pytest.mark.parametrize('failure', ('none', 'write', 'response'))
+def test_confirmation_notice_requires_an_accepted_write_and_a_schema_wait(
+    tmp_path: Path, record: MapRecord, failure: str
+) -> None:
+    store = RecordStore(tmp_path / 'records.sqlite3')
+    client = FakeSheet()
+    client.write_error = failure == 'write'
+    client.response_error = failure == 'response'
+    notices: list[str] = []
+    result = asyncio.run(
+        RecordSyncService(store, client, 'source').save(
+            record, on_confirming=lambda: notices.append('confirming')
+        )
+    )
+    assert result.synced is (failure == 'none')
+    assert notices == [] and client.field_reads == 0
+
+
+def test_confirmation_callback_error_propagates_with_remote_id_retained(
+    tmp_path: Path, record: MapRecord
+) -> None:
+    class NewOptionSheet(FakeSheet):
+        async def write_record(
+            self, snapshot: MainSheetSnapshot, values: JsonObject, *, record_id: str | None
+        ) -> SmartSheetRecord:
+            result = await super().write_record(snapshot, values, record_id=record_id)
+            result.values['状态'] = ['new-status']
+            return result
+
+    store = RecordStore(tmp_path / 'records.sqlite3')
+    client = NewOptionSheet()
+    callback_error = ValueError('notification failed')
+
+    def confirming() -> None:
+        assert store.sheet_links(1)[0].record_id == 'created'
+        assert store.sheet_add_attempts(1) == ()
+        raise callback_error
+
+    with pytest.raises(ValueError) as error:
+        asyncio.run(
+            RecordSyncService(store, client, 'source').save(record, on_confirming=confirming)
+        )
+    assert error.value is callback_error
+    assert len(client.writes) == 1 and client.field_reads == 0
+    assert store.sync_state(1) is RecordSyncState.PENDING
+
+
 def uncertain_add(
     store: RecordStore, client: FakeSheet, record: MapRecord
 ) -> tuple[RecordSyncService, MapRecord]:
@@ -25,6 +72,26 @@ def uncertain_add(
     result = asyncio.run(service.save(record, asyncio.run(service.check(record))))
     client.write_error = False
     return service, result.record
+
+
+def test_unbound_record_is_new_even_when_an_unbound_remote_row_has_the_same_name(
+    tmp_path: Path, record: MapRecord
+) -> None:
+    store = RecordStore(tmp_path / 'records.sqlite3')
+    record = store.load(store.save(record))
+    client = FakeSheet()
+    previous = encode_record_values(record, client.fields)
+    client.rows['existing-unbound'] = deepcopy(previous)
+    service = RecordSyncService(store, client, 'source')
+    check = service.check_snapshot(record, asyncio.run(client.read_main_sheet('source')))
+    assert check.remote is None and not check.issues
+    client.read_selections.clear()
+    result = asyncio.run(service.save(record))
+    assert result.synced and client.read_selections == [()]
+    assert client.writes[0][0] is None and len(client.writes) == 1
+    assert client.rows['existing-unbound'] == previous
+    assert result.record.local_id is not None
+    assert store.sheet_links(result.record.local_id)[0].record_id == 'created'
 
 
 def test_recovery_uses_submitted_identity_and_excludes_bound_rows(
@@ -44,6 +111,7 @@ def test_recovery_uses_submitted_identity_and_excludes_bound_rows(
     store.save(renamed)
     with pytest.raises(RecordAddRecoveryRequired) as error:
         asyncio.run(service.check(renamed))
+    assert client.read_selections[-1] is None
     recovery = error.value.recovery
     assert [row.record_id for row in recovery.candidates] == ['first', 'second']
     asyncio.run(service.resolve_add(recovery, record_id='second'))
@@ -339,21 +407,6 @@ def test_missing_associated_row_never_becomes_a_new_row(tmp_path: Path, record: 
     service = RecordSyncService(store, client, 'source')
     with pytest.raises(ValueError, match='删除'):
         asyncio.run(service.check(saved))
-    assert client.writes == []
-
-
-def test_unlinked_saved_record_cannot_blindly_retry_a_possible_add(
-    tmp_path: Path, record: MapRecord
-) -> None:
-    store = RecordStore(tmp_path / 'records.sqlite3')
-    client = FakeSheet()
-    saved = store.load(store.save(record))
-    client.rows['unknown'] = encode_record_values(record, client.fields)
-    service = RecordSyncService(store, client, 'source')
-    with pytest.raises(ValueError, match='不能自动重试新增'):
-        asyncio.run(service.check(saved))
-    # Explicitly requesting a new experience is still permitted.
-    assert asyncio.run(service.check(record)).remote is None
     assert client.writes == []
 
 

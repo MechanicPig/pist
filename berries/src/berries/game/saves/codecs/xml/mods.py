@@ -19,7 +19,7 @@ from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
-from berries.game.saves.progress.members import CampaignMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
 from berries.game.saves.unknown import UnknownFieldPolicy
 
 from . import schema
@@ -92,8 +92,8 @@ def decode_campaigns(
     """Decode partitions and resolve membership before root indexes are built."""
     path = str(root.tag) if path is None else path
     vanilla_entry = None
-    active: KeyedDict[str, CampaignProgress] = KeyedDict(key=attrgetter('key'))
-    recycled: KeyedDict[str, CampaignProgress] = KeyedDict(key=attrgetter('key'))
+    active: KeyedDict[str, CampaignProgress] = KeyedDict(key=attrgetter('name'))
+    recycled: KeyedDict[str, CampaignProgress] = KeyedDict(key=attrgetter('name'))
     for name, collection in (('LevelSets', active), ('LevelSetRecycleBin', recycled)):
         partition = ProgressPartition.MODS if name == 'LevelSets' else ProgressPartition.RECYCLED
         group = xml_tree.child(root, name)

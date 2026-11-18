@@ -13,8 +13,10 @@ from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.mod_save_data import ModSaveData
+from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress import CampaignProgress, LevelProgress
-from berries.game.saves.progress.members import CampaignMembers, LevelMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
+from berries.game.saves.progress.members.level_members import LevelMembers
 from test_support.save_docs import normal_save_xml, require_map
 
 
@@ -33,6 +35,92 @@ def test_partition_indexes_and_mapping_views_reference_stored_values() -> None:
     assert active['Pack/Map'] is not recycled['Pack/Map']
     assert list(active)[-1] == 'Pack/Map'
     assert active.get('Missing', active['Pack/Map']) is active['Pack/Map']
+
+    active_level, recycled_level = LevelProgress('Pack/New'), LevelProgress('Pack/New')
+    active.add(active_level)
+    recycled.add(recycled_level)
+    assert active.pop(active_level.sid) is active_level
+    assert recycled[recycled_level.sid] is recycled_level
+
+
+def test_campaign_members_equality_includes_partition_and_order() -> None:
+    first = CampaignProgress('First')
+    second = CampaignProgress('Second')
+    active = CampaignMembers([first, second])
+    recycled = CampaignMembers(active, partition=ProgressPartition.RECYCLED)
+    assert active == copy(active)
+    assert active != recycled
+    assert active != CampaignMembers([second, first])
+    assert active == {'Second': second, 'First': first}
+
+
+def test_campaign_members_copy_validates_the_target_partition() -> None:
+    vanilla = CampaignProgress('Celeste')
+    recycled = CampaignMembers([vanilla], partition=ProgressPartition.RECYCLED)
+    assert copy(recycled)['Celeste'] is vanilla
+    copied = CampaignMembers(recycled)
+    assert copied.partition is ProgressPartition.RECYCLED
+    assert copied.pop('Celeste') is recycled['Celeste'] is vanilla
+    with pytest.raises(BadProgressSave, match=r'belongs to MainSave\.vanilla'):
+        CampaignMembers(recycled, partition=ProgressPartition.MODS)
+
+
+def test_shallow_copy_of_flat_index_remains_a_live_view() -> None:
+    save = _save()
+    original = save.flat_levels
+    copied = copy(original)
+    assert copied is not original
+    level = LevelProgress('Pack/New')
+    copied.add(level)
+    assert original[level.sid] is level
+    del original[level.sid]
+    assert level.sid not in copied
+
+
+def test_active_ranges_keep_live_order_and_independent_write_scope() -> None:
+    save = _save()
+    active, mods = save.flat_levels, save.mods.flat_levels
+    keys, items = active.keys(), mods.items()
+    vanilla = LevelProgress('Celeste/New')
+    modded = LevelProgress('Pack/New')
+    active.update([modded, vanilla])
+    assert list(active) == [*save.vanilla.levels, *mods]
+    assert len(active) == len(save.vanilla.levels) + len(mods)
+    assert active[vanilla.sid] is save.vanilla.levels[vanilla.sid] is vanilla
+    assert active[modded.sid] is mods[modded.sid] is modded
+    assert vanilla.sid in keys and (modded.sid, modded) in items
+    assert vanilla.sid not in mods and mods.get(vanilla.sid) is None
+    with pytest.raises(KeyError):
+        mods[vanilla.sid]
+    with pytest.raises(KeyError):
+        mods.pop(vanilla.sid)
+    with pytest.raises(KeyError):
+        mods.add(vanilla)
+    with pytest.raises(KeyError):
+        mods.update([LevelProgress('Pack/NotInstalled'), vanilla])
+    assert 'Pack/NotInstalled' in mods
+    del mods['Pack/NotInstalled']
+    assert active.adddefault(LevelProgress(vanilla.sid)) is vanilla
+    assert active.popitem() == (modded.sid, modded)
+    assert modded.sid not in mods
+    mods.clear()
+    assert not mods and list(active) == list(save.vanilla.levels)
+    assert modded.sid not in keys and not items
+    assert active.popitem() == (vanilla.sid, vanilla)
+    assert vanilla.sid not in keys
+    active.clear()
+    assert len(active) == 0 and not keys and not save.vanilla.levels
+    assert 'Pack/Map' in save.recycled_flat_levels
+
+
+def test_mod_popitem_does_not_fall_back_to_vanilla_members() -> None:
+    save = MainSave()
+    assert save.vanilla.levels
+    with pytest.raises(KeyError):
+        save.mods.flat_levels.popitem()
+    sid, level = save.flat_levels.popitem()
+    assert sid.startswith('Celeste/') and level.sid == sid
+    assert sid not in save.vanilla.levels
 
 
 @pytest.mark.parametrize('entry', ['campaign', 'flat'])
@@ -75,7 +163,7 @@ def test_whole_level_and_snapshot_replacements_keep_held_index_current() -> None
     index, recycled = save.flat_levels, save.recycled_flat_levels
     campaign = save.mods.campaigns['Pack']
     old = campaign.levels
-    campaign.levels = [LevelProgress('Pack/New')]
+    campaign.levels = LevelMembers([LevelProgress('Pack/New')], name='Pack')
     old.add(LevelProgress('Pack/Detached'))
     assert 'Pack/New' in index and 'Pack/Map' not in index and 'Pack/Detached' not in index
     assert 'Pack/Map' in old
@@ -121,14 +209,18 @@ def test_bad_new_members_fail_before_changing_any_index(action: str) -> None:
         elif action == 'replace':
             members.replace(bad)
         else:
-            save.mods.campaigns['Pack'].levels = [bad]
+            save.mods.campaigns['Pack'].levels = LevelMembers([bad], name='Wrong')
 
-    with pytest.raises((BadProgressSave, KeyError)):
+    expected = ValueError if action == 'assignment' else (BadProgressSave, KeyError)
+    with pytest.raises(expected):
         mutate()
+    if action == 'update':
+        assert members['Pack/New'] is save.flat_levels['Pack/New']
+        del members['Pack/New']
     assert before == (tuple(members.items()), tuple(save.flat_levels.items()))
     with pytest.raises(KeyError):
         save.flat_levels.update([LevelProgress('Pack/New'), bad])
-    assert 'Pack/New' not in save.flat_levels
+    assert members['Pack/New'] is save.flat_levels['Pack/New']
 
 
 def test_load_detects_cross_campaign_conflict_without_querying() -> None:
@@ -151,7 +243,7 @@ def test_load_callback_installs_result_and_queries_do_not_repeat_it() -> None:
     calls = []
 
     def choose(old: LevelConflictContext, new: LevelConflictContext) -> LevelProgress:
-        calls.append(old.progress.key)
+        calls.append(old.progress.sid)
         return new.progress
 
     save = MainSave.fromstring(data, strict=False, on_level_conflict=choose)
@@ -186,7 +278,7 @@ def test_mod_campaign_container_cannot_be_replaced_or_include_celeste() -> None:
         save.mods.campaigns.add(CampaignProgress('Celeste'))
 
 
-def test_flat_batch_conflict_is_preflighted_before_installing_any_parent() -> None:
+def test_flat_update_keeps_successful_writes_before_a_conflict() -> None:
     save = MainSave.fromstring(
         '<SaveData><LevelSets><LevelSetStats Name="Wrong"><Areas>'
         '<AreaStats SID="Pack/Map"/></Areas></LevelSetStats>'
@@ -198,10 +290,12 @@ def test_flat_batch_conflict_is_preflighted_before_installing_any_parent() -> No
     other.mods.campaigns.add(save.mods.campaigns['Pack'])
     with pytest.raises(BadProgressSave, match='Duplicate'):
         save.flat_levels.update([LevelProgress('Pack/New'), LevelProgress('Pack/Map')])
-    assert tuple(save.flat_levels.items()) == original
-    assert not save.mods.campaigns['Pack'].levels
-    assert 'Pack/New' not in other.flat_levels and 'Pack/Map' not in other.flat_levels
-    old = save.mods.campaigns['Wrong'].levels.pop('Pack/Map')
+    new = save.mods.campaigns['Pack'].levels['Pack/New']
+    assert tuple(save.flat_levels.items()) == (*original, ('Pack/New', new))
+    assert other.flat_levels['Pack/New'] is new
+    assert 'Pack/Map' not in other.flat_levels
+    old = save.flat_levels.pop('Pack/Map')
+    assert 'Pack/Map' not in save.mods.campaigns['Wrong'].levels
     save.flat_levels.add(old)
     assert save.mods.campaigns['Pack'].levels['Pack/Map'] is old
     assert other.flat_levels['Pack/Map'] is old
@@ -495,6 +589,25 @@ def test_detached_campaign_popitem_preserves_shared_campaign_references() -> Non
         branch.popitem()
 
 
+def test_member_popitem_can_remove_first_and_update_shared_indexes() -> None:
+    first, second = _save(), MainSave()
+    second.install_mod_progress(first)
+    campaigns = first.mods.campaigns
+    campaign = campaigns['Pack']
+    level = campaign.levels['Pack/Map']
+    remaining = LevelProgress('Pack/New')
+    campaign.levels.add(remaining)
+    other = CampaignProgress('Other', [LevelProgress('Other/Map')])
+    campaigns.add(other)
+
+    assert campaign.levels.copy().popitem(last=False) == (level.sid, level)
+    assert campaigns.copy().popitem(last=False) == ('Pack', campaign)
+    assert campaign.levels.popitem(last=False) == (level.sid, level)
+    assert level.sid not in first.mods.flat_levels and level.sid not in second.mods.flat_levels
+    assert campaigns.popitem(last=False) == ('Pack', campaign)
+    assert list(first.mods.flat_levels) == list(second.mods.flat_levels) == ['Other/Map']
+
+
 @pytest.mark.parametrize('entry', ['members', 'flat'])
 def test_popitem_from_either_entry_updates_all_shared_indexes(entry: str) -> None:
     first, second = _save(), MainSave()
@@ -530,7 +643,7 @@ def test_rebinding_a_shared_member_container_only_changes_the_matching_campaign(
     branch = copy(original)
     second.mods.campaigns.add(branch)
     old = original.levels
-    branch.levels = [LevelProgress('Pack/Branch')]
+    branch.levels = LevelMembers([LevelProgress('Pack/Branch')], name='Pack')
     old.add(LevelProgress('Pack/Original'))
     assert 'Pack/Branch' not in first.flat_levels and 'Pack/Branch' in second.flat_levels
     assert 'Pack/Original' in first.flat_levels and 'Pack/Original' not in second.flat_levels
@@ -548,7 +661,7 @@ def test_campaign_write_preflights_all_shared_partitions_before_changing_members
         '<SaveData><Areas><AreaStats SID="Pack/Conflict"/></Areas></SaveData>',
         strict=False,
     )
-    second.install_mod_progress(first.mods)
+    second.install_mod_progress(first)
     original = first.mods.campaigns['Pack']
     before = tuple(first.flat_levels.items()), tuple(second.flat_levels.items())
     incoming = (
@@ -562,7 +675,11 @@ def test_campaign_write_preflights_all_shared_partitions_before_changing_members
         with pytest.raises(BadProgressSave, match='Duplicate'):
             first.mods.campaigns.update(incoming)
     assert first.mods.campaigns['Pack'] is original
-    assert 'Other' not in first.mods.campaigns
+    if action == 'update':
+        assert first.mods.campaigns['Other'] is incoming[0]
+        new = incoming[0].levels['Other/New']
+        assert first.flat_levels['Other/New'] is second.flat_levels['Other/New'] is new
+        del first.mods.campaigns['Other']
     assert before == (tuple(first.flat_levels.items()), tuple(second.flat_levels.items()))
     original.levels.add(LevelProgress('Pack/StillAttached'))
     assert 'Pack/StillAttached' in first.flat_levels and 'Pack/StillAttached' in second.flat_levels
@@ -609,11 +726,26 @@ def test_local_membership_edits_do_not_revisit_unrelated_level_identities() -> N
     campaign.levels.pop('Pack/New')
     save.flat_levels.update([LevelProgress('Pack/Batch'), LevelProgress('Other/Batch')])
     save.mods.campaigns.replace(CampaignProgress('Other', [LevelProgress('Other/New')]))
-    save.mods.campaigns['Other'].levels = [LevelProgress('Other/Rebound')]
+    save.mods.campaigns['Other'].levels = LevelMembers(
+        [LevelProgress('Other/Rebound')], name='Other'
+    )
     save.mods.campaigns.pop('Other')
     assert reads == 0
     assert len(campaign.levels) == 101
     assert save.flat_levels['Pack/Batch'] is campaign.levels['Pack/Batch']
+
+
+def test_flat_index_self_update_validates_retained_level_ownership() -> None:
+    save = MainSave.fromstring(
+        '<SaveData><LevelSets><LevelSetStats Name="Wrong"><Areas>'
+        '<AreaStats SID="Pack/Map"/></Areas></LevelSetStats></LevelSets></SaveData>',
+        strict=False,
+    )
+    index = save.flat_levels
+    retained = index['Pack/Map']
+    with pytest.raises(BadProgressSave, match='does not belong'):
+        index.update(index)
+    assert index['Pack/Map'] is retained
 
 
 @pytest.mark.parametrize('deep', [False, True])
@@ -663,13 +795,14 @@ def test_members_constructors_copy_existing_members_but_validate_new_input() -> 
         strict=False,
     )
     levels = save.mods.campaigns['Wrong'].levels
-    branch = LevelMembers('Wrong', levels)
+    branch = LevelMembers(levels)
+    assert branch.name == 'Wrong'
     assert branch['Pack/Map'] is levels['Pack/Map']
     with pytest.raises(BadProgressSave, match='does not belong'):
-        LevelMembers('Wrong', levels.values())
+        LevelMembers(levels.values(), name='Wrong')
     with pytest.raises(BadProgressSave, match='does not belong'):
-        LevelMembers('Other', levels)
-    repaired = LevelMembers('Pack', levels)
+        LevelMembers(levels, name='Other')
+    repaired = LevelMembers(levels, name='Pack')
     assert repaired['Pack/Map'] is levels['Pack/Map']
     branch.clear()
     assert 'Pack/Map' in save.flat_levels

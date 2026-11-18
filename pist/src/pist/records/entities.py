@@ -11,6 +11,7 @@ from pist import entity_stats
 from pist.entities import collected as collected_entities
 from pist.entities import config
 from pist.routes.models import MapRoute
+from pist.timing import observe_map_decode
 from pist.types import CellValue
 
 
@@ -53,7 +54,7 @@ class MapEntityRecordSource:
     ) -> Self:
         """Read one active map once, retaining inputs needed for rule refreshes."""
         return cls(
-            map_data.load_map_data(map_file),
+            map_data.load_map_data(map_file, observe_decode=observe_map_decode),
             collected,
             excluded_entities,
         )

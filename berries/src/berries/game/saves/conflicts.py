@@ -35,13 +35,13 @@ def validate_campaign_result(
     old: CampaignProgress,
     result: CampaignProgress,
 ) -> None:
-    if not isinstance(result, CampaignProgress) or result.key != old.key:
-        raise BadProgressSave(f'Invalid duplicate result: expected CampaignProgress {old.key!r}.')
+    if not isinstance(result, CampaignProgress) or result.name != old.name:
+        raise BadProgressSave(f'Invalid duplicate result: expected CampaignProgress {old.name!r}.')
 
 
 def validate_level_result(old: LevelProgress, result: LevelProgress) -> None:
-    if not isinstance(result, LevelProgress) or result.key != old.key:
-        raise BadProgressSave(f'Invalid duplicate result: expected LevelProgress {old.key!r}.')
+    if not isinstance(result, LevelProgress) or result.sid != old.sid:
+        raise BadProgressSave(f'Invalid duplicate result: expected LevelProgress {old.sid!r}.')
 
 
 def resolve_campaign(
@@ -53,7 +53,7 @@ def resolve_campaign(
     partition: ProgressPartition = ProgressPartition.MODS,
 ) -> CampaignProgress:
     if strict or on_conflict is None:
-        raise BadProgressSave(f'Duplicate campaign progress in {partition}: {old.key!r}.')
+        raise BadProgressSave(f'Duplicate campaign progress in {partition}: {old.name!r}.')
     result = on_conflict(
         CampaignConflictContext(old, partition), CampaignConflictContext(new, partition)
     )
@@ -73,7 +73,7 @@ def resolve_level(
     """Resolve candidates from one Campaign in the explicitly supplied partition."""
     if strict or on_conflict is None:
         raise BadProgressSave(
-            f'Duplicate level progress in {partition}, campaign {campaign.name!r}: {old.key!r}.'
+            f'Duplicate level progress in {partition}, campaign {campaign.name!r}: {old.sid!r}.'
         )
     result = on_conflict(
         LevelConflictContext(old, partition, campaign),

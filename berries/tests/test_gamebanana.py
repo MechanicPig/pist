@@ -178,7 +178,15 @@ def test_lookup_caches_success_and_absence_until_expiration_or_explicit_clear(
 
     _mock_session(monkeypatch, handler)
     monkeypatch.setattr(backend, 'monotonic', lambda: now[0])
-    client = GameBananaClient(cache_ttl=10)
+    cache_hits: list[bool] = []
+    requests: list[int] = []
+
+    def observe_request() -> None:
+        requests.append(len(queries))
+
+    client = GameBananaClient(
+        cache_ttl=10, on_cache_lookup=cache_hits.append, on_request=observe_request
+    )
 
     async def run() -> None:
         first = await client.lookup('ExactMetadata')
@@ -199,6 +207,8 @@ def test_lookup_caches_success_and_absence_until_expiration_or_explicit_clear(
         assert len(queries) == 6
 
     asyncio.run(run())
+    assert cache_hits == [False, True, False, False, False, False, False]
+    assert requests == list(range(len(queries)))
 
 
 def test_lookup_failure_is_not_cached_and_can_be_explicitly_retried(

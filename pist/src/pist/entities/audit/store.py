@@ -19,6 +19,7 @@ from berries.entities.rules import (
 from berries.entities.values import typed_attrs_key
 from berries.game.binmap import AttrValue
 from pist.paths import PIST_DIR
+from pist.timing import timed
 
 from . import models
 from .inference import rule_candidates_for_detail
@@ -46,11 +47,19 @@ class _VariantReviewChecker:
         attrs: Mapping[str, AttrValue],
         meta: Mapping[str, AttrValue],
     ) -> bool:
+        return self.outcome(entity_name, attrs, meta) is True
+
+    def outcome(
+        self,
+        entity_name: str,
+        attrs: Mapping[str, AttrValue],
+        meta: Mapping[str, AttrValue],
+    ) -> models.VariantObservation | bool:
         ignored_names = self.ignored_names_by_entity.get(entity_name, frozenset())
         review = self.reviews_by_entity.get(entity_name)
-        return review is not None and review.needs_review(
-            _variant_signature(_semantic_attrs(attrs), meta, ignored_names)
-        )
+        if review is None:
+            return False
+        return review.outcome(_variant_signature(_semantic_attrs(attrs), meta, ignored_names))
 
 
 def occurrences_for_variants(
@@ -72,6 +81,7 @@ class EntityAuditStore:
         self.path = path
         self._initialize()
 
+    @timed
     def import_report(self, path: Path) -> int:
         """Import raw occurrences into the knowledge base, returning the number newly added."""
         try:
@@ -80,6 +90,7 @@ class EntityAuditStore:
             raise ValueError(f'Invalid entity audit report: {path!r}') from error
         return self.collect_entities(report.entities)
 
+    @timed
     def collect_entities(self, groups: Iterable[models.AuditGroup]) -> int:
         """Collect exact raw occurrences once, preserving all existing review decisions."""
         added = 0
@@ -126,6 +137,7 @@ class EntityAuditStore:
                             raise ValueError('Audit occurrence fingerprint collision.')
         return added
 
+    @timed
     def entity_summaries(self) -> tuple[models.EntityAuditSummary, ...]:
         """Return entity-level counts across the complete knowledge base."""
         with self._connect() as conn:

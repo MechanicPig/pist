@@ -15,6 +15,7 @@ from berries.entities.rules import EntityRules
 from berries.game.content import ContentPath
 from berries.game.duration import Duration
 from berries.game.levels import Level, LevelSide, MapKey
+from berries.game.map_data import MapDecodeObserver
 from berries.game.maps import Map, ModMap, VanillaMap
 from berries.game.saves.rooms import RoomStats
 from berries.map_entrances import MapEntranceRules, MapEntranceSource
@@ -677,6 +678,7 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
         *,
         entity_rules: EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
+        observe_decode: MapDecodeObserver | None = None,
     ) -> MapLayout:
         loaded_targets.append(loaded_map)
         return MapLayout((MapRoom('target', 0, 0, 320, 184), MapRoom('saved', 400, 0, 320, 184)))

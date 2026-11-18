@@ -17,7 +17,8 @@ from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.map_ref import MapRef
-from berries.game.saves.progress.members import CampaignMembers, LevelMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
+from berries.game.saves.progress.members.level_members import LevelMembers
 from test_support.save_docs import parsed_session
 
 
@@ -88,6 +89,24 @@ def test_mod_projection_is_bound_to_root_values(kind: type[MainSave | ModBackupS
     assert view.last_map_ref is save.safe_last_map_ref
     save.safe_session = None
     assert view.session is None
+
+
+@pytest.mark.parametrize('kind', (MainSave, ModBackupSave))
+def test_mod_projection_gets_its_own_scope_from_owner(kind: type[MainSave | ModBackupSave]) -> None:
+    from berries.game.saves.progress.views import ModsProgressView
+
+    save = kind()
+    save.campaigns.add(CampaignProgress('Pack', [LevelProgress('Pack/Map')]))
+    save.vanilla_entry = CampaignProgress('Celeste')
+    if isinstance(save, MainSave):
+        save.vanilla.levels = LevelMembers(
+            [LevelProgress('Celeste/1-ForsakenCity')], name='Celeste'
+        )
+        assert 'Celeste/1-ForsakenCity' in save.flat_levels
+    view = ModsProgressView(save)
+    assert view.flat_levels is save.mods.flat_levels
+    assert tuple(view.flat_levels) == ('Pack/Map',)
+    assert tuple(view.campaigns) == ('Pack',)
     assert 'mods' not in type(save).model_fields
 
 
@@ -103,20 +122,22 @@ def test_bound_views_cannot_be_replaced(name: str) -> None:
 def test_raw_container_binding_does_not_bypass_coordinated_writes() -> None:
     save = MainSave()
     for name, replacement in (
-        ('levels', LevelMembers('Celeste')),
         ('campaigns', CampaignMembers()),
         ('recycled_campaigns', CampaignMembers()),
     ):
         with pytest.raises(AttributeError):
             setattr(save, name, replacement)
-    with pytest.raises(BadProgressSave):
-        save.vanilla.levels = [LevelProgress('Other/Map')]
+    with pytest.raises(ValueError, match='Celeste'):
+        save.levels = LevelMembers(name='Other')
     assert len(save.flat_levels) == 11
+    save.levels = LevelMembers(name='Celeste')
+    assert save.vanilla.levels is save.levels
+    assert not save.flat_levels
 
 
 def test_constructor_checks_container_identity_without_rejecting_lenient_members() -> None:
     with pytest.raises(ValueError, match='Celeste'):
-        MainSaveData(levels=LevelMembers('Other'))
+        MainSaveData(levels=LevelMembers(name='Other'))
     with pytest.raises(ValueError, match='partition'):
         ModSaveData(campaigns=CampaignMembers(partition=ProgressPartition.RECYCLED))
     with pytest.raises(ValueError, match='partition'):
@@ -136,7 +157,9 @@ def test_root_value_equality_preserves_progress_member_order() -> None:
     assert original != changed
     assert original.campaigns == dict(changed.campaigns)
     changed = deepcopy(original)
-    changed.vanilla.levels = list(reversed(tuple(changed.vanilla.levels.values())))
+    changed.vanilla.levels = LevelMembers(
+        reversed(tuple(changed.vanilla.levels.values())), name='Celeste'
+    )
     assert original != changed
     assert original.levels == dict(changed.levels)
 

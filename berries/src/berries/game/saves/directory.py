@@ -85,6 +85,21 @@ class SaveSlots(Sequence[SaveSlot]):
             raise IndexError('Slot index is outside the ordinary range; use slots[...] for debug.')
         return SaveSlot(self._path, index)
 
+    def find_empty(self, start: int = 0) -> SaveSlot:
+        """Find the first missing main file at or after start, defaulting to zero.
+
+        Companion files do not occupy a slot; corrupt files and symbolic links
+        do. Access errors and invalid main-file types propagate. Nothing is
+        created or reserved, so callers decide when and how to write documents.
+        Searches current files beyond the cached range without refreshing it.
+        """
+        if start < 0:
+            raise ValueError('The starting slot number must be nonnegative.')
+        number = start
+        while slot := SaveSlot(self._path, number):
+            number += 1
+        return slot
+
 
 class SavesDir:
     """A save directory; locating slots never creates or reserves files."""
@@ -104,17 +119,3 @@ class SavesDir:
     @classmethod
     def from_game_dir(cls, game_dir: str | PathLike[str]) -> Self:
         return cls(settings_dir(Path(game_dir)))
-
-    def find_empty_slot(self, start: int = 0) -> SaveSlot:
-        """Find the first missing main file at or after start, defaulting to zero.
-
-        Companion files do not occupy a slot; corrupt files and symbolic links
-        do. Access errors and invalid main-file types propagate. Nothing is
-        created or reserved, so callers decide when and how to write documents.
-        """
-        if start < 0:
-            raise ValueError('The starting slot number must be nonnegative.')
-        number = start
-        while slot := SaveSlot(self.path, number):
-            number += 1
-        return slot

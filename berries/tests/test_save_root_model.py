@@ -72,9 +72,9 @@ def test_main_roundtrips_every_root_field_as_values() -> None:
 def test_backup_has_structured_vanilla_entry_and_raw_level_id() -> None:
     save = ModBackupSave.fromstring(normal_save_xml(f'<ModSaveData>{_MODS}</ModSaveData>'))
     assert 'Celeste' not in save.mods.campaigns
-    assert save.mods.vanilla_entry is not None
-    assert save.mods.vanilla_entry.total_strawberries == 8
-    assert save.mods.partition_size() == 2
+    assert save.vanilla_entry is not None
+    assert save.vanilla_entry.total_strawberries == 8
+    assert len(save.mods.campaigns) == 1
     assert save.mods.last_map_ref == MapRef(level_id=25, side=LevelSide.B, level_sid='Pack/Map')
     assert save.mods.last_map == ('Pack/Map', LevelSide.B)
     save.mods.last_map = ('Pack/Other', LevelSide.C)
@@ -82,8 +82,8 @@ def test_backup_has_structured_vanilla_entry_and_raw_level_id() -> None:
     assert restored.mods.last_map_ref == MapRef(
         level_id=25, side=LevelSide.C, level_sid='Pack/Other'
     )
-    assert restored.mods.vanilla_entry is not None
-    assert restored.mods.vanilla_entry.unlocked_levels == 7
+    assert restored.vanilla_entry is not None
+    assert restored.vanilla_entry.unlocked_levels == 7
 
 
 @pytest.mark.parametrize('save_type,root', [(MainSave, 'SaveData'), (ModBackupSave, 'ModSaveData')])

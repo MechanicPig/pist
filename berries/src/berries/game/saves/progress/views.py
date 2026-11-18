@@ -1,15 +1,16 @@
 """Bound projections of root save fields, without independent progress state."""
 
-from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from berries.game.levels import MapKey
 from berries.game.saves.errors import UnsupportedProgressError
 
 from .campaign import CampaignProgress
-from .level import LevelProgress, UnresolvedLevelProgress
+from .level import UnresolvedLevelProgress
 from .map_ref import MapRef
-from .members import CampaignMembers, LevelIndex, LevelMembers
+from .members.campaign_members import CampaignMembers
+from .members.level_index import LevelIndex
+from .members.level_members import LevelMembers
 from .session import Session
 
 if TYPE_CHECKING:
@@ -28,16 +29,12 @@ class VanillaProgressView:
         return 'Celeste'
 
     @property
-    def key(self) -> str:
-        return self.name
-
-    @property
     def levels(self) -> LevelMembers:
         return self._owner.levels
 
     @levels.setter
-    def levels(self, values: Iterable[LevelProgress] | Mapping[str, LevelProgress]) -> None:
-        self._owner.replace_vanilla_levels(values)
+    def levels(self, value: LevelMembers) -> None:
+        self._owner.levels = value
 
     @property
     def unlocked_levels(self) -> int:
@@ -98,9 +95,8 @@ class VanillaProgressView:
 class ModsProgressView:
     """Mod fields and partition indexes bound to a main or backup save root."""
 
-    def __init__(self, owner: ModSaveData, flat_levels: LevelIndex) -> None:
+    def __init__(self, owner: ModSaveData) -> None:
         self._owner = owner
-        self._flat_levels = flat_levels
 
     @property
     def campaigns(self) -> CampaignMembers:
@@ -142,16 +138,8 @@ class ModsProgressView:
         self._owner.safe_session = value
 
     @property
-    def vanilla_entry(self) -> CampaignProgress | None:
-        return self._owner.vanilla_entry
-
-    @vanilla_entry.setter
-    def vanilla_entry(self, value: CampaignProgress | None) -> None:
-        self._owner.vanilla_entry = value
-
-    @property
     def flat_levels(self) -> LevelIndex:
-        return self._flat_levels
+        return self._owner._mod_flat_view  # noqa: SLF001
 
     @property
     def recycled_flat_levels(self) -> LevelIndex:
@@ -165,10 +153,3 @@ class ModsProgressView:
     def current_map(self) -> MapKey | None:
         value = self.session
         return None if value is None or not value.in_level else (value.sid, value.side)
-
-    def partition_size(self, *, recycled: bool = False) -> int:
-        return (
-            len(self.recycled_campaigns)
-            if recycled
-            else (len(self.campaigns) + (self.vanilla_entry is not None))
-        )

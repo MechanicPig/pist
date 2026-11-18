@@ -1,4 +1,4 @@
-"""Persist personal route-editor state."""
+"""Persist reusable map route templates."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -6,12 +6,13 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from pist.sqlite_store import LOCAL_DATA_PATH, SQLiteStore
+from pist.timing import timed
 
 from .models import MapRoute
 
 
 class RouteStore(SQLiteStore):
-    """Store user-confirmed routes independently of records and scan caches."""
+    """Store the route template for each map file."""
 
     def __init__(self, path: Path = LOCAL_DATA_PATH) -> None:
         super().__init__(path)
@@ -26,6 +27,7 @@ class RouteStore(SQLiteStore):
                 """
             )
 
+    @timed
     def save(self, route: MapRoute) -> None:
         with self.connect() as conn:
             conn.execute(  # pyright: ignore[reportUnusedCallResult]

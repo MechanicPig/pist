@@ -8,6 +8,7 @@ from aiohttp import ClientError
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.models import MainSheetSnapshot, RecordWrite, SmartSheetRecord
 from pist.smartsheet.response import UnknownWriteOptionID
+from pist.timing import timed_async
 
 from .models import MapRecord
 from .store import RecordSheetLink
@@ -79,6 +80,7 @@ class RecordSyncBatch:
             self.invalidate()
         return result
 
+    @timed_async
     async def finish(self, resolve: ConflictResolver | None = None) -> bool:
         """Submit freshly reconciled batches and verify accepted writes; false on cancellation."""
         while self._updates:

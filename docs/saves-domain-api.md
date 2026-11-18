@@ -45,7 +45,7 @@
 
 ## 目标与范围
 
-`saves.progress` 按领域职责组织为子包：`map.py` 保存 `MapProgress` 与 `PersonalBests`，`level.py` 保存具有 A/B/C 位置及异常输入观察能力的 `LevelProgress`，`campaign.py` 保存 `CampaignProgress`，`members.py` 管理成员归属与分区索引，`session.py` 保存立即求值的 `Session`，会话原文和惰性领域值由 `saves.session_input.SessionInput` 协调。通用身份集合位于 `berries.containers`。存档包入口只重导出公共类型；实现内部直接导入所属模块。对象级转换随类型封装，跨对象业务协调和文件写出由 operations 及 files 子包负责。
+`saves.progress` 按领域职责组织为子包：`map.py` 保存 `MapProgress` 与 `PersonalBests`，`level.py` 保存具有 A/B/C 位置及异常输入观察能力的 `LevelProgress`，`campaign.py` 保存 `CampaignProgress`，`members/` 管理成员归属与分区索引，`session.py` 保存立即求值的 `Session`，会话原文和惰性领域值由 `saves.session_input.SessionInput` 协调。通用身份集合位于 `berries.containers`。存档包入口只重导出公共类型；实现内部直接导入所属模块。对象级转换随类型封装，跨对象业务协调和文件写出由 operations 及 files 子包负责。
 
 `saves.files` 组织文件文档，构造器直接建立领域默认值，不先解析空模板；一次性路径／流适配位于 TextDocMixin。codecs.values 集中 count、ticks、Duration 和布尔值转换，codecs.single 用 gmpy2 的 IEEE32 上下文处理 float32。XML 的 tree、schema、fields、mods、session、summit_gems、vanilla、editing 分别提供临时树工具、模式校验、协议辅助与输出预检；已删除 progress／extensions 的片段保真实现。YAML 的 nodes、tags、enders_blender 处理临时节点、稀疏标签元数据与并行统计适配。
 
@@ -64,6 +64,8 @@ Map、Level、Campaign、Session 和 ModSaveData 的 from_xml() 接收已解析�
 `saves.operations` 同样是职责子包：`transfer.py` 集中转移预检及 copy／move／merge／overwrite 入口，不为几个包装函数单独拆模块；`edit.py` 提供累计校正、清空、判空、显式恢复和进行中查询；`poem.py` 管理诗句选择和默认 ID 规则；`preparation.py` 共享输出校验后的领域对象准备，不承担 XML 编解码。包入口只重导出已有公共函数及类型，原有导入方式不变。所有操作只组合显式传入的内存对象，不隐式读取、提交文件或建立备份。
 
 MapProgress.validate_output() 和 LevelProgress.validate_output() 检查原生写出所需的数值范围、无损 ticks、文本／实体键及三项非空 Modes，不构造 XML、不修改当前值，也不套用严格读取才要求的 17 ms 精度。编码器复用同一组字段约束和结构检查。Campaign 的元数据通过 CampaignFields 校验，准备时仍检查整个候选 Campaign 的成员归属和写出有效性，不能因只移动一个 Map 就放过未修改成员中的非法值。准备结果保留未修改 Level／side 的引用，并按来源计数偏移重建实际参与修改的 Map；仍须在全部预检成功后才安装进度与累计。
+
+Campaign 的 `unlocked_levels` 对应 `UnlockedAreas`，不能一律视为非负数量。Everest 的 `LevelSetStats.UnlockedAreas` 在名称为空时返回 `MaxArea`；`ComputeBounds()` 将其计算为当前对应地图数减一，因此对应地图已卸载时可写出 `-1`，并随条目移入回收区。空名称 Campaign 的读取与写出允许并保留 `-1`，包括严格读取；具名 Campaign 仍要求非负值，其他计数字段的非负约束不变。
 
 先从用户如何浏览、查询、复制、校正和转移存档数据出发确定 API，再实现文件编解码。不得以当前 XML/YAML 节点组织或 Pist 已有调用方式限制领域模型。本文覆盖槽位定位、文件访问、主存档与 Everest 备份、地图集／LevelProgress／Map 进度、当前与保留会话、Ender's Blender 统计，以及校正和跨存档移动；不宣称已建模 Celeste 或所有 Mod 的全部字段。
 
@@ -110,11 +112,11 @@ MainSave
 
 原版进度通过 `main.vanilla` 访问，活动 Mod 地图集通过 `main.mods.campaigns` 访问。根字段 `main.campaigns` 同样只保存 Mod 成员，并非原版与 Mod 的统一集合。`flat_levels` 与 `recycled_flat_levels` 分别覆盖活动区、回收区，加载时构造并在结构修改时同步，不在查询时生成字典或消歧。进度成员不依靠唯一父节点或唯一父存档决定自身语义。
 
-XML LevelSets 中名为 Celeste 的持久化条目通过 ModSaveData.vanilla_entry 建模，并由 mods.vanilla_entry 投影，不进入活动 Mod Campaign 集合。该对象只保存文件中实际存在的数据，不执行转发；VanillaProgressView 始终绑定根部原版字段，与条目是否存在无关。缺失条目保持 None，构造、访问视图和写出均不自动补建。已有条目写出时必须满足名称 Celeste、空 Areas／未解析 Level／Poem 的约束；主文件在临时副本中用原版根字段生成 UnlockedAreas／TotalStrawberries，内存条目不变。独立 Mod 备份没有原版根数据，保留条目自身的合法累计，不臆造对应值。回收区中同名项仍作为普通 recycled_campaigns['Celeste'] 保留，不设专用字段，也不联动原版进度。未知字段同样遵循 error／warn。
+XML LevelSets 中名为 Celeste 的持久化条目通过 ModSaveData.vanilla_entry 建模，仅在数据对象上访问，不属于 ModsProgressView，不进入活动 Mod Campaign 集合。该对象只保存文件中实际存在的数据，不执行转发；VanillaProgressView 始终绑定根部原版字段，与条目是否存在无关。缺失条目保持 None，构造、访问视图和写出均不自动补建。已有条目写出时必须满足名称 Celeste、空 Areas／未解析 Level／Poem 的约束；主文件在临时副本中用原版根字段生成 UnlockedAreas／TotalStrawberries，内存条目不变。独立 Mod 备份没有原版根数据，保留条目自身的合法累计，不臆造对应值。回收区中同名项仍作为普通 recycled_campaigns['Celeste'] 保留，不设专用字段，也不联动原版进度。未知字段同样遵循 error／warn。
 
 ### 分区索引是活的成员入口
 
-`main.flat_levels` 持续绑定该 MainSave 的原版和活动 Mod，`main.recycled_flat_levels` 绑定当前回收区。两个索引按 key 迭代，values／items 是活视图，返回实际进度引用；修改在发生时同步索引，不要求重新查询或显式 reindex。通过 campaign.levels 或扁平索引均可增删和替换；父 Campaign 必须存在。接口及数据关系详见 [存档容器与成员关系](saves-containers.md)。
+`main.flat_levels` 持续绑定该 MainSave 的原版和活动 Mod，`main.recycled_flat_levels` 绑定当前回收区。活动区的根与 Mod 范围视图共享一个协调状态，根范围直接组合原版 LevelMembers 与 Mod SID 索引，不复制全部成员；根迭代顺序为原版在前、Mod 在后，范围内保留成员顺序。两个分区索引按 key 迭代，values／items 是活视图，返回实际进度引用；修改在发生时同步索引，不要求重新查询或显式 reindex。通过 campaign.levels 或扁平索引均可增删和替换；父 Campaign 必须存在。接口及数据关系详见 [存档容器与成员关系](saves-containers.md)。
 
 显式安装进度或替换 Campaign／levels 后，已持有的绑定视图和分区索引看到新结构；被移除对象及旧成员容器仍可独立使用，不再被旧根订阅。集合复制不复制索引订阅或整个根文档；普通引用共享时所有已登记根都同步预检和更新。查询只读当前索引，不触发回调。普通 Map 字段和 level.maps 仍可编辑，不自动联动累计。
 
@@ -135,7 +137,7 @@ Campaign 的 XML 输入区分两个入口：`CampaignProgress.from_xml(root, ...
 
 地图身份统一使用 `berries.game.levels.MapKey`（`type MapKey = tuple[str, LevelSide]`），也从 Berries 包入口导出；元组首项是 Level 的 SID，side 进一步确定具体 Map，不增加运行时包装或改变比较语义。Level／LevelProgress 的自身身份仍名为 sid。存档持久化引用使用 `MapRef(level_id, side, level_sid)`，位于 `saves.progress.map_ref`，从 saves 和 saves.progress 导出；它保留 XML 中可缺失的 SID 与数字 ID，`resolve_key(vanilla=False)` 返回 MapKey 或 None。显式 SID 优先，仅在 vanilla=True 时允许按内置原版数字 ID 解析；解析不会补写 SID。`last_map_ref` 保存引用，`last_map` 提供解析后的身份，`current_map` 提供活跃会话的身份；主存档的 last_map 按原版规则只读解析，ModsProgressView 的 last_map 保留既有可写投影语义。
 
-`MainSaveData` 是独立于文件入口的可变领域 XmlModel，位于 saves.main_save_data，也从 saves 包入口导出。它拥有主字段及原版 levels／unresolved_levels／poem／unlocked_levels／total_strawberries／vanilla_session；公共基类 ModSaveData 拥有 campaigns／recycled_campaigns／safe_last_map_ref／safe_session／vanilla_entry。需要内部替换的 levels／campaigns／recycled_campaigns 使用私有属性和只读 property，其余实际数据为普通模型字段，两者均参与值比较和标准复制；不保存另一份完整进度快照。vanilla／mods 是只读绑定的视图，可编辑投影字段和受控成员，不能整体替换。派生视图和索引排除出比较及复制，副本通过 model_post_copy 重新绑定到新根。成员替换预检、索引联动和批量安装均属数据层。集合输入通过 PrivateAttr 的 alias 声明，FieldModel 据此生成运行时校验和静态构造提示；字段校验及成员安装完成后才建立视图、索引和编辑基准。from_xml 复用相同校验路径，不通过 context 传集合，不先创建空对象再重载。对象可变且不可哈希，不提供文件 read／write；to_xml 输出完整数据。内部直接更新私有集合属性，不绕过 frozen；LastSave 仍为真正冻结的模型字段。详细边界见 [存档 XML 字段绑定](finished/save-xml-binding.md)。
+`MainSaveData` 是独立于文件入口的可变领域 XmlModel，位于 saves.main_save_data，也从 saves 包入口导出。它拥有主字段及原版 levels／unresolved_levels／poem／unlocked_levels／total_strawberries／vanilla_session；公共基类 ModSaveData 拥有 campaigns／recycled_campaigns／safe_last_map_ref／safe_session／vanilla_entry。levels 通过属性赋值受控替换，campaigns／recycled_campaigns 通过只读属性访问，三个集合均由私有属性持有，其余实际数据为普通模型字段，两者均参与值比较和标准复制；不保存另一份完整进度快照。vanilla／mods 是只读绑定的视图，可编辑投影字段和受控成员，不能整体替换。派生视图和索引排除出比较及复制，副本通过 model_post_copy 重新绑定到新根。成员替换预检、索引联动和批量安装均属数据层。集合输入通过 PrivateAttr 的 alias 声明，FieldModel 据此生成运行时校验和静态构造提示；字段校验及成员安装完成后才建立视图、索引和编辑基准。from_xml 复用相同校验路径，不通过 context 传集合，不先创建空对象再重载。对象可变且不可哈希，不提供文件 read／write；to_xml 输出完整数据。内部直接更新私有集合属性，不绕过 frozen；LastSave 仍为真正冻结的模型字段。详细边界见 [存档 XML 字段绑定](finished/save-xml-binding.md)。
 
 Mod 编辑基准 `_mods_baseline` 由 MainSave 文件协调层持有，用于写出时判断是否更新 HasModdedSaveData，不进入 MainSaveData。它声明为 `PrivateAttr(default=None, compare=False)`，在构造方法完成领域成员初始化后按实际 Mod 数据建立；已标记输入保留 None，未标记输入和空构造使用实际状态的独立副本，不先创建待替换的空基准。它只排除值比较，保留默认复制行为；浅拷贝共享该基准，深拷贝隔离它，二者均保留原有变化检测。
 
@@ -148,7 +150,7 @@ prepared = deepcopy(backup)
 progress = prepared.mods.campaigns['Pack'].levels['Pack/Map'].maps[LevelSide.A]
 if progress is not None:
     progress.deaths += 1
-main.install_mod_progress(prepared.mods)
+main.install_mod_progress(prepared)
 # 安装共享 prepared 的成员；如需保留独立的后续工作副本，调用方另行复制。
 ```
 
@@ -222,7 +224,7 @@ assert text_buffer.getvalue() == after
 
 `SaveSlot` 是普通位置对象，只读 `number` 与 `saves_dir: Path` 分别表示编号与所在保存目录，不表示主文件路径；相等与哈希使用同类型、编号和宿主 Path 比较，不解析为文件系统实际身份。槽位存在性只检查主文件，不解析内容；损坏文件和符号链接仍是已有槽位，权限错误不能当作空位，主文件位置是目录等错误类型时明确报错。孤立伴随文件只能通过选定编号显式加载。
 
-`SavesDir.find_empty_slot(start: int = 0)` 接受非负整数起点，默认从 0 开始，从该编号开始向后寻找首个缺少主文件的槽位，不限制在当前 `slots` 范围内；伴随文件独存不占用编号。不填补起点之前的空位，不创建目录或文件，也不预留位置，目录未变化时重复调用可返回相同编号。取得返回的 `SaveSlot` 后，由调用方创建文档并通过已有路径函数显式写出。
+`SaveSlots.find_empty(start: int = 0)` 接受非负整数起点，默认从 0 开始，从该编号开始向后寻找首个缺少主文件的槽位，实时检查文件，不限制在当前 `slots` 范围内，也不刷新缓存长度；伴随文件独存不占用编号。不填补起点之前的空位，不创建目录或文件，也不预留位置，目录未变化时重复调用可返回相同编号。取得返回的 `SaveSlot` 后，由调用方创建文档并通过已有路径函数显式写出。
 
 ```python
 saves = SavesDir.from_game_dir(game_dir)
@@ -231,7 +233,7 @@ for slot in saves.slots.iter(filter_empty=True):
     save = slot.main()
     print(slot.number, save.deaths)
 
-slot = saves.find_empty_slot()
+slot = saves.slots.find_empty()
 MainSave().write(save_slot_path(slot.saves_dir, slot.number))
 ```
 
@@ -357,7 +359,7 @@ class ModSaveData(XmlModel, FieldModel):
     @property
     def mods(self) -> ModsProgressView: ...
 
-    def install_mod_progress(self, value: ModSaveData | ModsProgressView) -> None: ...
+    def install_mod_progress(self, value: ModSaveData) -> None: ...
 
 
 class CampaignProgress:
@@ -514,7 +516,7 @@ nil 包含子项的补充核对：原版／Everest 的 `UserIO` 读取委托给 
 
 严格模式拒绝重复，不调用回调。`strict=False` 且显式提供回调时，每读到一个重复项就调用对应的 `on_campaign_conflict(old, new)` 或 `on_level_conflict(old, new)`：Campaign 冲突接收两个 `CampaignConflictContext`，Level 冲突接收两个 `LevelConflictContext`，分别携带当前集合里保留的结果和这次新读到的对象；返回的进度对象替换当前项，后续重复继续与该结果比较。不额外维护候选集合，不自动模拟游戏的排序、补缺或尾部裁剪。
 
-`CampaignProgress.key` 与 `LevelProgress.key` 是统一的只读身份入口，分别返回 `name` 与 `sid`，不另存一份身份。冲突回调的两个参数分别表示现有候选和新读入候选的上下文：`CampaignConflictContext` 保存 `progress: CampaignProgress` 和 `partition`；`LevelConflictContext` 保存 `progress: LevelProgress`、`partition` 与实际存放位置 `campaign`，该位置可能与 SID 推导的归属不同。两个上下文类相互独立，不使用泛型或继承，不提供 key 转发属性，身份通过 `context.progress.key` 访问。上下文的 frozen dataclass 只固定字段绑定，其中的领域对象仍可编辑，不是独立快照。两种上下文及 `ProgressPartition` 均可从 `berries.game.saves` 导入。
+冲突回调的两个参数分别表示现有候选和新读入候选的上下文：`CampaignConflictContext` 保存 `progress: CampaignProgress` 和 `partition`；`LevelConflictContext` 保存 `progress: LevelProgress`、`partition` 与实际存放位置 `campaign`，该位置可能与 SID 推导的归属不同。两个上下文类相互独立，不使用泛型或继承，不提供 key 转发属性，Campaign 身份通过 `context.progress.name` 访问，Level 身份通过 `context.progress.sid` 访问。上下文的 frozen dataclass 只固定字段绑定，其中的领域对象仍可编辑，不是独立快照。两种上下文及 `ProgressPartition` 均可从 `berries.game.saves` 导入。
 
 `partition` 使用字符串枚举 `ProgressPartition`：`VANILLA`、`MODS`、`RECYCLED` 的值分别为 `vanilla`、`mods`、`recycled`。它表达存储来源：根部原版 Areas 为 VANILLA，LevelSets 内的条目包括 Celeste 均为 MODS，LevelSetRecycleBin 内的同名历史为 RECYCLED。解析入口显式提供分区，进度对象不保存它，也不根据 Campaign 名称推导。合并检查原版与活动 Mod 时，两份 LevelConflictContext 分别保留对应候选的来源；后续冲突中的已解决结果按当前归属提供上下文。单 Campaign 的 resolve_level() 直接使用显式分区；跨 Campaign 的加载扫描自行构造两个上下文、调用回调并复用结果身份校验，不增加来源包装或名称分类函数。
 
@@ -556,7 +558,7 @@ Everest 的 `LevelSetRecycleBin` 保存当前安装环境中已不存在的整�
 
 ## 5. 进度集合 API
 
-CampaignMembers、LevelMembers 和 LevelIndex 是组合 KeyedDict 的领域 Mapping，不继承其可绕行的写入方法。按 key 迭代，成员判断针对 key；get 支持 default，keys／values／items 返回活视图。add 覆盖、adddefault 保留、replace 要求存在；update、del、pop、popitem、clear 同样经过协调。索引直接引用实际 Level，不复制进度或在查询时重建结果。
+CampaignMembers、LevelMembers 和 LevelIndex 是组合 KeyedDict 的领域 Mapping，不继承其可绕行的写入方法。按 key 迭代，成员判断针对 key；get 支持 default，keys／values／items 返回活视图。add 覆盖、adddefault 保留、replace 要求存在；update、del、pop、popitem、clear 同样经过协调。索引通过 SID 找到所属集合，并返回集合持有的 Level 实例。
 
 ```python
 campaign = save.mods.campaigns['Pack']
@@ -575,7 +577,7 @@ if progress is not None:
     progress.completed = False
 ```
 
-扁平新增由 SID 推导父 Campaign，父不存在时报 KeyError，不创建默认父对象。campaign.levels 和 vanilla.levels 可整体替换，但必须预检并同步索引。mods.campaigns／recycled_campaigns 的绑定不能整体赋值，修改成员使用集合入口；恢复等整体业务操作使用 save.install_mod_progress(snapshot)，批量安装准备好的 Campaign 使用 install_campaigns。vanilla／mods 视图本身不可覆盖，安装完成后原视图继续投影新字段。移除最后一个 Level 不隐式删除 Campaign，移除成员不清空被移除对象。
+扁平新增由 SID 推导父 Campaign，父不存在时报 KeyError，不创建默认父对象。campaign.levels 和 vanilla.levels 的整体替换接收与当前 Campaign 同名的 LevelMembers，赋值前校验归属和索引冲突，成功后同步索引。mods.campaigns／recycled_campaigns 的绑定不能整体赋值，修改成员使用集合入口；恢复等整体业务操作使用 save.install_mod_progress(snapshot)，批量安装准备好的 Campaign 使用 install_campaigns。vanilla／mods 视图本身不可覆盖，安装完成后原视图继续投影新字段。移除最后一个 Level 不隐式删除 Campaign，移除成员不清空被移除对象。
 
 LevelProgress 是领域对象，其 maps 成员为普通 list，允许观察、修复异常长度和 None。直接使用 level.maps[side]，由调用方处理 IndexError 或 None；写出要求三个非空标准位置。分区索引按 SID 定位 Level，side 由列表位置确定，冲突以 Level SID 为单位处理。
 
@@ -1185,7 +1187,7 @@ from copy import deepcopy
 main = slot.main()
 backup = slot.backup()
 if main.needs_mod_recovery:
-    main.install_mod_progress(deepcopy(backup).mods)
+    main.install_mod_progress(deepcopy(backup))
     # 仅在内存中恢复，供读取和浏览，不写回主文件。
 ```
 
@@ -1194,11 +1196,11 @@ from copy import deepcopy
 
 main = slot.main()
 backup = slot.backup()
-backup.install_mod_progress(deepcopy(main).mods)
+backup.install_mod_progress(deepcopy(main))
 backup.write(mod_save_data_path(slot.saves_dir, slot.number))
 ```
 
-普通字段赋值仍是引用语义，视图不支持整项赋值。原版视图的 snapshot() 提供 Campaign 外壳，Mod 数据直接通过显式 deepcopy() 隔离；install_mod_progress 安装准备好的字段引用并协调索引，不暗中复制。Everest 恢复条件是主文件尚无 Mod 数据标记、活动 LevelSet 数不超过 1 且回收区为空，而不是逐地图补缺。主文件安装 Mod 进度时协调 HasModdedSaveData，不把标记散落给 UI。
+普通字段赋值仍是引用语义，视图不支持整项赋值。原版视图的 snapshot() 提供 Campaign 外壳，Mod 数据直接通过显式 deepcopy() 隔离；install_mod_progress 只接受 ModSaveData（含 MainSaveData 与文件适配子类），安装包含 vanilla_entry 在内的完整 Mod 文件数据并协调索引，不接受 ModsProgressView，也不暗中复制。Everest 恢复条件是主文件尚无 Mod 数据标记、活动 LevelSet 数不超过 1 且回收区为空，而不是逐地图补缺。主文件安装 Mod 进度时协调 HasModdedSaveData，不把标记散落给 UI。
 
 ## 12. 编解码边界与兼容策略
 

@@ -35,10 +35,18 @@ class VariantReviewIndex:
 
     def needs_review(self, signature: EntityVariantSignature) -> bool:
         """Require review for new or conflicting combinations, not equivalent confirmed variants."""
+        return self.outcome(signature) is True
+
+    def outcome(self, signature: EntityVariantSignature) -> VariantObservation | bool:
+        """Return the agreed observation, or whether the variant still needs review."""
         if not self.observations:
             return False
         evidence = self.observations.get(signature, ())
-        if any(item.status is ObservationStatus.CONFLICT for item in evidence):
+        if not evidence:
             return True
-        outcomes = {(item.status, item.kind) for item in evidence}
-        return len(outcomes) != 1
+        first = evidence[0]
+        if first.status is ObservationStatus.CONFLICT or any(
+            (item.status, item.kind) != (first.status, first.kind) for item in evidence
+        ):
+            return True
+        return first

@@ -97,6 +97,7 @@ uv run --all-packages pytest --basetemp .pist/tests/pytest
 - 进行 Python 性能分析时，优先临时使用基于 Python 3.12+ `sys.monitoring` 的低开销 profiler（当前可用 `uv run --with tprof tprof`）；不要把 `cProfile` 的插桩耗时作为性能结论。
 - 使用完 ZIP、游戏文件或临时 HTTP 服务后及时关闭，避免占用 Loenn 或游戏正在使用的文件。
 - 提交信息保持 Conventional Commits 格式，但说明文本使用中文，例如：`fix: 修复草稿字段回读`。
+- Codex 协作提交使用仓库本地别名 `git codex-commit`，沿用仓库配置的用户身份作为作者和提交者，并添加 `Co-authored-by: Codex <noreply@openai.com>`；不改写作者身份，不重复添加共同作者 trailer。首次克隆时使用 `git config --local alias.codex-commit 'commit --trailer "Co-authored-by: Codex <noreply@openai.com>"'` 配置入口。
 - 每次修改前先检查工作区；若本次主题与上一次尚未提交的修改不同，先验证并提交上一主题，再开始本次修改。修改完成并通过适用的验证后，默认主动提交当前主题的变更，无需等待用户再次要求；不提交未验证的中间状态，未能提交时说明原因。用户已有的无关改动不得擅自纳入提交。
 - 若当前修改与最近一次提交属于同一主题，且该提交尚未推送、合并不会混入其他主题或用户无关改动，可以使用 `git commit --amend` 合并，并按最终变更更新提交说明；否则创建新提交。
 - `main` 只接收面向发布的压缩提交，`dev` 保留细粒度历史。除上述同主题的本地最新提交合并外，未经用户明确要求，不执行推送、强制更新、重写分支或破坏性 Git 操作。

@@ -16,7 +16,9 @@ from .conflicts import CampaignConflictResolver, LevelConflictResolver
 from .partition import ProgressPartition
 from .progress.campaign import CampaignProgress
 from .progress.map_ref import MapRef
-from .progress.members import CampaignMembers, LevelIndex, LevelIndexState, MembershipUpdate
+from .progress.members._level_index_state import LevelIndexState
+from .progress.members.campaign_members import CampaignMembers
+from .progress.members.level_index import LevelIndex
 from .progress.session import Session
 from .progress.views import ModsProgressView
 from .unknown import UnknownFieldPolicy
@@ -46,8 +48,11 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         default_factory=partial(CampaignMembers, partition=ProgressPartition.RECYCLED),
     )
     _mods_view: ModsProgressView = PrivateAttr(compare=False, copy=False)
-    _flat_levels: LevelIndexState = PrivateAttr(compare=False, copy=False)
-    _recycled_flat_levels: LevelIndexState = PrivateAttr(compare=False, copy=False)
+    _mod_index_state: LevelIndexState = PrivateAttr(compare=False, copy=False)
+    _recycled_index_state: LevelIndexState = PrivateAttr(compare=False, copy=False)
+
+    _mod_flat_view: LevelIndex = PrivateAttr(compare=False, copy=False)
+    _recycled_flat_view: LevelIndex = PrivateAttr(compare=False, copy=False)
 
     def model_post_init(self, _: object, /) -> None:
         for name, value, expected in (
@@ -59,9 +64,14 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         self._init_indexes()
 
     def _init_indexes(self) -> None:
-        self._flat_levels = LevelIndexState(self.campaigns)
-        self._recycled_flat_levels = LevelIndexState(self.recycled_campaigns)
-        self._mods_view = ModsProgressView(self, self._flat_levels.view)
+        self._mod_index_state = self._create_active_state()
+        self._recycled_index_state = LevelIndexState(self.recycled_campaigns)
+        self._mod_flat_view = LevelIndex(self._mod_index_state)
+        self._recycled_flat_view = LevelIndex(self._recycled_index_state)
+        self._mods_view = ModsProgressView(self)
+
+    def _create_active_state(self) -> LevelIndexState:
+        return LevelIndexState(self.campaigns)
 
     def model_post_copy(self) -> None:
         self._init_indexes()
@@ -125,30 +135,24 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
 
     @property
     def flat_levels(self) -> LevelIndex:
-        return self._flat_levels.view
+        return self._mod_flat_view
 
     @property
     def recycled_flat_levels(self) -> LevelIndex:
-        return self._recycled_flat_levels.view
+        return self._recycled_flat_view
 
-    def install_mod_progress(self, value: ModSaveData | ModsProgressView) -> None:
+    def install_mod_progress(self, value: ModSaveData) -> None:
         """Install explicit prepared data after checking both partition indexes."""
-        if isinstance(value, ModSaveData):
-            value = value.mods
-        value.campaigns.validate_ownership()
-        value.recycled_campaigns.validate_ownership()
-        updates = self._prepare_mod_indexes(value)
-        self._campaigns = value.campaigns
-        self._recycled_campaigns = value.recycled_campaigns
-        self.safe_last_map_ref = value.last_map_ref
-        self.safe_session = value.session
+        active_campaigns = value.campaigns
+        recycled_campaigns = value.recycled_campaigns
+        active_campaigns.validate_ownership()
+        recycled_campaigns.validate_ownership()
+        active_index = self._mod_index_state.prepare(active_campaigns)
+        recycled_index = self._recycled_index_state.prepare(recycled_campaigns)
+        self._campaigns = active_campaigns
+        self._recycled_campaigns = recycled_campaigns
+        self.safe_last_map_ref = value.safe_last_map_ref
+        self.safe_session = value.safe_session
         self.vanilla_entry = value.vanilla_entry
-        for update in updates:
-            update.apply()
-
-    def _prepare_mod_indexes(self, value: ModsProgressView) -> tuple[MembershipUpdate, ...]:
-        """Preflight the Mod partitions before installing any prepared values."""
-        return (
-            self._flat_levels.prepare(sources=(value.campaigns,)),
-            self._recycled_flat_levels.prepare(sources=(value.recycled_campaigns,)),
-        )
+        self._mod_index_state.install(active_campaigns, active_index)
+        self._recycled_index_state.install(recycled_campaigns, recycled_index)

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from berries.entities.rules import EntityRule, EntityRuleConditions
 from berries.game.binmap import AttrValue
+from pist.timing import timed_detail
 
 from .models import (
     META_ATTR_PREFIX,
@@ -26,6 +27,7 @@ class _Classification:
     kind: str | None
 
 
+@timed_detail
 def rule_candidates_for_detail(detail: EntityAuditDetail) -> tuple[RuleCandidate, ...]:
     """Suggest candidates from a detail payload already read for the audit UI."""
     if detail.kind_confirmation is not None:

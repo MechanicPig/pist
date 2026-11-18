@@ -572,7 +572,7 @@ def test_snapshot_warn_policy_drops_opaque_qnames_across_namespace_conflicts(
 <HasModdedSaveData>true</HasModdedSaveData><LevelSets/>after
 </SaveData><?after keep?>"""),
     )
-    main.install_mod_progress(deepcopy(donor).mods)
+    main.install_mod_progress(deepcopy(donor))
     encoded = save_bytes(main)
     root = etree.fromstring(encoded)
     unknown = root.find('LevelSets/Unknown')
@@ -583,7 +583,7 @@ def test_snapshot_warn_policy_drops_opaque_qnames_across_namespace_conflicts(
     assert group is not None and not len(group)
     assert b'berries-import' not in encoded
     baseline = encoded
-    main.install_mod_progress(deepcopy(donor).mods)
+    main.install_mod_progress(deepcopy(donor))
     assert save_bytes(main) == baseline
 
 

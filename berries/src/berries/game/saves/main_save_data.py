@@ -1,6 +1,5 @@
 """Main-save domain values and coordinated active/recycled SID indexes."""
 
-from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from copy import deepcopy
 from typing import Annotated, Self
@@ -29,23 +28,21 @@ from .progress.assists import Assists
 from .progress.campaign import CampaignProgress
 from .progress.level import LevelProgress, UnresolvedLevelProgress
 from .progress.map_ref import MapRef
-from .progress.members import (
-    CampaignMembers,
-    IndexDelta,
-    LevelIndex,
-    LevelIndexState,
-    LevelMembers,
-    MembershipUpdate,
-)
+from .progress.members._level_index_state import IndexDelta, LevelIndexState
+from .progress.members.campaign_members import CampaignMembers
+from .progress.members.level_index import CombinedLevelIndex
+from .progress.members.level_members import LevelMembers
 from .progress.session import Session
-from .progress.views import ModsProgressView, VanillaProgressView
+from .progress.views import VanillaProgressView
 from .unknown import UnknownFieldPolicy
 
 _PROGRESS_FIELDS = frozenset((*vanilla_codec.FIELDS, *mods_codec.FIELDS, 'CurrentSession'))
 
 
 def _vanilla_levels() -> LevelMembers:
-    return LevelMembers('Celeste', (LevelProgress(sid, id=i) for i, sid in enumerate(VANILLA_SIDS)))
+    return LevelMembers(
+        (LevelProgress(sid, id=i) for i, sid in enumerate(VANILLA_SIDS)), name='Celeste'
+    )
 
 
 class MainSaveData(ModSaveData, elements=True):
@@ -100,11 +97,18 @@ class MainSaveData(ModSaveData, elements=True):
     ] = None
     _levels: InstanceOf[LevelMembers] = PrivateAttr(alias='levels', default_factory=_vanilla_levels)
     _vanilla_view: VanillaProgressView = PrivateAttr(compare=False, copy=False)
-    _combined_flat_levels: LevelIndexState = PrivateAttr(compare=False, copy=False)
+    _flat_view: CombinedLevelIndex = PrivateAttr(compare=False, copy=False)
 
     @property
     def levels(self) -> LevelMembers:
         return self._levels
+
+    @levels.setter
+    def levels(self, replacement: LevelMembers) -> None:
+        updates = self.levels._prepare_replacement(self.vanilla, replacement)  # noqa: SLF001
+        self._levels = replacement
+        for state, delta in updates:
+            state.install_delta(delta)
 
     def model_post_init(self, context: object, /) -> None:
         if (
@@ -121,17 +125,14 @@ class MainSaveData(ModSaveData, elements=True):
             raise ValueError('Vanilla members must belong to Celeste.')
         self._vanilla_view = VanillaProgressView(self)
         super()._init_indexes()
-        self._combined_flat_levels = LevelIndexState(self.vanilla, self.mods.campaigns)
+        self._flat_view = CombinedLevelIndex(self._mod_index_state)
 
     @property
-    def flat_levels(self) -> LevelIndex:
-        return self._combined_flat_levels.view
+    def flat_levels(self) -> CombinedLevelIndex:
+        return self._flat_view
 
-    def _prepare_mod_indexes(self, value: ModsProgressView) -> tuple[MembershipUpdate, ...]:
-        return (
-            *super()._prepare_mod_indexes(value),
-            self._combined_flat_levels.prepare(sources=(self.vanilla, value.campaigns)),
-        )
+    def _create_active_state(self) -> LevelIndexState:
+        return LevelIndexState(self.campaigns, vanilla=self.vanilla)
 
     @classmethod
     def from_xml(
@@ -231,10 +232,10 @@ class MainSaveData(ModSaveData, elements=True):
         Shared Mod membership slots cannot receive multiple requests, including
         identical candidates; separate vanilla root slots remain independent.
         """
-        prepared = tuple(
+        prepared = [
             (save, campaign.snapshot() if isinstance(campaign, VanillaProgressView) else campaign)
             for save, campaign in changes
-        )
+        ]
         if len({id(save) for save, _ in changes}) != len(changes):
             raise ValueError('Each save may receive only one prepared campaign replacement.')
         if len({campaign.name for _, campaign in changes}) > 1:
@@ -249,33 +250,33 @@ class MainSaveData(ModSaveData, elements=True):
                     f'{campaign.name!r}.'
                 )
             targets.add(target)
-        vanilla: list[tuple[MainSaveData, CampaignProgress, tuple[IndexDelta, ...]]] = []
+
+        vanilla: list[tuple[MainSaveData, CampaignProgress]] = []
+        vanilla_updates: list[tuple[LevelIndexState, IndexDelta]] = []
         modded: list[tuple[CampaignMembers, CampaignProgress]] = []
         for save, campaign in prepared:
             if campaign.name == 'Celeste':
-                campaign.levels.validate_ownership()
-                vanilla.append(
-                    (
-                        save,
-                        campaign,
-                        save.levels._prepare_replacement(save.vanilla, campaign.levels),  # noqa: SLF001
-                    )
-                )
+                vanilla_updates += save.levels._prepare_replacement(save.vanilla, campaign.levels)  # noqa: SLF001
+                vanilla.append((save, campaign))
             else:
                 for retained in save.mods.campaigns.values():
                     if retained.name != campaign.name:
                         save.mods.campaigns.validate_member(retained)
                 save.mods.recycled_campaigns.validate_ownership()
                 modded.append((save.mods.campaigns, campaign))
+
         CampaignMembers.update_together(*modded)
-        for save, campaign, updates in vanilla:
+
+        for save, campaign in vanilla:
             save._levels = campaign.levels  # noqa: SLF001
             save.unlocked_levels = campaign.unlocked_levels
             save.total_strawberries = campaign.total_strawberries
             save.poem = campaign.poem
             save.unresolved_levels = campaign.unresolved_levels
-            for update in updates:
-                update.apply()
+
+        for state, delta in vanilla_updates:
+            state.install_delta(delta)
+
         for save, campaign in prepared:
             if campaign.name != 'Celeste':
                 save.has_modded_save_data = True
@@ -284,21 +285,7 @@ class MainSaveData(ModSaveData, elements=True):
     def vanilla(self) -> VanillaProgressView:
         return self._vanilla_view
 
-    def replace_vanilla_levels(
-        self, values: Iterable[LevelProgress] | Mapping[str, LevelProgress]
-    ) -> None:
-        replacement = (
-            values
-            if isinstance(values, LevelMembers) and values.name == 'Celeste'
-            else LevelMembers('Celeste', values.values() if isinstance(values, Mapping) else values)
-        )
-        replacement.validate_ownership()
-        updates = self.levels._prepare_replacement(self.vanilla, replacement)  # noqa: SLF001
-        self._levels = replacement
-        for update in updates:
-            update.apply()
-
-    def install_mod_progress(self, value: ModSaveData | ModsProgressView) -> None:
+    def install_mod_progress(self, value: ModSaveData) -> None:
         super().install_mod_progress(value)
         self.has_modded_save_data = True
 
@@ -306,8 +293,8 @@ class MainSaveData(ModSaveData, elements=True):
     def needs_mod_recovery(self) -> bool:
         return (
             not self.has_modded_save_data
-            and self.mods.partition_size() <= 1
-            and self.mods.partition_size(recycled=True) == 0
+            and len(self.campaigns) + (self.vanilla_entry is not None) <= 1
+            and not self.recycled_campaigns
         )
 
     @property

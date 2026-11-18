@@ -18,7 +18,7 @@ from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
-from berries.game.saves.progress.members import CampaignMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
 from berries.game.saves.progress.session import Session
 from test_support.save_docs import normal_save_xml, parsed_session
 
@@ -153,7 +153,7 @@ def test_main_data_entry_enforces_strict_structure_and_allows_explicit_repair() 
 def test_entry_totals_and_session_mirroring_do_not_edit_domain_values() -> None:
     root = _root()
     data = MainSaveData.from_xml(root)
-    entry = data.mods.vanilla_entry
+    entry = data.vanilla_entry
     assert entry is not None
     entry.total_strawberries = 999
     entry.unlocked_levels = 999

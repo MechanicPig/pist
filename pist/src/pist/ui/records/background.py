@@ -3,12 +3,14 @@
 import asyncio
 from collections import deque
 from collections.abc import Awaitable, Callable
+from time import perf_counter
 
 from textual.app import App
 from textual.message import Message
 from textual.worker import Worker
 
 from pist.records.models import MapRecord
+from pist.timing import Measurement
 
 
 class RecordSyncChanged(Message):
@@ -21,7 +23,7 @@ class BackgroundRecordSync:
     def __init__(self, app: App[None], submit: Callable[[MapRecord], Awaitable[bool]]) -> None:
         self.app = app
         self._submit = submit
-        self._queue: deque[MapRecord] = deque()
+        self._queue: deque[tuple[MapRecord, float]] = deque()
         self._pending_ids: set[int] = set()
         self._worker: Worker[None] | None = None
         self._wait_tasks: set[asyncio.Task[None]] = set()
@@ -38,7 +40,7 @@ class BackgroundRecordSync:
         if self.contains(record.local_id):
             raise ValueError('该记录仍在同步队列中，不能重复提交。')
         self._pending_ids.add(record.local_id)
-        self._queue.append(record)
+        self._queue.append((record, perf_counter()))
         if self._worker is None or self._worker.is_finished:
             self._worker = self.app.run_worker(
                 self._drain(),
@@ -71,8 +73,15 @@ class BackgroundRecordSync:
     async def _drain(self) -> None:
         try:
             while self._queue:
-                record = self._queue[0]
-                await self._submit(record)  # pyright: ignore[reportUnusedCallResult]
+                record, queued_at = self._queue[0]
+                with Measurement(
+                    'records.background_sync',
+                    local_id=record.local_id,
+                    queue_wait_ms=round((perf_counter() - queued_at) * 1000, 3),
+                    pending=self.pending,
+                ) as measurement:
+                    synced = await self._submit(record)
+                    measurement.outcome = 'ok' if synced else 'failed'
                 self._queue.popleft()  # pyright: ignore[reportUnusedCallResult]
                 assert record.local_id is not None
                 self._pending_ids.remove(record.local_id)

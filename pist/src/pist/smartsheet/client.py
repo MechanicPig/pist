@@ -1,22 +1,26 @@
 """Asynchronous Tencent Docs Smart Sheet API client."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from types import TracebackType
 from typing import Self
 from urllib.parse import urlparse
 
-from aiohttp import ClientResponse, ClientSession, ClientTimeout
+from aiohttp import ClientResponse, ClientSession, ClientTimeout, TCPConnector
 from pydantic import BaseModel
 
 from pist.credentials.store import CredentialStore
+from pist.timing import annotate, count_request, timed_async
 
 from . import models
 
 API_BASE_URL = 'https://docs.qq.com/openapi/smartbook/v2/'
 DRIVE_API_URL = 'https://docs.qq.com/openapi/drive/v2/util/converter'
 REQUEST_TIMEOUT = ClientTimeout(total=20)
+# Record editing commonly leaves the workflow idle between submissions.
+CONNECTION_KEEPALIVE_SECONDS = 300
+DNS_CACHE_TTL_SECONDS = 300
 RECORD_PAGE_SIZE = models.MAX_PAGE_SIZE
 FIELD_PAGE_SIZE = models.MAX_PAGE_SIZE
 VIEW_PAGE_SIZE = models.MAX_PAGE_SIZE
@@ -67,7 +71,7 @@ class TencentSmartSheetClient:
             self._targets.clear()
 
     @asynccontextmanager
-    async def _session_scope(self) -> AsyncIterator[ClientSession]:
+    async def _session_scope(self) -> AsyncGenerator[ClientSession]:
         if not self._reuse_session:
             async with await self._session() as session:
                 yield session
@@ -95,17 +99,15 @@ class TencentSmartSheetClient:
     async def read_main_sheet(
         self, source: str, *, record_ids: tuple[str, ...] | None = None
     ) -> models.MainSheetSnapshot:
-        """Read live schema and all rows, or only requested IDs, without remote writes.
+        """Read live schema and all rows, selected IDs, or schema alone for an empty tuple.
 
-        Missing requested rows remain absent, so callers can detect deletion. An empty
-        selection is rejected rather than accidentally becoming an unfiltered query.
+        Missing requested rows remain absent, so callers can detect deletion. Empty
+        selections never issue a record request or become an unfiltered query.
         """
         if record_ids is not None and (
-            not record_ids
-            or any(not id_ for id_ in record_ids)
-            or len(set(record_ids)) != len(record_ids)
+            any(not id_ for id_ in record_ids) or len(set(record_ids)) != len(record_ids)
         ):
-            raise ValueError('记录查询必须指定非空且不重复的 ID。')
+            raise ValueError('记录 ID 必须非空且不重复。')
         async with self._session_scope() as session:
             file_id, sheet_id = await self._main_target(session, source)
             endpoint = f'files/{file_id}/sheets/{sheet_id}'
@@ -183,6 +185,10 @@ class TencentSmartSheetClient:
         credentials = await self._store.load_credentials()
         return ClientSession(
             base_url=API_BASE_URL,
+            connector=TCPConnector(
+                keepalive_timeout=CONNECTION_KEEPALIVE_SECONDS,
+                ttl_dns_cache=DNS_CACHE_TTL_SECONDS,
+            ),
             headers={
                 'Access-Token': credentials.access_token,
                 'Client-Id': credentials.client_id,
@@ -244,7 +250,9 @@ class TencentSmartSheetClient:
     async def _all_records(
         self, session: ClientSession, endpoint: str, *, record_ids: tuple[str, ...] | None = None
     ) -> models.RecordsResult:
-        """Read every matching record across pages, preserving the ID filter on each page."""
+        """Read matching pages; an empty selection needs no record request."""
+        if record_ids == ():
+            return models.RecordsResult(records=[])
         records: list[models.SmartSheetRecord] = []
         offset = 0
         while True:
@@ -268,10 +276,12 @@ class TencentSmartSheetClient:
                 return models.RecordsResult(records=records)
             offset += len(page.records)
 
+    @timed_async
     async def _resolve_file_id(self, session: ClientSession, value: str) -> str:
         """Convert the encoded ID embedded in a docs.qq.com URL to an API file ID."""
         if '$' in value:
             return value
+        count_request()
         async with session.get(
             DRIVE_API_URL,
             params={'type': ENCODED_ID_TO_FILE_ID, 'value': value},
@@ -281,7 +291,9 @@ class TencentSmartSheetClient:
             return payload.file_id
         raise RuntimeError('Tencent Docs returned an unexpected file-ID conversion response.')
 
+    @timed_async
     async def _get_sheets(self, session: ClientSession, file_id: str) -> list[models.SmartSheet]:
+        count_request()
         async with session.get(f'files/{file_id}/sheets') as resp:
             return models.GetSheetsData.model_validate(
                 (await self._response_data(resp)).data
@@ -320,6 +332,7 @@ class TencentSmartSheetClient:
         )
         return models.SubSheetInspection(sheet=sheet, views=views, fields=fields, records=records)
 
+    @timed_async
     async def _post_operation[T: BaseModel](
         self,
         session: ClientSession,
@@ -328,16 +341,27 @@ class TencentSmartSheetClient:
         options: models.SmartSheetOperationOptions,
         result_type: type[T],
     ) -> T:
+        annotate(api_operation=operation.value)
+        if isinstance(options, models.PageOptions):
+            annotate(offset=options.offset, limit=options.limit)
+        count_request()
         async with session.post(
             endpoint,
             json={operation: options.model_dump(by_alias=True, exclude_none=True)},
         ) as resp:
-            return result_type.model_validate((await self._response_data(resp)).data.get(operation))
+            result = result_type.model_validate(
+                (await self._response_data(resp)).data.get(operation)
+            )
+        if isinstance(result, models.RecordsResult):
+            annotate(rows=len(result.records))
+        return result
 
     @staticmethod
     async def _response_data(resp: ClientResponse) -> models.TencentApiResp:
+        annotate(http_status=resp.status)
         resp.raise_for_status()
         payload = models.TencentApiResp.model_validate_json(await resp.read())
+        annotate(api_ret=payload.ret)
         if payload.ret != 0:
             raise RuntimeError(f'Tencent Docs API failed (ret={payload.ret}): {payload.msg}')
         return payload

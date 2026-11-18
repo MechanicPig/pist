@@ -14,6 +14,7 @@ from berries.game.saves.errors import (
     UnresolvedLevelIdentityError,
     UnsupportedProgressError,
 )
+from berries.game.saves.files.main import MainSave
 from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress import CampaignProgress, LevelProgress, MapProgress, PersonalBests
 from berries.map_entity_id import MapEntityID
@@ -43,6 +44,30 @@ def test_campaign_name_comes_from_xml(name: str | None) -> None:
         root.set('Name', name)
     campaign = CampaignProgress.from_xml(root, strict=False)
     assert campaign.name == ('' if name is None else name)
+
+
+@pytest.mark.parametrize('strict', (False, True))
+def test_unnamed_recycled_campaign_preserves_unloaded_unlock_index(strict: bool) -> None:
+    data = normal_save_xml(
+        '<SaveData><LevelSetRecycleBin><LevelSetStats Name="">'
+        '<Areas/><Poem/><UnlockedAreas>-1</UnlockedAreas><TotalStrawberries>0</TotalStrawberries>'
+        '</LevelSetStats></LevelSetRecycleBin></SaveData>'
+    )
+    save = MainSave.fromstring(data, strict=strict)
+    assert save.recycled_campaigns[''].unlocked_levels == -1
+    restored = MainSave.fromstring(save.tostring(), strict=strict)
+    assert restored.recycled_campaigns[''].unlocked_levels == -1
+
+
+@pytest.mark.parametrize(('name', 'value'), (('', -2), ('Pack', -1), ('Celeste', -1)))
+def test_campaign_unlock_index_rejects_invalid_negative_values(name: str, value: int) -> None:
+    root = etree.fromstring(
+        f'<LevelSetStats Name="{name}"><UnlockedAreas>{value}</UnlockedAreas></LevelSetStats>'
+    )
+    with pytest.raises(ValueError):
+        CampaignProgress.from_xml(root, strict=False)
+    with pytest.raises(ValueError):
+        CampaignProgress(name, unlocked_levels=value).to_xml()
 
 
 @pytest.mark.parametrize('strict', (False, True))

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from berries.models import FrozenModel
 from berries.types import NonEmptyStr
+from pist.timing import timed_async
 
 from .backend import credential_backend
 
@@ -39,6 +40,7 @@ class CredentialStore:
             self._backend.set_password, SERVICE_NAME, DIRECT_CREDENTIALS_KEY, payload
         )
 
+    @timed_async
     async def load_credentials(self) -> TencentDocsCredentials:
         payload = await asyncio.to_thread(
             self._backend.get_password, SERVICE_NAME, DIRECT_CREDENTIALS_KEY

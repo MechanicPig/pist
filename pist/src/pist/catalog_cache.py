@@ -7,6 +7,7 @@ from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from berries.game.collab import JournalRefs
 from berries.game.maps import Map, ModMap
+from pist.timing import annotate, timed
 
 from . import catalog_fingerprint
 from .sqlite_store import LOCAL_DATA_PATH, SQLiteStore
@@ -42,6 +43,7 @@ class CatalogCache(SQLiteStore):
                 """
             )
 
+    @timed
     def load_icons(
         self, mod_path: str, map_files: tuple[str, ...], fingerprint: str
     ) -> CollabJournalIconPaths | None:
@@ -60,6 +62,7 @@ class CatalogCache(SQLiteStore):
         except TypeError, ValidationError:
             return None
 
+    @timed
     def save_icons(
         self,
         mod_path: str,
@@ -99,6 +102,7 @@ class CatalogCache(SQLiteStore):
             return None
         return JournalRefs(campaign_refs, invalid_count)
 
+    @timed
     def journal_refs(self, map_file: Map) -> JournalRefs:
         """Resolve journal references, reusing cached facts for unchanged Mod maps.
 
@@ -112,7 +116,9 @@ class CatalogCache(SQLiteStore):
         fingerprint = catalog_fingerprint.journal_fingerprint(map_file)
         cached = self.load_refs(mod_path, path, fingerprint)
         if cached is not None:
+            annotate(cache_hit=True)
             return cached
+        annotate(cache_hit=False)
         refs = JournalRefs.from_map(map_file)
         self.save_refs(mod_path, path, fingerprint, refs)
         return refs

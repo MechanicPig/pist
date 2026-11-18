@@ -37,6 +37,7 @@ from berries.game.levels import (
     assemble_mod_levels,
     local_sid_for_map_file,
 )
+from berries.game.map_data import MapDecodeObserver
 from berries.game.maps import Map, ModMap
 from berries.game.mods import InstalledMod
 from berries.game.saves.files.main import MainSave
@@ -205,9 +206,8 @@ def test_route_save_refreshes_open_record_room_count_without_losing_edits(
                 while control.value != (str(expected) if expected is not None else ''):
                     await pilot.pause(0.01)
             assert notes.value == 'Unsaved note'
-            saved_route = stores.routes.load(info.as_posix())
-            assert saved_route is not None
-            assert saved_route.room_count == sum(counts.get(room, 1) for room in rooms)
+            assert stores.routes.load(info.as_posix()) is None
+            assert stores.records.list_records() == ()
             await pilot.click('#record-confirm-save')
             await app.workers.wait_for_complete()
             await pilot.pause()
@@ -215,6 +215,10 @@ def test_route_save_refreshes_open_record_room_count_without_losing_edits(
     asyncio.run(run())
     saved = stores.records.load(1)
     assert saved.n_main_rooms == expected and saved.notes == 'Unsaved note'
+    saved_route = stores.records.load_route(1)
+    assert saved_route is not None
+    assert saved_route.room_count == sum(counts.get(room, 1) for room in rooms)
+    assert stores.routes.load(info.as_posix()) is None
 
 
 @pytest.mark.parametrize('valid', [False, True])
@@ -301,12 +305,18 @@ def test_navigation_retains_real_target_decode_warning(
         *,
         entity_rules: EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
+        observe_decode: MapDecodeObserver | None = None,
     ) -> MapLayout:
         if map_file.file_path.name == 'Source.bin':
             return MapLayout(
                 (MapRoom('room', 0, 0, 8, 8),), (MapEntrance('room', 'Example/Target'),)
             )
-        return original(map_file, entity_rules=entity_rules, entrance_rules=entrance_rules)
+        return original(
+            map_file,
+            entity_rules=entity_rules,
+            entrance_rules=entrance_rules,
+            observe_decode=observe_decode,
+        )
 
     async def preview(self: MapPreview) -> None:
         server = web.Application()
@@ -2546,11 +2556,16 @@ def test_map_preview_starts_in_preview_mode_without_implicit_save(
     entrances = MapEntranceRules()
 
     def load_layout(
-        source: Map, *, entity_rules: EntityRules, entrance_rules: MapEntranceRules
+        source: Map,
+        *,
+        entity_rules: EntityRules,
+        entrance_rules: MapEntranceRules,
+        observe_decode: MapDecodeObserver,
     ) -> MapLayout:
         assert source.file_path == map_info
         assert entity_rules is rules
         assert entrance_rules is entrances
+        assert callable(observe_decode)
         return layout
 
     monkeypatch.setattr('pist.ui.maps.browser.app.load_entity_rule_layers', lambda: rules)

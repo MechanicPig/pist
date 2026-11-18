@@ -13,6 +13,7 @@ from pist.records.store import (
     RecordStore,
     RecordSyncState,
 )
+from pist.routes.models import MapRoute
 
 NOW = datetime(2026, 10, 10, tzinfo=UTC)
 
@@ -34,6 +35,20 @@ def record() -> MapRecord:
         status='进行中',
         notes='A',
     )
+
+
+def test_records_for_the_same_map_keep_independent_routes(
+    store: RecordStore, record: MapRecord
+) -> None:
+    assert record.map_file is not None
+    first = MapRoute(map_file=record.map_file, rooms=('start', 'normal'))
+    second = MapRoute(map_file=record.map_file, rooms=('start', 'hidden'))
+    first_id = store.save(record, route=first)
+    second_id = store.save(record, route=second)
+    assert store.matching_ids(record) == (first_id, second_id)
+    store.save(store.load(second_id).model_copy(update={'notes': 'New note'}))
+    assert store.load_route(first_id) == first
+    assert store.load_route(second_id) == second
 
 
 def test_offline_edits_preserve_confirmed_remote_baseline(

@@ -332,7 +332,7 @@ def test_related_index_refusal_keeps_sessions_and_all_progress_unchanged(move: b
     assert area is not None
     area.set('SID', _SID)
     observer = MainSave.fromstring(etree.tostring(root), strict=False)
-    observer.install_mod_progress(target.mods)
+    observer.install_mod_progress(target)
     before = _state(source, a), _state(target, b)
     source_view, target_view = source.flat_levels, target.flat_levels
     source_level = source_view[_SID]

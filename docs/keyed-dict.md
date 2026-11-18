@@ -1,5 +1,7 @@
 # KeyedDict：具有派生 key 不变量的映射
 
+`berries.containers.KeyedOrderedDict` 提供同一组派生 key 操作，使用 `OrderedDict` 存储。两个有序映射比较时检查键值及顺序，与普通映射比较时只检查键值。两种派生键容器可以互相构造或更新，取键函数相同时复用已有 key。
+
 `berries.containers.KeyedDict[K, T]` 是具体的 `Mapping[K, T]` 实现，不继承 `MutableMapping`。每个存储项必须满足 `stored_key == key(value)`；key 可散列，value 可以不可散列，存储期间不得改变其派生 key。容器按 key 首次插入顺序遍历，不提供集合运算符。
 
 ## 实例级取键规则与写入
@@ -22,7 +24,7 @@ assert values.adddefault(('c', 5)) == ('c', 5)
 | 接口 | 语义 |
 | --- | --- |
 | `add(value)` | 派生 key 后写入，已有 key 直接覆盖，位置不变 |
-| `update(*others)` | 按顺序消费零个或多个 value iterable／KeyedDict，覆盖语义与 add 一致 |
+| `update(other)` | 按顺序消费一个 value iterable 或派生键容器，覆盖语义与 add 一致 |
 | `adddefault(value) -> T` | 已有 key 时返回原值；否则插入并返回传入值，类似 dict.setdefault |
 | `replace(value)` | 要求派生 key 已存在，否则报 KeyError；只替换不新增 |
 | `del mapping[key]`、`pop(key)` | 按 key 移除，缺失时报 KeyError |
@@ -40,17 +42,17 @@ assert values.adddefault(('c', 5)) == ('c', 5)
 
 ## 更新、复制与约束边界
 
-`update()` 将 KeyedDict 解释为 value 来源，不消费其 key iterable；普通 Mapping 不作特殊适配，调用方应显式传 `.values()`。`other is self` 时直接跳过当前输入，不重新调用子类的 add，也不阻断后续输入。取键函数为同一对象时，已有 key 可复用，普通 KeyedDict 直接调用内部 dict.update，空与非空目标均可走此路径；规则不同则重新计算目标 key。函数身份只用于优化，不用于拒绝输入。
+`update()` 将 KeyedDict 解释为 value 来源，不消费其 key iterable；普通 Mapping 不作特殊适配，调用方应显式传 `.values()`。`other is self` 时直接返回。取键函数为同一对象时，已有 key 可复用，普通 KeyedDict 直接调用内部 dict.update，空与非空目标均可走此路径；规则不同则重新计算目标 key。函数身份只用于优化，不用于拒绝输入。
 
-构造器和 `update()` 接受 `KeyedDict[U, T]`，源 key 类型 U 独立于目标 key 类型 K；一次 update 也可以混用不同源 key 类型。源有多个不同 key 的 value 在目标取键后发生冲突时，按源迭代顺序后写覆盖，已有目标 key 的位置不变。源映射不被修改。
+构造器和 `update()` 接受任意源 key 类型的派生键容器，值类型仍须与目标兼容。多个值按目标规则得到同一个 key 时，后写入的值覆盖先写入的值，已有目标 key 的位置保持不变。
 
-通用 add 直接执行 dict 赋值，adddefault 直接使用 dict.setdefault。子类通过重写公开写入方法维护自己的约束；update 只在目标未重写 add 时使用 dict 快路径，否则逐项调用目标的 add。adddefault 和 replace 各有独立语义，子类同步维护相应校验。adddefault 命中已有 key 时只返回原值，不写入。批量更新不承诺回滚，失败前已完成的项保留，空输入不阻断后续输入。
+通用 add 直接执行 dict 赋值，adddefault 直接使用 dict.setdefault。子类通过重写公开写入方法维护自己的约束；update 只在目标未重写 add 时使用 dict 快路径，否则逐项调用目标的 add。adddefault 和 replace 各有独立语义，子类同步维护相应校验。adddefault 命中已有 key 时只返回原值，不写入。更新失败时保留已写入的项。
 
 通用父类的浅复制调用 `type(self)(self, key=self.key)`，不负责保留未知子类状态；子类有额外构造参数或状态时自行实现 `__copy__`。常规深复制交给 `copy.deepcopy()`。
 
 ## 存档接入
 
-`ModSaveData.campaigns`、`recycled_campaigns` 使用 CampaignMembers，`CampaignProgress.levels` 使用 LevelMembers。这些领域 Mapping 组合 KeyedDict 保存成员关系，负责归属校验、分区索引协调和修改失败时的原子性；它们不是普通 KeyedDict 的别名或子类。成员对象保持引用语义，集合自身的存储和订阅按领域契约管理。
+`ModSaveData.campaigns`、`recycled_campaigns` 使用 CampaignMembers，以 KeyedOrderedDict 保存成员关系和顺序。`CampaignProgress.levels` 使用 LevelMembers，以 KeyedOrderedDict 保存章节顺序。两个领域 Mapping 都负责归属校验和分区索引协调。普通 `update()` 逐条应用，每条通过所有关联索引的校验后才写入。成员对象保持引用语义，集合自身的存储和订阅按领域契约管理。
 
 通用 add 的同 key 覆盖不等于取消输入审查：文件解析的重复记录由 strict／on_campaign_conflict／on_level_conflict 契约处理。宽松读取可以保留唯一但错放的输入供修复，新增／替换必须检查新成员归属，写出要求修复所有错误关系。具体契约见 [存档容器](saves-containers.md)。
 

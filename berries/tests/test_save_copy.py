@@ -14,7 +14,7 @@ from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
-from berries.game.saves.progress.members import CampaignMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
 
 
 def test_domain_state_copies_without_file_api_and_keeps_live_indexes() -> None:

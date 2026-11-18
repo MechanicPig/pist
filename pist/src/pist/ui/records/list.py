@@ -16,6 +16,7 @@ from pist.records.models import MapRecord
 from pist.records.store import RecordStorageError, RecordSyncState, StoredRecord
 from pist.settings import RecordListMaxWidths, SettingsStore
 from pist.smartsheet.report import ManualRecordField
+from pist.timing import timed
 
 from .background import RecordSyncChanged
 from .controller import RecordEditorController
@@ -118,6 +119,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
             self.filter_records()
 
     @on(RecordSyncChanged)
+    @timed
     def reload_records(self) -> None:
         """Reload persisted records and keep the current selection when still visible."""
         try:
@@ -130,6 +132,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
 
     @on(Input.Changed, '#record-search')
     @on(Checkbox.Changed, '#record-pending')
+    @timed
     def filter_records(self) -> None:
         """Filter names and display values without using them as identity keys."""
         self.query_one(RecordTable).cancel_row_drag()

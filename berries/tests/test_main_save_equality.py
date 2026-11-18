@@ -57,6 +57,14 @@ def test_nested_progress_and_assist_values_participate() -> None:
     assert value != other
 
 
+def test_vanilla_chapter_order_participates_in_equality() -> None:
+    value = MainSaveData()
+    other = deepcopy(value)
+    first = next(iter(other.levels))
+    other.levels.add(other.levels.pop(first))
+    assert value != other
+
+
 def test_safe_session_values_compare_without_edit_baseline() -> None:
     value = MainSaveData()
     other = MainSaveData()
@@ -95,7 +103,7 @@ def test_recovery_marker_participates_but_read_policy_does_not() -> None:
     value = MainSave.fromstring(source, strict=True)
     other = MainSave.fromstring(source, strict=False, unknown='warn')
     assert value == other
-    other.install_mod_progress(deepcopy(value).mods)
+    other.install_mod_progress(deepcopy(value))
     assert value != other
 
 

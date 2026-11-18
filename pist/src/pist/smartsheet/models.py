@@ -56,7 +56,7 @@ class PageOptions(SmartSheetOperationOptions):
 
 
 class RecordReadOptions(PageOptions):
-    """Read all records or only the explicitly requested remote identities."""
+    """Record-request ID filter; schema-only empty selections are handled by the client."""
 
     record_ids: tuple[str, ...] | None = Field(
         default=None,

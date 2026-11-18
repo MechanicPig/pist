@@ -127,7 +127,7 @@ def test_recovery_edit_and_explicit_backup_refresh_are_separate() -> None:
     assert save_bytes(backup) == before
     assert main.session is not None
     main.session.room = 'goal'
-    backup.install_mod_progress(deepcopy(main).mods)
+    backup.install_mod_progress(deepcopy(main))
     restored = read_save(ModBackupSave, save_bytes(backup))
     assert restored.mods.session is not None and restored.mods.session.room == 'goal'
     assert (

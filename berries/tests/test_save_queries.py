@@ -183,7 +183,7 @@ def test_id_mapping_never_applies_to_mod_areas_or_safe_sessions(campaign: str) -
         if campaign == 'Celeste':
             # Everest's Celeste placeholder entry is retained, not exposed as a Mod campaign.
             assert save.mods.campaigns.get(campaign) is None
-            value = save.mods.vanilla_entry
+            value = save.vanilla_entry
             assert value is not None
         else:
             assert list(save.mods.campaigns[campaign].levels) == []

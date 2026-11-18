@@ -7,9 +7,32 @@ from operator import itemgetter
 
 import pytest
 
-from berries.containers import KeyedDict
+from berries.containers import KeyedDict, KeyedOrderedDict
 
 type _Item = tuple[str, int]
+
+
+def test_ordered_equality_and_updates_reuse_projected_keys() -> None:
+    calls = []
+
+    def projection(value: _Item) -> str:
+        calls.append(value)
+        return value[0]
+
+    ordered = KeyedOrderedDict([('a', 1), ('b', 2)], key=projection)
+    reversed_order = KeyedOrderedDict([('b', 2), ('a', 1)], key=projection)
+    plain = KeyedDict(reversed_order, key=projection)
+    assert ordered != reversed_order
+    assert ordered == plain and plain == ordered
+    assert ordered == dict(plain)
+
+    calls.clear()
+    ordered.update(reversed_order)
+    ordered.update(plain)
+    assert not calls
+    assert list(ordered) == ['a', 'b']
+    assert type(ordered.copy()) is KeyedOrderedDict
+    assert ordered.copy() == ordered
 
 
 def test_mapping_reads_and_equality_use_keys_and_values() -> None:
@@ -55,7 +78,7 @@ def test_constructor_add_update_and_replace_overwrite_without_moving_keys() -> N
     values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2), ('a', 3)], key=itemgetter(0))
     assert values['a'] == ('a', 3)
     values.add(('a', 4))
-    values.update([('b', 5)], (item for item in [('c', 6)]))
+    values.update(item for item in [('b', 5), ('c', 6)])
     assert list(values.values()) == [('a', 4), ('b', 5), ('c', 6)]
     values.replace(('a', 7))
     assert list(values.values()) == [('a', 7), ('b', 5), ('c', 6)]
@@ -166,7 +189,7 @@ def test_reverse_iteration_follows_key_insertion_order() -> None:
     assert list(reversed(values)) == ['a', 'c', 'b']
 
 
-def test_self_update_skips_subclass_insertion_without_skipping_later_inputs() -> None:
+def test_self_update_skips_subclass_insertion() -> None:
     class UniqueValues(KeyedDict[str, _Item]):
         def add(self, value: _Item, /) -> None:
             if value[0] in self:
@@ -175,8 +198,7 @@ def test_self_update_skips_subclass_insertion_without_skipping_later_inputs() ->
 
     values = UniqueValues([('a', 1)], key=itemgetter(0))
     values.update(values)
-    values.update(values, [('b', 2)], values, [('c', 3)])
-    assert list(values.values()) == [('a', 1), ('b', 2), ('c', 3)]
+    assert list(values.values()) == [('a', 1)]
 
 
 def test_key_is_instance_configuration_and_read_only() -> None:
@@ -218,8 +240,9 @@ def test_updates_reproject_different_rules_and_ignore_inheritance() -> None:
     assert list(values.values()) == [('a', 9), ('c', 4)]
     cloned = KeyedDict(other, key=values.key)
     assert list(cloned) == ['a', 'c']
-    values.update(KeyedDict(key=values.key), [('d', 5)])
-    values.update()
+    values.update(KeyedDict(key=values.key))
+    values.update([('d', 5)])
+    values.update(())
     assert list(values) == ['a', 'c', 'd']
 
 
@@ -231,7 +254,7 @@ def test_partial_updates_retain_completed_values_on_projection_failure() -> None
 
     values: KeyedDict[str, _Item] = KeyedDict(key=projection)
     with pytest.raises(ValueError, match='Invalid value'):
-        values.update([('a', 1)], [('invalid', 2), ('b', 3)])
+        values.update([('a', 1), ('invalid', 2), ('b', 3)])
     assert list(values.values()) == [('a', 1)]
 
 
@@ -242,11 +265,13 @@ def test_constructor_reprojects_a_map_with_a_different_key_type() -> None:
     assert list(source) == [1, 2, 3]
 
 
-def test_update_accepts_mixed_source_key_types_and_reprojects_collisions() -> None:
+def test_update_accepts_different_source_key_types_and_reprojects_collisions() -> None:
     numeric: KeyedDict[int, _Item] = KeyedDict([('a', 1), ('a', 2)], key=itemgetter(1))
     composite: KeyedDict[_Item, _Item] = KeyedDict([('a', 3), ('b', 4)], key=lambda value: value)
     target: KeyedDict[str, _Item] = KeyedDict(key=itemgetter(0))
-    target.update(numeric, composite, [('b', 5)])
+    target.update(numeric)
+    target.update(composite)
+    target.update([('b', 5)])
     assert list(target.items()) == [('a', ('a', 3)), ('b', ('b', 5))]
     assert list(numeric) == [1, 2]
     assert list(composite) == [('a', 3), ('b', 4)]

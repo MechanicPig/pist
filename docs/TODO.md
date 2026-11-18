@@ -62,6 +62,8 @@
 - [ ] 补齐动态 Mod 入口的解析参数静态转发：TextDocMixin.read 已改为通过 ParamSpec 转发具体 fromstring 的解析参数，五种内置格式使用显式解析签名，不再向构造器转发读取策略。SaveSlot.mod 仍为动态入口；后续核验任意第三方格式的必选参数、类型错误和未知关键字，不以退化为 Any 的假通过代替支持。
 
 - [x] 优化测试耗时：统计慢测试，补齐地图浏览测试的默认数据库隔离与真实库访问保护；引入 `pytest-xdist`，对比串行、多档 worker 数与 `auto`，全量验证与 CI 使用 `-n auto`，专项测试仍优先串行。测量结果与资源隔离约束见[测试维护](testing.md)。
-- [ ] Python 3.15 正式发布后，统一评估扫描结果快照的冻结模型与 tuple 容器迁移。
+- [x] Python 3.15 发布后评估扫描结果快照的冻结模型、tuple 与内置 frozendict；已核对当前迁移范围、真实安装样本、Pydantic 原型与 Windows 依赖阻碍，见 [Python 3.15 扫描快照评估](finished/python315-scan-snapshots.md)。
+- [ ] 准备可保留 C YAML loader 的 Python 3.15 环境，核验必要依赖升级与锁文件后完成兼容性验证；当前 PyYAML 6.0.3 缺少匹配的 Windows wheel，本机源码构建缺少 C++ 工具链，尚未切换项目解释器或最低版本。
+- [ ] 按上述评估统一迁移 InstalledMod、扫描报告与 Catalog 的最终只读快照，保留 Dialog 的忽略大小写查询和覆盖语义；Pist 展示排序改为创建新值，不原地修改公共扫描结果；完成相关回归及真实扫描前后 benchmark。
 - [ ] 评估将地图预览脚本迁移为 TypeScript。
 - [ ] 将路线排除项迁移为结构化 `MapEntityKey`。

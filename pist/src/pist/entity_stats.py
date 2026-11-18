@@ -14,6 +14,7 @@ from berries.entities.rules import EntityRules
 from berries.game.binmap import BinMap
 from berries.map_entity_id import MapEntityID
 from berries.models import FrozenModel
+from pist.timing import timed_detail
 
 from .records.fields import RECORD_ATTRIBUTES
 from .types import CellValue, RecordValues
@@ -178,6 +179,7 @@ def load_entity_stat_rules(
         raise ValueError(f'Invalid personal entity statistic rules: {path!r}') from error
 
 
+@timed_detail
 def map_entity_stats(
     map_data: BinMap,
     *,

@@ -22,6 +22,7 @@
 | [模块归属与依赖边界](module-ownership.md) | Berries、Pist 和共享测试的职责与验证边界。 |
 | [路径与标识符比较语义](path-identity-semantics.md) | 路径、SID、Dialog key 等外部身份的比较依据。 |
 | [测试维护](testing.md) | 验证范围、并行、耗时与测试资源隔离。 |
+| [运行时性能日志](performance-logging.md) | 日志位置、最近同步耗时查询、阶段关联和当前覆盖范围。 |
 
 ## 仍在推进的设计与调研
 
@@ -35,6 +36,9 @@
 ## 已完成且仍有效的总结
 
 - [Duration 设计回顾](finished/duration-design.md)：精确时长、单位转换、格式化及应用边界的改造。
+- [Python 3.15 扫描快照评估](finished/python315-scan-snapshots.md)：当前冻结边界、tuple／frozendict 原型、真实安装样本测量与依赖升级条件；生产迁移尚未实施。
+- [YAML 读取开销与 Rust 后端测量](finished/yaml-backend-performance.md)：真实扫描和存档的阶段耗时、YAMLRocks 同输入对照及标量／节点兼容性限制。
+- [新增记录的连接生命周期测量](finished/record-sync-connection-lifetime.md)：请求链、空闲重连成本、保活调整及专用测试表格的验证结果。
 - [存档完整建模迁移](finished/saves-modeling.md)：五种文件的声明字段、未知字段策略、float32 选型、独立审查及验证边界。
 - [存档 XML 后端选择](finished/save-xml-backends.md)：后端比较、保真约束、历史性能测量与 .NET 回读验证。
 - [Collab 会话集合与输入模型的演进](finished/collab-sessions-evolution.md)：从实际调用分析推导惰性边界，分离 SessionInput 与 Session。

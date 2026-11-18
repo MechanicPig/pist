@@ -4,16 +4,18 @@ from berries.entities.classification import CollectedEntityRuleIssue, CollectedE
 from berries.entities.rules import EntityKind, EntityRule, EntityRules, EntityRulesForId
 from berries.game.binmap import BinElement, BinMap
 from berries.map_entity_id import MapEntityID
+from pist.entities.audit.models import ObservationQuestion, ObservationStatus, VariantObservation
 from pist.entities.collected import (
+    CollectedEntityRuleMismatch,
     UnreviewedCollectedEntity,
     collected_entity_review_issues,
 )
 
 
 @pytest.mark.parametrize('outcome', ('matched', 'excluded', 'unmatched'))
-@pytest.mark.parametrize('needs_review', (False, True))
+@pytest.mark.parametrize('audit', ('absent', 'unreviewed', 'berry', 'moonberry', 'excluded'))
 def test_collected_entity_review_issues_prioritize_unreviewed_variants(
-    outcome: str, needs_review: bool
+    outcome: str, audit: str
 ) -> None:
     map_data = BinMap(
         package='Test/Map',
@@ -56,20 +58,44 @@ def test_collected_entity_review_issues_prioritize_unreviewed_variants(
         },
     )
 
+    audited_kind = None if audit == 'excluded' else audit
+    review = (
+        audit == 'unreviewed'
+        if audit in ('absent', 'unreviewed')
+        else VariantObservation(
+            ObservationQuestion.ENTITY_CLASSIFICATION,
+            ObservationStatus.NOT_COLLECTIBLE
+            if audited_kind is None
+            else ObservationStatus.CONFIRMED,
+            audited_kind,
+            '',
+            None,
+        )
+    )
     issues = collected_entity_review_issues(
         map_data,
         frozenset({MapEntityID('room', 1)}),
         rule_set=rules,
-        needs_variant_review=lambda name, _attrs, _meta: needs_review and name == 'Known',
+        needs_variant_review=lambda _name, _attrs, _meta: review,
     )
 
-    if not needs_review and outcome == 'matched':
-        assert issues == ()
-        return
-    if needs_review:
+    rule_kind = 'berry' if outcome == 'matched' else None
+    if audit == 'unreviewed':
         assert issues == (
             UnreviewedCollectedEntity(MapEntityID('room', 1), 'Known', {'id': 1, 'moon': True}),
         )
+    elif (
+        isinstance(review, VariantObservation)
+        and outcome != 'unmatched'
+        and audited_kind != rule_kind
+    ):
+        assert issues == (
+            CollectedEntityRuleMismatch(
+                MapEntityID('room', 1), 'Known', {'id': 1, 'moon': True}, audited_kind, rule_kind
+            ),
+        )
+    elif outcome == 'matched':
+        assert issues == ()
     else:
         assert issues == (
             CollectedEntityRuleIssue(

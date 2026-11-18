@@ -4,12 +4,13 @@ from copy import copy, deepcopy
 
 import pytest
 
-from berries.game.saves.errors import BadProgressSave, ProgressConflictError
+from berries.game.saves.errors import ProgressConflictError
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
-from berries.game.saves.progress.members import CampaignMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
+from berries.game.saves.progress.members.level_members import LevelMembers
 
 
 def test_domain_indexes_follow_both_write_paths_and_whole_snapshot_replacement() -> None:
@@ -40,8 +41,8 @@ def test_invalid_replacement_keeps_domain_values_and_held_index_unchanged() -> N
     previous = data.vanilla
     previous_levels = previous.levels
     keys = tuple(index)
-    with pytest.raises(BadProgressSave):
-        data.vanilla.levels = [LevelProgress('Other/Map')]
+    with pytest.raises(ValueError, match='Celeste'):
+        data.vanilla.levels = LevelMembers(name='Other')
     assert data.vanilla is previous and tuple(index) == keys
     data.install_campaigns((data, CampaignProgress('Celeste', [LevelProgress('Celeste/New')])))
     assert tuple(index) == ('Celeste/New',)
@@ -59,7 +60,7 @@ def test_domain_batch_install_updates_every_held_view() -> None:
     MainSaveData.install_campaigns((first, campaigns[0]), (second, campaigns[1]))
     assert views[0]['Pack/First'] is campaigns[0].levels['Pack/First']
     assert views[1]['Pack/Second'] is campaigns[1].levels['Pack/Second']
-    second.install_mod_progress(first.mods)
+    second.install_mod_progress(first)
     with pytest.raises(ProgressConflictError):
         MainSaveData.install_campaigns((first, campaigns[0]), (second, campaigns[1]))
     assert first.mods.campaigns['Pack'] is campaigns[0]

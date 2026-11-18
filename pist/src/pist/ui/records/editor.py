@@ -24,7 +24,11 @@ from berries.game.binmap import AttrValue
 from berries.game.content import ContentPath
 from berries.game.duration import GAME_TIMER_FORMAT, Duration
 from berries.gamebanana import GameBananaSubmission
-from pist.entities.collected import CollectedEntityReviewIssue, UnreviewedCollectedEntity
+from pist.entities.collected import (
+    CollectedEntityReviewIssue,
+    CollectedEntityRuleMismatch,
+    UnreviewedCollectedEntity,
+)
 from pist.records.fields import RECORD_ATTRIBUTES
 from pist.records.models import MapRecord, MapRecordProgress
 from pist.routes.models import MapRoute
@@ -253,6 +257,13 @@ class CollectedEntityRulesScreen(ModalScreen[CollectedEntityRulesResult]):
                     entity = issue.entity_name or '未知实体'
                     if isinstance(issue, UnreviewedCollectedEntity):
                         reason = '出现尚未审查的属性变体'
+                    elif isinstance(issue, CollectedEntityRuleMismatch):
+                        confirmed = issue.confirmed_kind or '排除'
+                        active = issue.rule_kind or '排除'
+                        reason = (
+                            f'审计确认类别为 {confirmed}，生效规则为 {active}。'
+                            '请先在实体审计中发布更新后的规则。'
+                        )
                     else:
                         try:
                             reason = COLLECTED_ENTITY_ISSUE_REASONS[issue.status]
@@ -307,7 +318,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
     """Edit one local record before writing it to local storage."""
 
     class RouteSaved(Message):
-        """A route was saved; the matching editor can refresh its main-room count."""
+        """A route was confirmed for this record draft."""
 
         def __init__(self, route: MapRoute) -> None:
             super().__init__()
@@ -327,6 +338,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         collab_tags: str | None = None,
         field_hints: Mapping[str, str] | None = None,
         edit_route: Callable[[], None] | None = None,
+        route: MapRoute | None = None,
         progress: MapRecordProgress | None = None,
     ) -> None:
         super().__init__()
@@ -342,6 +354,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         self._collab_tags = collab_tags
         self._field_hints = {} if field_hints is None else field_hints
         self._edit_route = edit_route
+        self.route = route
         self._progress = progress
 
     def compose(self) -> ComposeResult:
@@ -403,6 +416,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
             event.route.map_file
         ):
             return
+        self.route = event.route
         count = event.route.room_count or None
         self._record = self._record.model_copy(update={'n_main_rooms': count})
         field = self._manual_field('主房间数')

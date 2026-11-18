@@ -59,6 +59,7 @@ Everest 激活、覆盖与 Mod 组合语义
 - `pist.smartsheet.models`、`pist.smartsheet.client`：腾讯表格协议模型与 HTTP 边界，不依赖个人记录；
 - `pist.smartsheet.encoding`、`pist.smartsheet.fields`、`pist.smartsheet.report`：个人记录的单元格转换、字段契约与检查报告；
 - `pist.credentials`：凭据模型与存储、系统后端选择及 Windows 后端适配；
+- `pist.timing`、`pist.logging_setup`：运行时性能计时、阶段关联和日志配置；通过 Berries 的可选观察接口取得解码、缓存及网络事件；
 - `pist.ui.maps`：个人记录工作流。
 
 地图浏览的 CLI 启动阶段负责扫描、构建 `CampaignCatalog` 和读取选定存档，再注入 `browse_maps()` 与 `MapBrowserApp`；浏览器构造函数不扫描游戏目录或组装领域目录。扫描报告只在扫描器与 Catalog 的构建阶段传递，不作为浏览器依赖。

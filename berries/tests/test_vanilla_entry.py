@@ -42,7 +42,7 @@ def test_active_entry_strict_empty_lists_and_lenient_repair(
     with pytest.raises(BadProgressSave, match=field):
         save_type.fromstring(data)
     save = save_type.fromstring(data, strict=False)
-    entry = save.mods.vanilla_entry
+    entry = save.vanilla_entry
     assert entry is not None
     assert 'Celeste' not in save.mods.campaigns
     with pytest.raises(BadProgressSave, match=field):
@@ -69,17 +69,17 @@ def test_empty_entry_keeps_nonzero_counters(
             f'</LevelSetStats></LevelSets></{root}>'
         )
     )
-    entry = save.mods.vanilla_entry
+    entry = save.vanilla_entry
     assert entry is not None
     assert entry.unlocked_levels == 7 and entry.total_strawberries == 15
     restored = save_type.fromstring(save.tostring())
-    assert restored.mods.vanilla_entry is not None
+    assert restored.vanilla_entry is not None
     if isinstance(save, ModBackupSave):
-        assert restored.mods.vanilla_entry.unlocked_levels == 7
-        assert restored.mods.vanilla_entry.total_strawberries == 15
+        assert restored.vanilla_entry.unlocked_levels == 7
+        assert restored.vanilla_entry.total_strawberries == 15
     else:
-        assert restored.mods.vanilla_entry.unlocked_levels == save.unlocked_levels
-        assert restored.mods.vanilla_entry.total_strawberries == save.total_strawberries
+        assert restored.vanilla_entry.unlocked_levels == save.unlocked_levels
+        assert restored.vanilla_entry.total_strawberries == save.total_strawberries
     assert entry.unlocked_levels == 7 and entry.total_strawberries == 15
 
 
@@ -88,14 +88,14 @@ def test_missing_entry_is_not_created_by_view_access_or_output(
     save_type: type[MainSave | ModBackupSave],
 ) -> None:
     save = save_type()
-    assert save.mods.vanilla_entry is None
+    assert save.vanilla_entry is None
     if isinstance(save, MainSave):
         save.vanilla.total_strawberries = 7
         save.vanilla.poem.append('root_poem')
     root = etree.fromstring(save.tostring())
     assert root.find("LevelSets/LevelSetStats[@Name='Celeste']") is None
-    assert save.mods.vanilla_entry is None
-    assert save_type.fromstring(save.tostring()).mods.vanilla_entry is None
+    assert save.vanilla_entry is None
+    assert save_type.fromstring(save.tostring()).vanilla_entry is None
 
 
 @pytest.mark.parametrize('save_type', (MainSave, ModBackupSave))
@@ -104,12 +104,12 @@ def test_nonempty_entry_poem_rejects_write_before_modifying_destination(
 ) -> None:
     save = save_type()
     entry = CampaignProgress('Celeste', poem=['retained for repair'])
-    save.mods.vanilla_entry = entry
+    save.vanilla_entry = entry
     stream = BytesIO(b'unchanged')
     with pytest.raises(BadProgressSave, match='Poem'):
         save.write(stream)
     assert stream.getvalue() == b'unchanged'
-    assert save.mods.vanilla_entry is entry and entry.poem == ['retained for repair']
+    assert save.vanilla_entry is entry and entry.poem == ['retained for repair']
 
 
 @pytest.mark.parametrize('save_type,root', ((MainSave, 'SaveData'), (ModBackupSave, 'ModSaveData')))
@@ -130,7 +130,7 @@ def test_recycled_celeste_is_an_independent_ordinary_campaign(
         save.mods.recycled_flat_levels['Celeste/1-ForsakenCity']
         is history.levels['Celeste/1-ForsakenCity']
     )
-    assert save.mods.partition_size(recycled=True) == 1
+    assert len(save.mods.recycled_campaigns) == 1
     restored = save_type.fromstring(save.tostring())
     assert restored.mods.recycled_campaigns['Celeste'] == history
     assert history.poem == ['old'] and history.total_strawberries == 12
@@ -194,7 +194,7 @@ def test_active_entry_level_conflicts_allow_explicit_lenient_repair(
     with pytest.raises(BadProgressSave):
         save_type.fromstring(data, strict=False)
     save = save_type.fromstring(data, strict=False, on_level_conflict=choose)
-    entry = save.mods.vanilla_entry
+    entry = save.vanilla_entry
     assert entry is not None
     assert len(conflicts) == 1
     assert list(entry.levels) == [sid]

@@ -1,7 +1,7 @@
 """Bounded startup and cleanup for loopback preview integration tests."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Protocol
 from unittest.mock import patch
@@ -14,7 +14,7 @@ class BrowserPreview(Protocol):
 
 
 @asynccontextmanager
-async def preview_client(preview: BrowserPreview) -> AsyncIterator[tuple[ClientSession, str]]:
+async def preview_client(preview: BrowserPreview) -> AsyncGenerator[tuple[ClientSession, str]]:
     """Run the public preview lifecycle without opening a real browser."""
     urls: list[str] = []
     with patch(
@@ -41,7 +41,7 @@ async def preview_request(
 @asynccontextmanager
 async def preview_url[T](
     task: asyncio.Task[T], urls: list[str], *, timeout: float = 5
-) -> AsyncIterator[str]:
+) -> AsyncGenerator[str]:
     """Yield the opened URL, propagating startup errors and always stopping the task."""
     try:
         async with asyncio.timeout(timeout):

@@ -1,11 +1,10 @@
 """Ordered campaign progress and campaign collections."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Self
 
 from lxml import etree
 
-from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.xml import campaign as campaign_codec
 from berries.game.saves.codecs.xml import schema
 from berries.game.saves.codecs.xml import tree as xml_tree
@@ -19,7 +18,7 @@ from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.unknown import UnknownFieldPolicy
 
 from .level import LevelProgress, UnresolvedLevelProgress, campaign_name
-from .members import LevelMembers
+from .members.level_members import LevelMembers
 
 if TYPE_CHECKING:
     from berries.game.saves.conflicts import LevelConflictResolver
@@ -43,33 +42,22 @@ class CampaignProgress:
         self.poem = list(poem)
         self.unresolved_levels: list[UnresolvedLevelProgress] = []
 
-        self._levels = LevelMembers(name, levels)
+        self._levels = LevelMembers(levels, name=name)
 
     @property
     def levels(self) -> LevelMembers:
         return self._levels
 
     @levels.setter
-    def levels(self, values: Iterable[LevelProgress] | Mapping[str, LevelProgress]) -> None:
-        replacement = (
-            values
-            if isinstance(values, LevelMembers) and values.name == self.name
-            else LevelMembers(self.name, values.values() if isinstance(values, Mapping) else values)
-        )
-        replacement.validate_ownership()
+    def levels(self, replacement: LevelMembers) -> None:
         updates = self.levels._prepare_replacement(self, replacement)  # noqa: SLF001
         self._levels = replacement
-        for update in updates:
-            update.apply()
+        for state, delta in updates:
+            state.install_delta(delta)
 
     @property
     def name(self) -> str:
         return self._name
-
-    @property
-    def key(self) -> str:
-        """Return the immutable campaign identity used by progress collections."""
-        return self.name
 
     def reset(self) -> None:
         """Reset modeled campaign progress, preserving levels and save totals."""
@@ -159,15 +147,21 @@ class CampaignProgress:
         for field, node in (('UnlockedAreas', unlocked), ('TotalStrawberries', total)):
             if node is not None:
                 schema.check(node, unknown=unknown, path=f'{path}.{field}')
+        fields = campaign_codec.CampaignFields.model_validate(
+            {
+                'name': name,
+                'UnlockedAreas': 0 if unlocked is None else xml_tree.text(unlocked),
+                'TotalStrawberries': 0 if total is None else xml_tree.text(total),
+                'poem': schema.strings(
+                    xml_tree.child(root, 'Poem'), unknown=unknown, path=f'{path}.Poem'
+                ),
+            }
+        )
         campaign = cls(
-            name,
-            unlocked_levels=0
-            if unlocked is None
-            else values_codec.parse_count(xml_tree.text(unlocked)),
-            total_strawberries=0
-            if total is None
-            else values_codec.parse_count(xml_tree.text(total)),
-            poem=schema.strings(xml_tree.child(root, 'Poem'), unknown=unknown, path=f'{path}.Poem'),
+            fields.name,
+            unlocked_levels=fields.unlocked_levels,
+            total_strawberries=fields.total_strawberries,
+            poem=fields.poem,
         )
         areas = xml_tree.child(root, 'Areas')
         loaded: dict[str, LevelProgress] = {}
@@ -235,8 +229,7 @@ class CampaignProgress:
             and self.total_strawberries == other.total_strawberries
             and self.poem == other.poem
             and self.unresolved_levels == other.unresolved_levels
-            and tuple(self.levels) == tuple(other.levels)
-            and all(level == other.levels[sid] for sid, level in self.levels.items())
+            and self.levels == other.levels
         )
 
     def require_known_levels(self) -> None:

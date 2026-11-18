@@ -1,5 +1,6 @@
 """Collab's editable domain values, lazy sessions and opaque extension boundaries."""
 
+from contextlib import nullcontext
 from io import BytesIO
 
 import pytest
@@ -12,6 +13,23 @@ from berries.game.saves.codecs.xml import tree
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.session_input import SessionInput
 from test_support.save_docs import parsed_session, read_save, save_bytes
+
+
+def test_session_decode_observer_runs_for_cache_misses_only() -> None:
+    xml = parsed_session('Map', LevelSide.C).tostring()
+    pending = SessionInput('Map', xml)
+    lengths: list[int] = []
+
+    def observe(length: int) -> nullcontext[None]:
+        lengths.append(length)
+        return nullcontext()
+
+    session = pending.get_session(observe_decode=observe)
+    assert session is pending.session is pending.get_session(observe_decode=observe)
+    assert lengths == [len(xml)]
+    del pending.session
+    assert pending.get_session(observe_decode=observe) is not session
+    assert lengths == [len(xml), len(xml)]
 
 
 def test_collab_all_declared_values_round_trip() -> None:

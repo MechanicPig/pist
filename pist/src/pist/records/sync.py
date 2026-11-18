@@ -1,5 +1,6 @@
 """Reconcile one local experience record with its explicitly associated remote row."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -17,6 +18,7 @@ from pist.smartsheet.models import (
     SmartSheetRecord,
 )
 from pist.smartsheet.response import needs_option_refresh, submitted_response_values
+from pist.timing import Measurement, timed_async
 
 from .models import MapRecord
 from .store import RecordSheetAddAttempt, RecordSheetLink, RecordStore
@@ -118,16 +120,22 @@ class RecordSyncService:
         self.source = source
         self.fields = fields if fields is not None else load_sheet_fields()
 
+    @timed_async
     async def check(
         self, record: MapRecord, *, expected: RecordSyncCheck | None = None
     ) -> RecordSyncCheck:
         """Find remote changes not already reflected in the local writable cells.
 
-        Compare against the last confirmation or user-reviewed read. An explicit association
-        always wins over map names; missing associated rows never become new rows.
+        Compare against the last confirmation or user-reviewed read. Unbound records
+        are new unless a durable add attempt requires recovery. Missing associated
+        rows never become new rows.
         """
         links = () if record.local_id is None else self.store.sheet_links(record.local_id)
         ids = (links[0].record_id,) if len(links) == 1 else None
+        if not links and (
+            record.local_id is None or not self.store.sheet_add_attempts(record.local_id)
+        ):
+            ids = ()
         snapshot = await self.read_snapshot(record_ids=ids)
         return self.check_snapshot(record, snapshot, expected=expected)
 
@@ -136,7 +144,8 @@ class RecordSyncService:
     ) -> MainSheetSnapshot:
         """Read live schema and selected rows; persist observations without confirming them.
 
-        No ID filter reads the complete sheet for unbound-row matching and recovery.
+        No ID filter reads the complete sheet for batch reconciliation and recovery.
+        An empty selection reads only schema for a new record.
         Observing a subset only refreshes returned rows, never removes other snapshots.
         """
         snapshot = await self.client.read_main_sheet(self.source, record_ids=record_ids)
@@ -181,21 +190,6 @@ class RecordSyncService:
                 if issues:
                     return RecordSyncCheck(snapshot, None, issues, ())
                 raise RecordAddRecoveryRequired(self._add_recovery(attempts, snapshot))
-            # A previous add might have succeeded even when its response was lost.
-            spec = next(spec for spec in self.fields.fields if spec.title == '地图名')
-            mod_spec = next(spec for spec in self.fields.fields if spec.title == 'Mod元数据名')
-            bound = self.store.bound_sheet_record_ids(snapshot.file_id, snapshot.sheet_id)
-            for row in snapshot.records:
-                cells = row.values
-                if (
-                    row.record_id not in bound
-                    and self.fields.decode(spec, cells.get('地图名')) == record.map_name
-                    and self.fields.decode(mod_spec, cells.get('Mod元数据名'))
-                    == record.mod_metadata_name
-                ):
-                    raise ValueError(
-                        '本地记录尚未关联表格，但远端已有同名记录。请核对关联，不能自动重试新增。'
-                    )
         if issues or remote is None:
             return RecordSyncCheck(snapshot, remote, issues, ())
         if expected is not None:
@@ -293,21 +287,35 @@ class RecordSyncService:
         return adopted
 
     async def save(
-        self, record: MapRecord, check: RecordSyncCheck | None = None
+        self,
+        record: MapRecord,
+        check: RecordSyncCheck | None = None,
+        *,
+        on_confirming: Callable[[], None] | None = None,
     ) -> RecordSyncResult:
         """Recheck and save locally, confirming equal remote data or verifying a write.
 
         Without a prior reviewed check, reconcile against the last confirmed baseline.
         Failures after the local save leave it pending. A returned row ID is retained
         even if verification fails, so subsequent attempts update rather than add.
+        on_confirming runs after retaining the ID, only before an option-schema wait;
+        it does not announce a completed sync. Callback exceptions propagate.
         """
-        latest = await self.check(record, expected=check)
-        return await self.submit_checked(record, latest)
+        with Measurement('records.sync', local_id=record.local_id) as measurement:
+            latest = await self.check(record, expected=check)
+            measurement.fields['kind'] = 'add' if latest.remote is None else 'update'
+            result = await self.submit_checked(record, latest, on_confirming=on_confirming)
+            measurement.fields['local_id'] = result.record.local_id
+            measurement.outcome = 'ok' if result.synced else 'failed'
+            return result
 
+    @timed_async
     async def submit_checked(
         self,
         record: MapRecord,
         latest: RecordSyncCheck,
+        *,
+        on_confirming: Callable[[], None] | None = None,
     ) -> RecordSyncResult:
         """Save and submit using a freshly reconciled check, without another read.
 
@@ -376,13 +384,21 @@ class RecordSyncService:
             if latest.remote is None:
                 self.store.link_sheet_record(link)
                 association_saved = True
-            checked = await self.response_schema(latest.snapshot, ((values, response),))
-            self.confirm_submission(RecordSubmission(saved, link, values), response, checked)
         except (ClientError, OSError, RuntimeError, TypeError, ValueError) as error:
             message = str(error)
             if not association_saved:
                 message += '；新增结果尚未确认，请人工核对并关联远端记录，不能直接重试新增。'
             return RecordSyncResult(saved, False, message)
+        refresh = needs_option_refresh(response.values, values, latest.snapshot.fields)
+        if refresh and on_confirming is not None:
+            on_confirming()
+        try:
+            checked = (
+                await self._refresh_response_schema(latest.snapshot) if refresh else latest.snapshot
+            )
+            self.confirm_submission(RecordSubmission(saved, link, values), response, checked)
+        except (ClientError, OSError, RuntimeError, TypeError, ValueError) as error:
+            return RecordSyncResult(saved, False, str(error))
         return RecordSyncResult(saved, True)
 
     def matches_remote(self, record: MapRecord, check: RecordSyncCheck) -> bool:
@@ -395,7 +411,9 @@ class RecordSyncService:
         return all(written[title] == actual[title] for title in values)
 
     async def response_schema(
-        self, checked: MainSheetSnapshot, responses: tuple[tuple[JsonObject, SmartSheetRecord], ...]
+        self,
+        checked: MainSheetSnapshot,
+        responses: tuple[tuple[JsonObject, SmartSheetRecord], ...],
     ) -> MainSheetSnapshot:
         """Refresh schema at most once when a write introduces unknown select options."""
         if not any(
@@ -403,6 +421,10 @@ class RecordSyncService:
             for values, response in responses
         ):
             return checked
+        return await self._refresh_response_schema(checked)
+
+    async def _refresh_response_schema(self, checked: MainSheetSnapshot) -> MainSheetSnapshot:
+        """Read and validate the exact table's schema after accepted writes."""
         fields = await self.client.read_fields(checked.file_id, checked.sheet_id)
         if issues := self.fields.issues(fields):
             raise ValueError('\n'.join(issues))

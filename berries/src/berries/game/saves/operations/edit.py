@@ -405,7 +405,7 @@ def restore_mod_progress(main: MainSave, backup: ModBackupSave) -> None:
     does not model other game initialization or installed-map reconciliation.
     """
     if main.needs_mod_recovery:
-        main.install_mod_progress(deepcopy(backup).mods)
+        main.install_mod_progress(deepcopy(backup))
 
 
 def is_in_progress(

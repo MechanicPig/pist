@@ -4,6 +4,7 @@ import asyncio
 import gc
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from sheet_factory import FakeSheet
@@ -16,6 +17,7 @@ from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.models import (
+    FieldsResult,
     JsonObject,
     MainSheetSnapshot,
     SmartSheetRecord,
@@ -93,6 +95,92 @@ class DelayedSheet(FakeSheet):
 
 def editor(record: MapRecord, fields: tuple[ManualRecordField, ...]) -> RecordEditorScreen:
     return RecordEditorScreen(record, manual_fields=fields)
+
+
+@pytest.mark.parametrize('refresh_fails', (False, True))
+def test_written_notice_precedes_option_refresh_without_confirming_early(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refresh_fails: bool
+) -> None:
+    class PendingOptionsSheet(FakeSheet):
+        def __init__(self) -> None:
+            super().__init__()
+            self.refresh_entered = asyncio.Event()
+            self.release_refresh = asyncio.Event()
+
+        async def write_record(
+            self, snapshot: MainSheetSnapshot, values: JsonObject, *, record_id: str | None
+        ) -> SmartSheetRecord:
+            response = await super().write_record(snapshot, values, record_id=record_id)
+            status = next(field for field in self.fields.fields if field.field_title == '状态')
+            status.property_single_select = SmartSheetSelect.model_validate(
+                {'options': [{'id': 'new-status', 'text': '进行中'}]}
+            )
+            response.values['状态'] = ['new-status']
+            return response
+
+        async def read_fields(self, file_id: str, sheet_id: str) -> FieldsResult:
+            result = await super().read_fields(file_id, sheet_id)
+            self.refresh_entered.set()
+            await self.release_refresh.wait()
+            if refresh_fails:
+                raise OSError('field refresh failed')
+            return result
+
+    async def run() -> None:
+        store = RecordStore(tmp_path / 'records.sqlite3')
+        client = PendingOptionsSheet()
+        saved = store.load(
+            store.save(
+                MapRecord(
+                    created_at=datetime.now(UTC),
+                    map_name='New map',
+                    status='进行中',
+                    time_played=Duration.from_seconds(1),
+                )
+            )
+        )
+        assert saved.local_id is not None
+        app = RecordBrowserApp(store, client=client, source='source')
+        notify = Mock(wraps=app.notify)
+        monkeypatch.setattr(app, 'notify', notify)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert client.reads == 0
+            assert await pilot.click('#record-list-edit')
+            await pilot.pause()
+            assert isinstance(app.screen, RecordEditorScreen)
+            assert client.reads == 0
+            assert await pilot.click('#record-confirm-save')
+            await asyncio.wait_for(client.refresh_entered.wait(), timeout=5)
+            await pilot.pause()
+            assert not isinstance(app.screen, RecordEditorScreen)
+            messages = [call.args[0] for call in notify.call_args_list]
+            assert any('远端已写入，后台确认中' in text for text in messages)
+            assert not any('已保存并同步' in text for text in messages)
+            link = store.sheet_links(saved.local_id)[0]
+            assert link.record_id == 'created' and link.confirmed_at is None
+            assert store.sheet_add_attempts(saved.local_id) == ()
+            assert store.sync_state(saved.local_id) is RecordSyncState.PENDING
+            assert app.controller.background_sync.pending == 1
+
+            client.release_refresh.set()
+            await app.controller.background_sync.wait()
+            messages = [call.args[0] for call in notify.call_args_list]
+            assert len(client.writes) == 1 and client.field_reads == 1
+            assert store.sheet_links(saved.local_id)[0].record_id == 'created'
+            if refresh_fails:
+                assert store.sync_state(saved.local_id) is RecordSyncState.PENDING
+                assert any('远端已写入，确认未完成' in text for text in messages)
+                assert not any('已保存并同步' in text for text in messages)
+                # A later sync can confirm the associated row without adding again.
+                assert app.controller.service is not None
+                result = await app.controller.service.save(store.load(saved.local_id))
+                assert result.synced and len(client.writes) == 1
+            else:
+                assert store.sync_state(saved.local_id) is RecordSyncState.SYNCED
+                assert any('已保存并同步' in text for text in messages)
+
+    asyncio.run(run())
 
 
 def linked_records(

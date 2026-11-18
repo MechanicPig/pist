@@ -267,7 +267,7 @@ def test_celeste_entry_requires_empty_poem_and_mirrors_root_counters() -> None:
     save = MainSave.fromstring(source, strict=False)
     save.vanilla.unlocked_levels = 4
     save.vanilla.total_strawberries = 7
-    entry = save.mods.vanilla_entry
+    entry = save.vanilla_entry
     assert entry is not None and entry.poem == ['metadata']
     with pytest.raises(BadProgressSave, match='Poem'):
         save.tostring()
@@ -280,11 +280,9 @@ def test_celeste_entry_requires_empty_poem_and_mirrors_root_counters() -> None:
     assert node.findall('Poem/string') == []
     assert entry.unlocked_levels == 0 and entry.total_strawberries == 0
     restored = MainSave.fromstring(save.tostring())
-    assert restored.mods.vanilla_entry is not None
-    assert restored.mods.vanilla_entry.unlocked_levels == restored.vanilla.unlocked_levels == 4
-    assert (
-        restored.mods.vanilla_entry.total_strawberries == restored.vanilla.total_strawberries == 7
-    )
+    assert restored.vanilla_entry is not None
+    assert restored.vanilla_entry.unlocked_levels == restored.vanilla.unlocked_levels == 4
+    assert restored.vanilla_entry.total_strawberries == restored.vanilla.total_strawberries == 7
 
 
 @pytest.mark.parametrize('strict', [False, True])

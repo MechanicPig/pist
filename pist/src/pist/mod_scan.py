@@ -12,6 +12,7 @@ from berries.game import mods as backend
 from berries.game.content import ContentPath
 from berries.game.maps import split_map_side_suffix
 from berries.models import FrozenModel
+from pist.timing import timed
 
 from .campaign_catalog import CatalogLoadResult
 
@@ -79,6 +80,7 @@ class ModScanReport(backend.ModScanReport):
             for message in (*self.warnings, *self.infos)
         )
 
+    @timed
     def load_catalog(self, game_dir: Path) -> CatalogLoadResult:
         """Compose scan diagnostics with the catalog's own content-loading diagnostics."""
         messages = list(self.diagnostics)
@@ -159,6 +161,7 @@ class ModScanner:
         )
         (self._infos if severity == 'info' else self._warnings).append(diagnostic)
 
+    @timed
     def scan(
         self, *, on_progress: Callable[[backend.ModScanProgress], None] | None = None
     ) -> ModScanReport:

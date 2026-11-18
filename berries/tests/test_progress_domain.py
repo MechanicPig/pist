@@ -21,7 +21,7 @@ from berries.game.saves.progress import (
     Session,
 )
 from berries.game.saves.progress.level import campaign_name
-from berries.game.saves.progress.members import CampaignMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
 from berries.game.saves.rooms import RoomStats
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import parsed_session, require_map
@@ -376,13 +376,11 @@ def test_domain_identity_is_read_only() -> None:
     campaign = CampaignProgress('Pack')
     level = _level()
     session = parsed_session('Pack/Map', LevelSide.A)
-    assert campaign.key == campaign.name == 'Pack'
-    assert level.key == level.sid == 'Pack/Map'
+    assert campaign.name == 'Pack'
+    assert level.sid == 'Pack/Map'
     for value, name in [
         (campaign, 'name'),
-        (campaign, 'key'),
         (level, 'sid'),
-        (level, 'key'),
         (session, 'sid'),
     ]:
         with pytest.raises((AttributeError, ValidationError)):

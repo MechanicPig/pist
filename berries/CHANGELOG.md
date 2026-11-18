@@ -2,6 +2,26 @@
 
 本文件记录 Berries 公共包的重要变更；Pist 应用的发布记录见 [Pist 更新日志](../CHANGELOG.md)。0.3.0 起独立记录发布说明；更早的变更保留在仓库历史和 Pist 更新日志中。
 
+## 0.4.0 — 2026-11-19
+
+### 存档与通用能力
+
+- 主存档通过 `CombinedLevelIndex` 提供原版和活动 Mod 的实时 SID 视图，按原版、Mod 的顺序遍历；`save.mods.flat_levels` 仅覆盖活动 Mod，回收区继续独立查询。修改成员集合时同步维护关联索引。
+- 存档的 Campaign 和 Level 成员集合支持从首端或末端弹出，普通批量更新逐项校验并应用，后续项失败时保留此前成功的修改。
+- 新增支持顺序操作的 `KeyedOrderedDict` 和按对象身份匹配键的 `IdentityDict`。详见[派生键容器](../docs/keyed-dict.md)。
+- 地图解码、Collab 惰性会话解析和 GameBanana 查询提供可选观察接口，供调用方采集操作阶段、输入大小、缓存命中和请求事件。
+
+### 修复
+
+- 允许读写 Everest 为未加载、名称为空的地图集保存的 `UnlockedAreas=-1`；有名称的地图集仍要求非负值。
+- 修复 GameBanana 客户端异步上下文管理器的弃用类型注解。
+
+### 不兼容调整
+
+- 空槽查找由 `SavesDir.find_empty_slot()` 迁至 `saves.slots.find_empty()`。`install_mod_progress()` 接收完整 `ModSaveData`，可直接传入主存档或备份对象，使用 `.mods` 视图的调用需要改用其来源对象。
+- 替换原版或 Campaign 的关卡集合时，向 `vanilla.levels` 或 `campaign.levels` 赋予同名的 `LevelMembers`。访问进度及冲突候选的身份时，Campaign 使用 `.name`，Level 使用 `.sid`。详见[存档 API](../docs/saves-domain-api.md)和[存档容器](../docs/saves-containers.md)。
+- `KeyedDict.update()` 每次接收一个输入；原先一次传入多个输入的调用需依次更新。
+
 ## 0.3.0 — 2026-10-27
 
 ### 存档读取与编辑

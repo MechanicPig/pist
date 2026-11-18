@@ -1,7 +1,7 @@
 """Read decoded maps from game content, Mod directories, and Mod archives."""
 
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager, contextmanager
 from os import PathLike
 from pathlib import Path
 
@@ -10,6 +10,7 @@ from .content import BadContentEntry, ContentEntry
 from .maps import Map
 
 type _StrPath = str | PathLike[str]
+type MapDecodeObserver = Callable[[int], AbstractContextManager[object, None]]
 
 
 @contextmanager
@@ -24,10 +25,14 @@ def open_map_entry(map_file: Map) -> Generator[ContentEntry]:
         raise ValueError(f'Cannot read map {map_file.file_path!r}: {error}') from error
 
 
-def load_map_data(map_file: Map) -> BinMap:
-    """Decode one active map, allowing the game's trailing map payload."""
+def load_map_data(map_file: Map, *, observe_decode: MapDecodeObserver | None = None) -> BinMap:
+    """Decode an active map. An observer receives the byte count before decoding."""
     with open_map_entry(map_file) as entry:
-        return parse_map_bin(entry.read_bytes(), allow_trailing=True)
+        data = entry.read_bytes()
+    if observe_decode is None:
+        return parse_map_bin(data, allow_trailing=True)
+    with observe_decode(len(data)):
+        return parse_map_bin(data, allow_trailing=True)
 
 
 def load_map_data_from_path(path: Path, map_file: _StrPath) -> BinMap:

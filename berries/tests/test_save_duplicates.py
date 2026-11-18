@@ -429,7 +429,7 @@ def test_cross_campaign_resolution_does_not_reinstall_unique_misplaced_or_short_
         old: LevelConflictContext,
         new: LevelConflictContext,
     ) -> LevelProgress:
-        assert old.progress.key == new.progress.key == 'Pack/Map'
+        assert old.progress.sid == new.progress.sid == 'Pack/Map'
         return new.progress
 
     save = ModBackupSave.fromstring(data, strict=False, on_level_conflict=latest)

@@ -19,7 +19,7 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 from berries.game.saves.progress.map import MapProgress, PersonalBests
-from berries.game.saves.progress.members import LevelMembers
+from berries.game.saves.progress.members.level_members import LevelMembers
 from berries.game.saves.progress.views import VanillaProgressView
 from berries.game.saves.rooms import room_key
 from berries.game.vanilla import VANILLA_SIDS
@@ -233,7 +233,7 @@ def transfer(
     )
     if sid is None and (previous is None or replace):
         merged = donor.snapshot() if isinstance(donor, VanillaProgressView) else copy(donor)
-        merged.levels = LevelMembers(name)
+        merged.levels = LevelMembers(name=name)
         merged.poem = list(donor.poem)
     elif previous is None:
         merged = CampaignProgress(name)

@@ -12,8 +12,10 @@ from aiohttp import ClientError
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 
 from berries.game.mods import ModScanProgress
+from pist.timing import Measurement
 
 from .credentials.store import CredentialStore
+from .logging_setup import configure_logging
 from .mod_scan import ModScanner, ModScanReport
 from .paths import PIST_DIR
 from .records.lock import record_writer_lock
@@ -461,8 +463,10 @@ async def async_main(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = build_parser().parse_args()
+    configure_logging()  # pyright: ignore[reportUnusedCallResult]
     try:
-        asyncio.run(async_main(args))
+        with Measurement('pist.command', command=args.command):
+            asyncio.run(async_main(args))
     except (ClientError, OSError, RuntimeError, TypeError, ValueError) as error:
         print(f'Error: {error}', file=sys.stderr)
         raise SystemExit(1) from error

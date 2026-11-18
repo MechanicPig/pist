@@ -398,7 +398,7 @@ def test_rejected_moves_leave_both_histories_unchanged(kind: str) -> None:
             source.flat_levels['Pack/Map'].maps[LevelSide.A]
         ).strawberries
     else:
-        target.install_mod_progress(copy(source.mods))
+        target.install_mod_progress(copy(source))
     before = save_bytes(source), save_bytes(target)
     with pytest.raises((ValueError, KeyError)):
         move_level_progress(

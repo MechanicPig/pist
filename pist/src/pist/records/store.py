@@ -11,8 +11,10 @@ from sqlite3 import Row
 from pydantic import JsonValue, PositiveInt, TypeAdapter, ValidationError
 
 from berries.models import FrozenModel
+from pist.routes.models import MapRoute
 from pist.smartsheet.models import FieldsResult, MainSheetSnapshot
 from pist.sqlite_store import LOCAL_DATA_PATH, SQLiteStore
+from pist.timing import timed
 
 from .models import MapRecord
 from .order import RecordOrderPlan
@@ -92,6 +94,11 @@ class RecordStore(SQLiteStore):
                 """
                 CREATE INDEX IF NOT EXISTS records_by_map
                 ON records (mod_metadata_name, map_file);
+                CREATE TABLE IF NOT EXISTS record_routes (
+                    record_id INTEGER PRIMARY KEY REFERENCES records (id),
+                    updated_at TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS record_sheet_links (
                     local_id INTEGER NOT NULL REFERENCES records (id),
                     file_id TEXT NOT NULL,
@@ -130,8 +137,11 @@ class RecordStore(SQLiteStore):
                 """
             )
 
-    def save(self, record: MapRecord) -> int:
+    @timed
+    def save(self, record: MapRecord, *, route: MapRoute | None = None) -> int:
         """Insert a new record or update exactly its explicit internal ID."""
+        if route is not None and route.map_file != record.map_file:
+            raise ValueError('路线与记录的地图文件不一致。')
         with self.connect() as conn:
             conn.execute('BEGIN IMMEDIATE')  # pyright: ignore[reportUnusedCallResult]
             if record.local_id is not None:
@@ -176,8 +186,29 @@ class RecordStore(SQLiteStore):
                 "sync_state = 'pending' WHERE id = ?",
                 (*columns.values(), local_id),
             )
+            if route is not None:
+                conn.execute(  # pyright: ignore[reportUnusedCallResult]
+                    'INSERT INTO record_routes (record_id, updated_at, payload) VALUES (?, ?, ?) '
+                    'ON CONFLICT(record_id) DO UPDATE SET '
+                    'updated_at = excluded.updated_at, payload = excluded.payload',
+                    (local_id, datetime.now(UTC).isoformat(), route.model_dump_json()),
+                )
         return local_id
 
+    def load_route(self, record_id: int) -> MapRoute | None:
+        """Load the route explicitly associated with a local record."""
+        with self.connect() as conn:
+            row = conn.execute(
+                'SELECT payload FROM record_routes WHERE record_id = ?', (record_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            return MapRoute.model_validate_json(row[0])
+        except ValidationError as error:
+            raise ValueError(f'本地记录 {record_id} 的路线数据无效。') from error
+
+    @timed
     def list_records(self) -> tuple[StoredRecord, ...]:
         """Read local records, states and latest confirmation times in formal-number order."""
         with self.connect() as conn:
@@ -374,6 +405,7 @@ class RecordStore(SQLiteStore):
             raise ValueError(f'No saved local record with id {record_id}.')
         return RecordSyncState(row[0])
 
+    @timed
     def observe_sheet(self, snapshot: MainSheetSnapshot, *, read_at: datetime) -> None:
         """Save every associated remote row and its schema without advancing the baseline."""
         rows = {row.record_id: row for row in snapshot.records}
@@ -432,6 +464,7 @@ class RecordStore(SQLiteStore):
             for file, sheet, remote, values, fields, read in rows
         )
 
+    @timed
     def confirm_sheet_record(
         self,
         link: RecordSheetLink,

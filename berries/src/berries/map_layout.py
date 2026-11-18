@@ -120,10 +120,13 @@ class MapLayout:
         *,
         entity_rules: rules.EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
+        observe_decode: source.MapDecodeObserver | None = None,
     ) -> Self:
         """Read one active Game or Mod map through its typed content source."""
         return cls.from_bin_map(
-            source.load_map_data(map_file), entity_rules=entity_rules, entrance_rules=entrance_rules
+            source.load_map_data(map_file, observe_decode=observe_decode),
+            entity_rules=entity_rules,
+            entrance_rules=entrance_rules,
         )
 
     @classmethod

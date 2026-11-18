@@ -6,6 +6,7 @@ from functools import cached_property
 from berries.game.content import ContentPath
 from berries.game.levels import LevelSide, MapKey, local_sid_for_map_file
 from berries.game.maps import split_map_side_suffix
+from pist.timing import timed
 
 from .saves import MapStats, SaveProgressReader
 
@@ -65,6 +66,7 @@ class SaveProgressIndex:
         return self.map_progress(sid, side)
 
     @cached_property
+    @timed
     def _progress(self) -> dict[MapKey, MapProgress]:
         progress: dict[MapKey, MapProgress] = {}
         for number in self._reader.available_numbers():

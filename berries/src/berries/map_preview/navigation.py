@@ -10,6 +10,7 @@ from berries.entities.rules import EntityRules
 from berries.game.binmap import AttrValue, MapStringDecodeWarning, map_string_warnings
 from berries.game.levels import Level, LevelSide
 from berries.game.localization import Localization
+from berries.game.map_data import MapDecodeObserver
 from berries.game.maps import Map
 from berries.map_entrances import MapEntranceRules
 from berries.models import FrozenModel, StrictModel
@@ -49,6 +50,7 @@ class PreviewNavigation[Page]:
         on_map_warning: Callable[[Map, MapStringDecodeWarning], None] | None = None,
         entity_rules: EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
+        observe_decode: MapDecodeObserver | None = None,
     ) -> None:
         self._pages = [page]
         self._index = 0
@@ -57,6 +59,7 @@ class PreviewNavigation[Page]:
         self._on_map_warning = on_map_warning
         self._entity_rules = entity_rules
         self._entrance_rules = entrance_rules
+        self._observe_decode = observe_decode
 
     @property
     def current(self) -> Page:
@@ -126,6 +129,7 @@ class PreviewNavigation[Page]:
                 level[side],
                 entity_rules=self._entity_rules,
                 entrance_rules=self._entrance_rules,
+                observe_decode=self._observe_decode,
             )
 
         if self._on_map_warning is None:

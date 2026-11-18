@@ -6,7 +6,7 @@
 
 Ender's Blender 的 `first_clear`、`last_saved` 都是 `dict[str, RoomStats]`。键是不可反解的原始协议键；通过公开的 `room_key(sid, side)` 显式编码 SID／side。查询和修改使用原生下标赋值、del、get、update、copy、keys／values／items。加载时转换所有已建模统计，字典只保存 RoomStats；非法值的独立修复接口另行设计。
 
-Campaign 集合与 Level 成员集合是组合 KeyedDict 的领域 Mapping，不继承 KeyedDict。按 key 迭代，成员判断针对 key，keys／values／items 为活视图；add 覆盖同身份成员，adddefault 保留已有项，replace 要求存在，del／pop／clear 移除成员。所有写入走统一预检与安装过程，不能将内部可写字典暴露给调用方。普通进度字段和 level.maps 仍可直接编辑，不自动调整父累计。
+Campaign 集合与 Level 成员集合是组合 KeyedOrderedDict 的领域 Mapping，不继承 KeyedDict。按 key 迭代，成员判断针对 key，keys／values／items 为活视图；add 覆盖同身份成员，adddefault 保留已有项，replace 要求存在，del／pop／clear 移除成员。所有写入走统一预检与安装过程，不能将内部可写字典暴露给调用方。普通进度字段和 level.maps 仍可直接编辑，不自动调整父累计。
 
 pop(key) 在成员缺失时抛出 KeyError；pop(key, default) 和 pop(key, default=...) 在缺失时原样返回 default，包括 None、False 等假值，与 KeyedDict／CaseFoldDict 的调用约定一致。key 仅限位置传入，default 可按位置或关键字传入；实现使用缺省哨兵区分未提供默认值与显式默认值。
 
@@ -50,13 +50,15 @@ Everest 的活动区和回收区都是 List，没有数据库式唯一约束，�
 
 ### 索引和修改契约
 
-活动区（原版及活动 Mod）和回收区独立管理。每个分区内 Campaign 名称唯一、Level SID 唯一；跨区允许同名 Campaign 和同 SID 的独立历史。严格加载拒绝区内重复和归属不符；宽松加载在加载边界通过独立构造参数 `on_campaign_conflict`／`on_level_conflict` 逐项消歧，查询直接使用已建索引。宽松读取允许观察唯一但错放的记录，写出仍拒绝归属不符；新增和替换不得引入新的归属错误。
+活动区只建立一个 LevelIndexState：其字典将每个 Mod SID 映射到实际持有该关卡的 LevelMembers，原版通过绑定的 VanillaProgressView 访问当前 LevelMembers；两块共同接受唯一性预检与成员注册。根 LevelIndex 组合两块查询，Mod LevelIndex 只访问 Mod 索引，两者均不保存成员快照。组合范围先遍历原版，再遍历 Mod，各块内部保留成员顺序；popitem 按此顺序取最后一项。长度为两块长度之和，SID 查询最多检查两块，不构造去重集合。范围内重复必须在加载或修改预检时报错，不采用 ChainMap 的遮蔽语义。回收区另建独立协调状态，允许与活动区保留同 SID 的历史。
 
-Campaign 持有其成员字典，分区的 SID 索引保存同一批 Level 对象的额外引用，必须满足 `campaign.levels[sid] is save.flat_levels[sid]`。直接修改 Level 字段无需同步；增删、替换成员则由成员管理逻辑预检并同步所有相关索引。不能让原始 dict 或普通 KeyedDict 成为绕过协调的写入路径。
+活动区（原版及活动 Mod）和回收区独立管理。每个分区内 Campaign 名称唯一、Level SID 唯一；跨区允许同名 Campaign 和同 SID 的独立历史。`flat_levels` 和 `recycled_flat_levels` 的新增分别在各自分区查找目标 Campaign。从已有 CampaignMembers 构造时默认沿用源分区，从成员迭代对象构造时默认使用活动 Mod 分区。同分区复制保留宽松读取的数据，跨分区构造按目标分区重新校验。严格加载拒绝区内重复和归属不符；宽松加载在加载边界通过独立构造参数 `on_campaign_conflict`／`on_level_conflict` 逐项消歧，查询直接使用已建索引。宽松读取允许观察唯一但错放的记录，写出仍拒绝归属不符；新增和替换不得引入新的归属错误。
 
-MainSave 的 `flat_levels`、`recycled_flat_levels` 为 property，前者覆盖原版和活动 Mod，后者仅回收区；mods 视图的对应属性仅覆盖 Mod 两区。vanilla／mods 是根字段的绑定视图，不可整体赋值；标量及受控集合变动直接作用于根字段，安装准备好的进度后既有视图继续投影新数据。扁平集合提供 Mapping 查询及 add／adddefault／replace／update／del／pop／clear 等受控写入；已有 Campaign 的 levels 同样支持写入，两种入口使用相同协调机制。扁平新增由 SID 推导父 Campaign，父不存在时报 KeyError，不隐式创建。访问 side 使用 `save.flat_levels[sid].maps[side]`，缺项和 None 由调用方显式处理。
+Campaign 持有其成员字典，Mod 的分区 SID 索引记录实际所属集合，通过该集合读取 Level，原版直接使用已有 LevelMembers，不另存扁平字典，必须满足 `campaign.levels[sid] is save.flat_levels[sid]`。直接修改 Level 字段无需同步；增删、替换成员则由成员管理逻辑预检并同步所有相关索引。不能让原始 dict 或普通 KeyedDict 成为绕过协调的写入路径。
 
-LevelMembers 和 CampaignMembers 保存有序进度，同类容器之间的值比较包含成员顺序，避免展开为根字段后忽略存档中的顺序变化；与普通 Mapping 比较时仍采用映射值语义，类似 OrderedDict。根构造检查原版成员容器的 Celeste 身份及 Mod 容器所属分区；宽松读取保留的成员归属问题仍可观察和修复，不因容器身份检查而丢弃。
+MainSave 的 `flat_levels`、`recycled_flat_levels` 为 property，前者覆盖原版和活动 Mod，后者仅回收区；mods 视图的对应属性仅覆盖 Mod 两区。根对象的 `flat_levels` 表示该存档包含的全部活动 Level。MainSaveData 创建活动区协调状态时附上原版视图，沿用基类 property 获取组合范围；ModsProgressView 只接受 owner，获取同一状态的 Mod 范围视图，不保存单独的索引引用。vanilla／mods 是根字段的绑定视图，不可整体赋值；标量及受控集合变动直接作用于根字段，安装准备好的进度后既有视图继续投影新数据。扁平集合提供 Mapping 查询及 add／adddefault／replace／update／del／pop／clear 等受控写入；已有 Campaign 的 levels 同样支持写入，两种入口使用相同协调机制。扁平新增由 SID 推导父 Campaign，父不存在时报 KeyError，不隐式创建。访问 side 使用 `save.flat_levels[sid].maps[side]`，缺项和 None 由调用方显式处理。
+
+LevelMembers 和 CampaignMembers 保存有序进度，同类容器之间的值比较包含成员顺序，以及 LevelMembers 的名称或 CampaignMembers 的分区，避免展开为根字段后忽略存档中的顺序变化；与普通 Mapping 比较时仍采用映射值语义，类似 OrderedDict。根构造检查原版成员容器的 Celeste 身份及 Mod 容器所属分区；宽松读取保留的成员归属问题仍可观察和修复，不因容器身份检查而丢弃。
 
 成员结构在加载时完成索引与冲突检查，查询不重新扫描或生成字典。局部修改只准备受影响成员的索引增量，所有校验必须在安装前完成；失败不改变任何集合，成功后就地更新索引存储，使已取得的集合及其视图看到新成员。结构写入不维护字段统计累计，不自动执行 save 操作。
 
@@ -76,19 +78,21 @@ Pist 的浏览统计仍需要展示禁用地图历史，因此由应用显式遍
 
 跨根业务安装使用 `MainSave.install_campaigns((save, campaign), ...)`：每个根只接收一次同名 Campaign 的候选替换，先完成全部根的相关约束和全部关联索引预检，再统一修改成员，更新 Mod 标记。它不调整用时、死亡数或收集品累计，也不写文件；operations 在成员安装成功后安装已经准备好的累计和伴随数据。不能逐端提交后才检查下一端；预检失败时已持有的成员、根、索引及活视图均保持原状。原版替换仍只检查待安装原版的归属，Mod 替换检查替换后的活动与回收分区，不要求保留的原版进度先修复。
 
-`CampaignMembers.update_together((members, campaign), ...)` 将多个容器的候选集中预检，同一关联索引只生成一次覆盖整批变更的增量，通过后才安装成员及索引。它是返回 None 的批量修改入口，不向调用方暴露可独立 apply 的索引计划；普通单容器 add／update 的接口不变。
+`CampaignMembers.update_together((members, campaign), ...)` 为跨存档安装集中预检多个容器的候选。同一关联索引只生成一次覆盖整批变更的增量，通过后才安装成员及索引。
 
-CampaignMembers 和 LevelMembers 分别实现自身的领域 Mapping，组合 KeyedDict 保存成员。CampaignMembers 安装 Campaign 时检查名称及其 Level 归属，LevelMembers 安装 Level 时检查 SID；两者各自调用分区协调器明确的 Campaign 成员变更或 Level 成员变更预检入口。LevelIndexState 独立实现索引协调，不继承成员容器；对外 LevelIndex 的修改转给实际成员容器，不能只修改派生索引。
+CampaignMembers 和 LevelMembers 分别实现自身的领域 Mapping，使用 KeyedOrderedDict 保存成员。CampaignMembers 安装 Campaign 时检查名称及其 Level 归属，LevelMembers 安装 Level 时检查 SID，两者各自调用分区协调器的预检入口。私有模块 `_level_index_state.py` 中的 LevelIndexState 维护索引和成员归属，存档对象创建并持有各个 LevelIndex 视图。LevelIndex 直接查询当前原版章节集合与 Mod SID 索引。新增根据 SID 推导目标 Campaign，删除则查询该 SID 的实际归属，因此能移除宽松模式下保留在错误 Campaign 中的 Level。清空逐个操作实际的成员集合，所有写入均经成员集合更新关联索引。
 
-成员归属校验由对应容器的 validate_member／validate_ownership 方法负责；私有的 LevelMembers._prepare_replacement 为 Campaign.levels 替换准备所有关联索引的预检结果，返回的内部变更对象及其 apply 操作不属于公共 API。解码实现通过私有的 LevelMembers._from_decoded／CampaignMembers._from_decoded 装配已经处理身份与冲突的输入，宽松读取可以保留错放成员；这两个类方法是内部装配约定，不是公共 API，不替代普通新增、替换或根安装时的归属校验。
+成员归属校验由对应容器的 validate_member／validate_ownership 方法负责。替换 Campaign.levels 时，LevelMembers._prepare_replacement 返回以关联索引为键、预检增量为值的内部映射，调用方通过预检后将增量提交给对应索引。解码实现通过私有的 LevelMembers._from_decoded／CampaignMembers._from_decoded 装配已经处理身份与冲突的输入，宽松读取可以保留错放成员；这两个类方法是内部装配约定，不是公共 API，不替代普通新增、替换或根安装时的归属校验。
 
-成员容器登记直接依赖自己的分区协调器。同一个 Campaign 或成员容器可以被多个根共享，因此该关系允许关联多个协调器，而非唯一父对象；每次修改先让全部相关协调器准备增量，全部成功后才写入成员并安装索引。扁平批量修改跨越多个 Campaign 时，先集中准备本次新增、替换或删除的成员，再检查它们与现有索引及彼此之间的冲突，不复制每个父容器的完整字典，也不逐父提交部分结果。
+成员容器登记直接依赖自己的分区协调器。同一个 Campaign 或成员容器可以被多个根共享，因此该关系允许关联多个协调器。单条修改先让全部相关协调器准备增量，通过后才写入成员并同步索引。
 
-add 直接校验单个值并提交其增量，不经过 update 的输入遍历与汇总；update 收集并校验全部输入后统一提交，不循环调用 add。两者复用相同的归属校验和索引预检／安装逻辑；批量输入或关联索引的校验失败时，不留下先前成员已写入的部分结果。
+协调器从当前分区查找 Campaign，通过对象身份确认发起替换的是实际登记的实例。替换预检分别记录旧集合和新集合，用于提交时解绑和登记。这样浅拷贝的 Campaign 可以换掉自己的集合，原索引仍订阅原有成员。
+
+`LevelMembers.update()`、`CampaignMembers.update()` 和 `LevelIndex.update()` 按输入顺序逐条调用 `add()`。某条输入失败时，之前成功的修改仍保留，并已同步到各自关联的索引。扁平视图的 `clear()` 按所属集合清空进度，集合内部仍可批量移除索引项。
 
 关联采用弱引用保存协调器，不因外部仍持有某个成员容器就使已无使用者的索引一直存活。协调器安装新结构时解除不再参与的关联，登记新成员；普通字段编辑无需通知。集合复制独立保存本层关系，不复制源协调器登记。
 
-真实成员容器没有关联索引时，删除、pop、popitem 和 clear 直接操作内部 KeyedDict；update 仍先验证全部新值，再写入存储。有关联索引时，结构修改必须完成统一预检再安装。这个快速路径只适用于实际成员存储；扁平索引的删除始终回到所属 Campaign，不能因它不是成员容器就跳过协调。
+真实成员容器没有关联索引时，删除、pop、popitem 和 clear 直接操作内部 KeyedOrderedDict；update 仍逐条校验并写入。有关联索引时，每条结构修改先预检再安装。这个快速路径只适用于实际成员存储；扁平索引的删除始终回到所属 Campaign，不能因它不是成员容器就跳过协调。
 
 单条 Level 增删或替换按 SID 查询既有索引，只更新该条成员和归属，不扫描其他 Campaign 或 Level，也不重新登记全部关联。设相关索引数为 R，哈希表通常条件下时间和临时空间为 O(R)；忽略标识字符串长度及字典扩容的摊销成本。Campaign 增删或替换，以及 Campaign.levels 整体替换，只遍历受影响的新旧成员；其数量为 K 时成本为 O(R(K + 1))。初次加载和整个分区／根替换才构建完整索引。clear 的成本与实际移除量相关，批量 update 的成本与本次输入及相关索引的数量相关，不能通过循环单条操作隐式退化成反复全区扫描。
 
@@ -96,9 +100,9 @@ add 直接校验单个值并提交其增量，不经过 update 的输入遍历�
 
 集合浅复制独立保存本层成员关系，仍共享成员对象。Campaign 浅复制仍共享 levels，显式替换其 levels 可以脱离原集合；深复制得到独立成员和成员关系。成员管理的订阅不属于领域数据，复制集合不能复制源索引的订阅，也不能递归复制整个存档。若普通引用被多个根共享，所有已登记索引都须同步预检和更新，不因共享而悄悄改变普通 Python 引用语义；跨存档转移继续由既有重叠检查拒绝危险共享。
 
-上述集合复制指 CampaignMembers 和 LevelMembers；LevelIndex 绑定根结构，不提供独立副本语义，copy／deepcopy 明确拒绝。仅需脱离根的 SID 查询快照时使用 dict(index)，需要独立进度时再深复制该字典中的领域值，不通过复制索引隐式复制根和协调状态。
+上述集合复制指 CampaignMembers 和 LevelMembers。LevelIndex 的浅拷贝共享根和索引协调状态，读写仍作用于同一份进度。需要脱离根的 SID 查询快照时使用 dict(index)，需要独立进度时再深复制该字典中的领域值。LevelIndex 本身拒绝深拷贝。
 
-成员容器的构造器支持从已有同类 Members 浅复制：LevelMembers(name, members) 要求目标与来源 name 相同才走复制路径，CampaignMembers(members) 直接复制成员存储；索引关联重新初始化为空，不复制实例字典。__copy__ 仅转发到构造器，不再自行组装内部状态。复制保留宽松读取时尚未修复的成员，不重新进行归属校验；普通可迭代输入或不同 name 的 LevelMembers 输入仍须校验，需要安装到现有根或写出时也仍须通过相应校验。深复制在初始化空容器后登记 memo，再深复制成员存储，保留同一次复制中的共享引用关系，不先建立无用的浅副本。
+成员容器的构造器支持从已有同类 Members 浅复制：LevelMembers(members) 默认沿用源名称，从普通迭代对象构造时须显式指定 name；CampaignMembers(members) 默认沿用源分区；索引关联重新初始化为空，不复制实例字典。__copy__ 仅转发到构造器，不再自行组装内部状态。复制保留宽松读取时尚未修复的成员，不重新进行归属校验；普通可迭代输入或不同 name 的 LevelMembers 输入仍须校验，需要安装到现有根或写出时也仍须通过相应校验。深复制在初始化空容器后登记 memo，再深复制成员存储，保留同一次复制中的共享引用关系，不先建立无用的浅副本。
 
 从分区移除 Campaign 后，外部持有的 Campaign 和 Level 不失效，也不清空历史。旧根不再订阅已脱离的成员；修改旧对象不能重新进入旧索引。由同一根替换得到的当前扁平集合仍跟随该根，不跟随已被替换的旧快照。
 

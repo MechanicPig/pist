@@ -119,10 +119,6 @@ class LevelProgress:
     def sid(self) -> str:
         return self._sid
 
-    @property
-    def key(self) -> str:
-        return self.sid
-
     def reset(self) -> None:
         self.cassette = False
         for progress in self.maps:

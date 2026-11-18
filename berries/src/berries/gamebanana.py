@@ -2,7 +2,7 @@
 
 import asyncio
 import math
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from time import monotonic
@@ -90,10 +90,19 @@ class GameBananaLookupError(RuntimeError):
 class GameBananaClient:
     """Look up submissions containing a named Everest Mod package."""
 
-    def __init__(self, *, cache_ttl: float = CACHE_TTL) -> None:
+    def __init__(
+        self,
+        *,
+        cache_ttl: float = CACHE_TTL,
+        on_cache_lookup: Callable[[bool], None] | None = None,
+        on_request: Callable[[], None] | None = None,
+    ) -> None:
+        """Optionally observe whether a lookup hit the cache and when it attempts a request."""
         if not math.isfinite(cache_ttl) or cache_ttl < 0:
             raise ValueError('cache_ttl must be a finite non-negative duration.')
         self._cache_ttl = cache_ttl
+        self._on_cache_lookup = on_cache_lookup
+        self._on_request = on_request
         self._cache: dict[str, tuple[float, GameBananaSubmission | None]] = {}
         self._shared_session: ClientSession | None = None
         self._reuse_session = False
@@ -129,7 +138,7 @@ class GameBananaClient:
             self._cache.pop(metadata_name, None)  # pyright: ignore[reportUnusedCallResult]
 
     @asynccontextmanager
-    async def _session_scope(self) -> AsyncIterator[ClientSession]:
+    async def _session_scope(self) -> AsyncGenerator[ClientSession]:
         if not self._reuse_session:
             async with ClientSession(base_url=WEGFAN_API_URL, timeout=REQUEST_TIMEOUT) as session:
                 yield session
@@ -149,7 +158,13 @@ class GameBananaClient:
         """
         cached = self._cache.get(metadata_name)
         if cached is not None and cached[0] > monotonic():
+            if self._on_cache_lookup is not None:
+                self._on_cache_lookup(True)
             return cached[1]
+        if self._on_cache_lookup is not None:
+            self._on_cache_lookup(False)
+        if self._on_request is not None:
+            self._on_request()
         try:
             async with (
                 self._session_scope() as session,

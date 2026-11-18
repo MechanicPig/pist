@@ -1,15 +1,19 @@
 import asyncio
 import json
+import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Self, cast
 
 import pytest
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientSession, ClientTimeout, TCPConnector
 
 from berries.game.levels import LevelSide
 from pist.credentials.store import CredentialStore, TencentDocsCredentials
 from pist.records.models import MapRecord
+from pist.records.store import RecordStore
+from pist.records.sync import RecordSyncService
 from pist.smartsheet import client as backend
 from pist.smartsheet import encoding, models
 
@@ -38,8 +42,9 @@ def test_shared_session_pins_target_but_reads_live_schema_and_rows(
 ) -> None:
     sessions: list[_SyncSession] = []
 
-    def factory(**_: object) -> _SyncSession:
+    def factory(*, connector: TCPConnector, **_: object) -> _SyncSession:
         session = sync_session if not sessions else _SyncSession()
+        session.connector = connector
         sessions.append(session)
         return session
 
@@ -93,6 +98,7 @@ def test_failed_shared_read_forgets_target_without_retry_and_closes_session(
     with pytest.raises(ValueError, match='End workflow'):
         asyncio.run(run())
     assert sync_session.closed
+    assert sync_session.connector is not None and sync_session.connector.closed
 
 
 @pytest.mark.parametrize('n_records', (1, 100, 101))
@@ -119,7 +125,50 @@ def test_filtered_read_does_not_replace_deleted_record_with_another(
     assert snapshot.records == ()
 
 
-@pytest.mark.parametrize('ids', ((), ('',), ('same', 'same')))
+def test_empty_record_selection_only_reads_live_schema(sync_session: _SyncSession) -> None:
+    sync_session.records = [_remote_record('existing')]
+    client = backend.TencentSmartSheetClient(cast(CredentialStore, _Store()))
+    snapshot = asyncio.run(client.read_main_sheet('$file', record_ids=()))
+    assert snapshot.records == () and snapshot.fields.fields
+    assert [tuple(payload) for _, payload in sync_session.posts] == [('getFields',)]
+
+
+def test_warm_new_record_sync_only_reads_fields_and_adds_one_row(
+    sync_session: _SyncSession,
+    tmp_path: Path,
+    record_to_sync: MapRecord,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = backend.TencentSmartSheetClient(cast(CredentialStore, _Store()))
+    store = RecordStore(tmp_path / 'records.sqlite3')
+    service = RecordSyncService(store, client, '$file')
+
+    async def run() -> MapRecord:
+        async with client:
+            await client.read_main_sheet('$file', record_ids=())
+            sync_session.posts.clear()
+            sync_session.gets.clear()
+            result = await service.save(record_to_sync)
+            assert result.synced, result.error
+            return result.record
+
+    with caplog.at_level(logging.INFO, logger='pist.timing'):
+        saved = asyncio.run(run())
+    sync_event = next(row for row in caplog.records if row.getMessage() == 'records.sync')
+    timing = cast(dict[str, models.JsonValue], sync_event.__dict__['timing'])
+    assert timing['requests'] == 2 and timing['outcome'] == 'ok'
+    assert timing['kind'] == 'add' and timing['local_id'] == saved.local_id
+    assert sync_session.gets == []
+    assert [tuple(payload) for _, payload in sync_session.posts] == [
+        ('getFields',),
+        ('addRecords',),
+    ]
+    assert saved.local_id is not None
+    assert store.sheet_links(saved.local_id)[0].record_id == 'created-id'
+    assert not store.sheet_add_attempts(saved.local_id)
+
+
+@pytest.mark.parametrize('ids', (('',), ('same', 'same')))
 def test_filtered_read_rejects_invalid_selection_before_request(
     monkeypatch: pytest.MonkeyPatch, ids: tuple[str, ...]
 ) -> None:
@@ -229,6 +278,7 @@ def test_sync_encodes_video_as_map_name_hyperlink(
 class _Response:
     def __init__(self, payload: object) -> None:
         self._content = json.dumps(payload).encode()
+        self.status = 200
 
     async def __aenter__(self) -> Self:
         return self
@@ -417,13 +467,16 @@ class _SyncSession(_Session):
         }
         self.responses: dict[models.SmartSheetOperation, models.JsonObject] = {}
         self.closed = False
+        self.connector: TCPConnector | None = None
         self.gets: list[str] = []
 
     async def close(self) -> None:
+        if self.connector is not None:
+            await self.connector.close()
         self.closed = True
 
     async def __aexit__(self, *_: object) -> None:
-        self.closed = True
+        await self.close()
 
     def get(self, url: str, *, params: dict[str, object] | None = None) -> _Response:
         self.gets.append(url)
@@ -494,7 +547,7 @@ def sync_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[_SyncSession]:
     session = _SyncSession()
 
     def session_factory(
-        *, base_url: str, headers: dict[str, str], timeout: ClientTimeout
+        *, base_url: str, headers: dict[str, str], timeout: ClientTimeout, connector: TCPConnector
     ) -> _SyncSession:
         assert base_url == backend.API_BASE_URL
         assert headers == {
@@ -504,6 +557,7 @@ def sync_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[_SyncSession]:
             'Accept': 'application/json',
         }
         assert timeout.total is not None
+        session.connector = connector
         return session
 
     monkeypatch.setattr('pist.smartsheet.client.ClientSession', session_factory)

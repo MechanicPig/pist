@@ -1,5 +1,7 @@
 """Indexed session XML and its independently cached domain value."""
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from functools import cached_property
 
 from .codecs.xml import tree
@@ -52,6 +54,15 @@ class SessionInput:
     @session.deleter
     def session(self) -> None:
         del self._session
+
+    def get_session(
+        self, *, observe_decode: Callable[[int], AbstractContextManager[object, None]]
+    ) -> Session:
+        """Read the session, observing only cache misses with the XML character count."""
+        if '_session' in vars(self):
+            return self._session
+        with observe_decode(len(self.orig_xml)):
+            return self._session
 
     def tostring(self) -> str:
         session = (

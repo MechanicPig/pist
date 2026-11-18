@@ -15,7 +15,7 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.progress import CampaignProgress, LevelProgress, Session
-from berries.game.saves.progress.members import CampaignMembers
+from berries.game.saves.progress.members.campaign_members import CampaignMembers
 from test_support.save_docs import (
     complete_vanilla,
     normal_save_xml,
@@ -114,7 +114,7 @@ def test_held_views_follow_assigned_snapshots_and_vanilla_without_hidden_copies(
 def test_mod_campaigns_can_be_cleared_without_touching_vanilla_or_celeste_metadata() -> None:
     main = _main()
     vanilla = main.vanilla
-    entry = main.mods.vanilla_entry
+    entry = main.vanilla_entry
     assert entry is not None
     main.mods.campaigns.clear()
     assert not main.mods.campaigns
@@ -125,7 +125,7 @@ def test_mod_campaigns_can_be_cleared_without_touching_vanilla_or_celeste_metada
     assert group is not None
     assert [node.get('Name') for node in group] == ['Celeste']
     assert group.find('LevelSetStats/Poem/string') is None
-    assert main.mods.vanilla_entry is entry
+    assert main.vanilla_entry is entry
     assert main.vanilla.poem == ['z', 'a']
 
 
@@ -359,14 +359,14 @@ def test_backup_snapshot_assignment_does_not_copy_globals_or_share_mutable_data(
     main = _main(_session('Pack/Map'))
     with BytesIO() as stream:
         backup = ModBackupSave()
-        backup.install_mod_progress(deepcopy(main).mods)
+        backup.install_mod_progress(deepcopy(main))
         backup.write(stream)
         restored = ModBackupSave.read(BytesIO(stream.getvalue()))
     assert restored.mods.last_map == main.mods.last_map
     assert restored.mods.session is not None and restored.mods.session.deaths == 3
     require_map(restored.mods.campaigns['Pack'].levels['Pack/Map'].maps[0]).deaths = 8
     assert require_map(main.mods.campaigns['Pack'].levels['Pack/Map'].maps[0]).deaths == 2
-    main.install_mod_progress(deepcopy(restored).mods)
+    main.install_mod_progress(deepcopy(restored))
     assert (
         main.deaths == 20
         and require_map(main.mods.campaigns['Pack'].levels['Pack/Map'].maps[0]).deaths == 8

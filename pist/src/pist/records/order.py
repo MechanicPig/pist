@@ -3,6 +3,7 @@
 from pydantic import PositiveInt
 
 from berries.models import FrozenModel
+from pist.timing import timed
 
 from .models import MapRecord
 
@@ -23,6 +24,7 @@ class RecordOrderPlan(FrozenModel):
     changes: tuple[RecordNumberChange, ...]
 
 
+@timed
 def plan_record_move(
     records: tuple[MapRecord, ...], local_id: int, target_id: int, *, before: bool
 ) -> RecordOrderPlan:

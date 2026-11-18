@@ -5,6 +5,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import AsyncExitStack, contextmanager
+from dataclasses import replace
 from html import unescape
 from typing import ClassVar
 
@@ -30,7 +31,7 @@ from berries.entities.classification import (
     map_mode_metadata,
 )
 from berries.game import campaigns, collab
-from berries.game.binmap import AttrValue, MapStringDecodeWarning, map_string_warnings
+from berries.game.binmap import MapStringDecodeWarning, map_string_warnings
 from berries.game.content import MAPS_DIR, ContentPath
 from berries.game.levels import Level, LevelSide, MapKey
 from berries.game.localization import Localization, select_translation
@@ -45,7 +46,12 @@ from pist.data_stores import DataStores
 from pist.entities.audit import LOCAL_AUDIT_DB_PATH, EntityAuditStore
 from pist.entities.audit.collection import collected_issues_report
 from pist.entities.audit.models import AuditSource
-from pist.entities.collected import CollectedEntityReviewIssue, UnreviewedCollectedEntity
+from pist.entities.collected import (
+    CollectedEntityReviewIssue,
+    CollectedEntityRuleMismatch,
+    UnreviewedCollectedEntity,
+    VariantReview,
+)
 from pist.entities.config import load_entity_rule_layers
 from pist.entity_stats import SelectConflict
 from pist.lobby_overrides import (
@@ -66,6 +72,7 @@ from pist.settings import PistSettings, RecordListMaxWidths, SettingsStore
 from pist.smartsheet.client import TencentSmartSheetClient
 from pist.smartsheet.models import InspectionReport
 from pist.smartsheet.report import ManualRecordField, manual_record_fields
+from pist.timing import Measurement, annotate, count_request, observe_map_decode, timed, timed_async
 from pist.types import CellValue
 from pist.ui.mouse import DOUBLE_CLICK_COUNT, LEFT_MOUSE_BUTTON, RIGHT_MOUSE_BUTTON
 from pist.ui.records import editor as records
@@ -120,7 +127,7 @@ def _blocking_collected_entity_issues(
     return tuple(
         issue
         for issue in issues
-        if isinstance(issue, UnreviewedCollectedEntity)
+        if isinstance(issue, (UnreviewedCollectedEntity, CollectedEntityRuleMismatch))
         or issue.status
         in {
             CollectedEntityRuleIssueStatus.UNMATCHED,
@@ -388,6 +395,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         )
         await self._refresh_map_detail()
 
+    @timed
     def _map_list(
         self,
         maps: Iterable[tuple[Level, LevelSide]],
@@ -690,6 +698,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         )
         await self._refresh_map_detail()
 
+    @timed_async
     async def _refresh_map_detail(self) -> None:
         if self._selected_campaign is None:
             return
@@ -776,17 +785,21 @@ class MapBrowserApp(RefreshableCssApp[None]):
             if not blocking_issues:
                 self._notify_missing_collected_entities(collected_issues)
                 break
-            if any(
-                issue.entity_name is not None and issue.attrs is not None
+            issues_to_audit = [
+                issue
                 for issue in blocking_issues
-            ):
+                if not isinstance(issue, CollectedEntityRuleMismatch)
+                and issue.entity_name is not None
+                and issue.attrs is not None
+            ]
+            if issues_to_audit:
                 try:
                     if self._entity_audit_store is None:
                         self._entity_audit_store = EntityAuditStore()
                     await asyncio.to_thread(  # pyright: ignore[reportUnusedCallResult]
                         self._entity_audit_store.collect_entities,
                         collected_issues_report(
-                            blocking_issues,
+                            issues_to_audit,
                             AuditSource(
                                 scope='mod',
                                 map_file=map_info.file_path.as_posix(),
@@ -817,7 +830,8 @@ class MapBrowserApp(RefreshableCssApp[None]):
         gamebanana = None
         if self._gamebanana_client is not None:
             try:
-                gamebanana = await self._gamebanana_client.lookup(mod.metadata_name)
+                with Measurement('gamebanana.lookup', mod=mod.metadata_name):
+                    gamebanana = await self._gamebanana_client.lookup(mod.metadata_name)
             except GameBananaLookupError as error:
                 self.notify(str(error), severity='warning')
             else:
@@ -833,37 +847,58 @@ class MapBrowserApp(RefreshableCssApp[None]):
             and author_text is not None
         ):
             author_source = author_text
-        record = create_map_record(
-            level,
-            side,
-            mod=mod,
-            save_slot=save_slot,
-            gamebanana=gamebanana,
-            lang=self._dialog_lang,
-            dialogs=self._dialogs,
-            statistics=record_fields,
-        )
+
+        def make_record(statistics: Mapping[str, CellValue]) -> MapRecord:
+            return create_map_record(
+                level,
+                side,
+                mod=mod,
+                save_slot=save_slot,
+                gamebanana=gamebanana,
+                lang=self._dialog_lang,
+                dialogs=self._dialogs,
+                statistics=statistics,
+            )
 
         def make_editor(
             record: MapRecord, fields: tuple[ManualRecordField, ...]
         ) -> records.RecordEditorScreen:
-            return records.RecordEditorScreen(
+            draft_route = (
+                None
+                if record.local_id is None
+                else self._data_stores.records.load_route(record.local_id)
+            )
+            if draft_route is None:
+                draft_route = route
+            if draft_route is not None and draft_route.map_file != record.map_file:
+                raise ValueError('路线与记录的地图文件不一致。')
+            draft_review, draft_hints = review, field_hints
+            if draft_route != route:
+                assert draft_route is not None
+                draft_source = replace(source, excluded_entities=draft_route.excluded_entities)
+                draft_review, draft_fields, draft_hints = self._record_fields(
+                    draft_source, draft_route
+                )
+                record = make_record(draft_fields).with_saved_fields(record)
+            screen = records.RecordEditorScreen(
                 record,
                 manual_fields=fields,
                 reference=self._record_ref(gamebanana),
                 author_source=author_source,
                 collab_tags=self._collab_tags(level),
-                field_hints=field_hints,
-                edit_route=lambda: self._start_route_editor(level, side),
+                field_hints=draft_hints,
+                route=draft_route,
+                edit_route=lambda: self._start_route_editor(level, side, editor=screen),
                 progress=map_record_progress(
                     save_slot.get_map_stats(level.sid, side),
-                    review.stats,
+                    draft_review.stats,
                     is_in_progress=self._session_in_progress(save_slot, level.sid, side),
                 ),
             )
+            return screen
 
         try:
-            await self._record_editor.edit(record, make_editor)
+            await self._record_editor.edit(make_record(record_fields), make_editor)
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             self.notify(f'编辑记录失败：{error}', severity='error')
 
@@ -929,6 +964,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
             markup=False,
         )
 
+    @timed
     def _record_fields(
         self, source: record_entities.MapEntityRecordSource, route: routes.MapRoute | None
     ) -> tuple[record_entities.MapEntityRecordReview, dict[str, CellValue], dict[str, str]]:
@@ -954,9 +990,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
             _select_conflict_hints(review.stats.select_conflicts),
         )
 
-    def _variant_review_checker(
-        self, entity_names: frozenset[str]
-    ) -> Callable[[str, Mapping[str, AttrValue], Mapping[str, AttrValue]], bool] | None:
+    def _variant_review_checker(self, entity_names: frozenset[str]) -> VariantReview | None:
         """Load the audit snapshot relevant to the collected map entities."""
         if not entity_names:
             return None
@@ -964,7 +998,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
             if not LOCAL_AUDIT_DB_PATH.is_file():
                 return None
             self._entity_audit_store = EntityAuditStore()
-        return self._entity_audit_store.variant_review_checker(entity_names)
+        return self._entity_audit_store.variant_review_checker(entity_names).outcome
 
     def _notify_missing_collected_entities(
         self, issues: tuple[CollectedEntityReviewIssue, ...]
@@ -1004,20 +1038,16 @@ class MapBrowserApp(RefreshableCssApp[None]):
             exclusive=False,
         )
 
-    def _start_route_editor(self, level: Level, side: LevelSide) -> None:
+    def _start_route_editor(
+        self, level: Level, side: LevelSide, *, editor: records.RecordEditorScreen | None = None
+    ) -> None:
         """Start an editable route preview without blocking the map browser."""
         self.run_worker(  # pyright: ignore[reportUnusedCallResult]
-            self._preview_map(level, side, initial_mode=MapPreviewMode.EDIT_ROUTE),
+            self._preview_map(level, side, initial_mode=MapPreviewMode.EDIT_ROUTE, editor=editor),
             name='route-editor',
             group='map-preview',
             exclusive=False,
         )
-
-    def _route_saved(self, route: routes.MapRoute) -> None:
-        """Refresh any still-open editor for the map whose route was persisted."""
-        for screen in self.screen_stack:
-            if isinstance(screen, records.RecordEditorScreen):
-                screen.post_message(records.RecordEditorScreen.RouteSaved(route))  # pyright: ignore[reportUnusedCallResult]
 
     async def _preview_map(
         self,
@@ -1025,6 +1055,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         side: LevelSide,
         *,
         initial_mode: MapPreviewMode,
+        editor: records.RecordEditorScreen | None = None,
     ) -> None:
         """Open one selected map in the requested initial interaction mode."""
         if self._save_switch is not None and self._save_switch.pending:
@@ -1037,9 +1068,16 @@ class MapBrowserApp(RefreshableCssApp[None]):
             entrance_rules = load_map_entrance_rule_layers()
             with self._map_string_warnings(active_map):
                 layout = map_layout.MapLayout.from_map(
-                    active_map, entity_rules=classification_rules, entrance_rules=entrance_rules
+                    active_map,
+                    entity_rules=classification_rules,
+                    entrance_rules=entrance_rules,
+                    observe_decode=observe_map_decode,
                 )
-            saved_route = self._data_stores.routes.load(map_info.file_path.as_posix())
+            saved_route = (
+                self._data_stores.routes.load(map_info.file_path.as_posix())
+                if editor is None
+                else editor.route
+            )
         except ValueError as error:
             self.notify(str(error), severity='warning')
             return
@@ -1054,13 +1092,18 @@ class MapBrowserApp(RefreshableCssApp[None]):
             except ValueError as error:
                 enders_blender_save = None
                 self.notify(str(error), severity='warning')
+
+        def save_draft_route(route: routes.MapRoute) -> None:
+            if editor is not None and editor in self.screen_stack:
+                editor.post_message(records.RecordEditorScreen.RouteSaved(route))  # pyright: ignore[reportUnusedCallResult]
+
         try:
             await MapPreview(
                 active_map,
                 layout,
                 first_clear_rooms=first_clear_rooms,
                 saved_route=saved_route,
-                route_store=self._data_stores.routes,
+                route_store=self._data_stores.routes if editor is None else None,
                 first_clear_lookup=(
                     None
                     if enders_blender_save is None
@@ -1070,12 +1113,12 @@ class MapBrowserApp(RefreshableCssApp[None]):
                 title=map_names.display_name(level, side, self._dialogs, self._dialog_lang),
                 dialogs=self._dialogs,
                 level_side=(level, side),
-                routable_maps=self._routable_maps,
+                routable_maps=self._routable_maps if editor is None else None,
                 classification_rules=classification_rules,
                 entrance_rules=entrance_rules,
                 statistic_rules=entity_stats.load_entity_stat_rules(classification_rules),
                 on_map_warning=self._notify_map_warning,
-                on_route_saved=self._route_saved,
+                on_route_saved=save_draft_route if editor is not None else None,
             ).preview()
         except (MapPreviewError, ValueError) as error:
             self.notify(str(error), severity='warning')
@@ -1116,6 +1159,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         if self._save_switch is not None and self._save_switch.pending:
             event.item.set_save_loading_number(self._save_switch.target)
 
+    @timed_async
     async def _apply_save_slot(self, slot: SaveProgress) -> None:
         """Refresh statistics in place before revealing the newly selected snapshot."""
         self._save_slot = slot
@@ -1139,7 +1183,12 @@ async def browse_maps(
             can_write_shared=SHARED_COLLAB_LOBBIES_WRITABLE
         )
         async with AsyncExitStack() as stack:
-            gamebanana_client = await stack.enter_async_context(GameBananaClient())
+            gamebanana_client = await stack.enter_async_context(
+                GameBananaClient(
+                    on_cache_lookup=lambda hit: annotate(cache_hit=hit),
+                    on_request=count_request,
+                )
+            )
             if isinstance(sheet_client, TencentSmartSheetClient):
                 await stack.enter_async_context(sheet_client)  # pyright: ignore[reportUnusedCallResult]
             await MapBrowserApp(
