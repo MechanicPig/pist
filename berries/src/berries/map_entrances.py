@@ -10,7 +10,7 @@ from typing import Self
 from pydantic import Field, ValidationError, model_validator
 
 from .entities.values import TypedAttrsKey, typed_attrs_key
-from .game.binmap import AttrValue, NumericAttrValue
+from .game.map_data import AttrValue, NumericAttrValue
 from .models import FrozenModel
 from .types import NonEmptyStr
 

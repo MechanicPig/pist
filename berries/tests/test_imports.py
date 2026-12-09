@@ -28,9 +28,8 @@ for module in (map_hiders, mods):
 
 from berries.game.saves.codecs.yaml import nodes
 from berries.game.saves.files.enders_blender import EndersBlenderSave
-from io import BytesIO
 assert nodes._SafeLoader is getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
-save = EndersBlenderSave.read(BytesIO(b'mapDict_roomStat_firstClear_roomOrder: {{Map: [01, true, 2026-10-18]}}'))
+save = EndersBlenderSave.fromstring('mapDict_roomStat_firstClear_roomOrder: {{Map: [01, true, 2026-10-18]}}')
 assert save.first_clear.get('Map').room_order == ['01', 'true', '2026-10-18']
 """
     result = subprocess.run(
@@ -43,7 +42,7 @@ def test_invalid_local_entrances_do_not_affect_imports_or_packaged_defaults(tmp_
     (tmp_path / 'map_entrances.toml').write_text('[broken', encoding='utf-8')
     env = dict(os.environ, BERRIES_DATA_DIR=str(tmp_path))
     imported = subprocess.run(
-        [sys.executable, '-c', 'from berries.game.binmap import parse_map_bin'],
+        [sys.executable, '-c', 'from berries.game.map_data.binary import parse_map_bin'],
         env=env,
         capture_output=True,
         text=True,

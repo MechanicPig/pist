@@ -265,5 +265,6 @@ def test_backup_data_factory_and_writer_cover_complete_progress_without_file_ada
     assert root.tag == 'ModSaveData'
     assert root.find('LevelSets/LevelSetStats/Areas/AreaStats') is not None
     assert ModSaveData.from_xml(root) == data
-    for name in ('read', 'write', 'fromstring', 'tostring'):
+    assert data.tostring() == etree.tostring(root, encoding='unicode')
+    for name in ('read', 'write', 'fromstring'):
         assert not hasattr(data, name)

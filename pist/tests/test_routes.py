@@ -5,34 +5,34 @@ import pytest
 from berries.entities.config import (
     load_default_entity_rules,
 )
-from berries.game.binmap import BinElement, BinMap
+from berries.game.map_data import MapData, MapElement
 from pist.entity_stats import load_entity_stat_rules, map_entity_stats
 from pist.routes.models import MapRoute
 from pist.routes.store import RouteStore
 
 
 def test_map_entity_record_values_apply_saved_marker_exclusions() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Author/Pack/Map',
-        root=BinElement(
+        root=MapElement(
             'Map',
             {},
             (
-                BinElement(
+                MapElement(
                     'levels',
                     {},
                     (
-                        BinElement(
+                        MapElement(
                             'level',
                             {'name': 'room'},
                             (
-                                BinElement(
+                                MapElement(
                                     'entities',
                                     {},
                                     (
-                                        BinElement('strawberry', {'id': 1, 'x': 8, 'y': 8}, ()),
-                                        BinElement('cassette', {'id': 2, 'x': 16, 'y': 8}, ()),
-                                        BinElement('heartGem', {'id': 3, 'x': 24, 'y': 8}, ()),
+                                        MapElement('strawberry', {'id': 1, 'x': 8, 'y': 8}, ()),
+                                        MapElement('cassette', {'id': 2, 'x': 16, 'y': 8}, ()),
+                                        MapElement('heartGem', {'id': 3, 'x': 24, 'y': 8}, ()),
                                     ),
                                 ),
                             ),

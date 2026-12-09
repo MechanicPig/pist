@@ -1,4 +1,6 @@
 import asyncio
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -17,9 +19,11 @@ from pist.smartsheet.models import FieldsResult, TencentApiResp
 from test_support.save_docs import normal_save_xml
 
 
+@pytest.mark.parametrize('existing_slot', [None, 1])
 def test_map_browse_cli_injects_completed_catalog(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_slot: int | None
 ) -> None:
+    monkeypatch.setenv('EVEREST_SAVEPATH', str(tmp_path))
     mod_dir = tmp_path / 'Mods' / 'Example'
     maps_dir = mod_dir / 'Maps' / 'Example'
     maps_dir.mkdir(parents=True)
@@ -30,13 +34,18 @@ def test_map_browse_cli_injects_completed_catalog(
     (dialog_dir / 'English.txt').write_bytes(b'\xff')
     saves_dir = tmp_path / 'Saves'
     saves_dir.mkdir()
-    (saves_dir / '0.celeste').write_text(normal_save_xml('<SaveData/>'), encoding='utf-8')
+    if existing_slot is not None:
+        (saves_dir / f'{existing_slot}.celeste').write_text(
+            normal_save_xml('<SaveData/>'), encoding='utf-8'
+        )
     captured: list[CampaignCatalog] = []
     captured_diagnostics: list[tuple[str, ...]] = []
 
     async def capture_catalog(
         campaign_catalog: CampaignCatalog, *, diagnostics: tuple[str, ...], **kwargs: object
     ) -> None:
+        slot = kwargs['save_slot']
+        assert getattr(slot, 'number', None) == existing_slot
         captured.append(campaign_catalog)
         captured_diagnostics.append(diagnostics)
 
@@ -45,7 +54,7 @@ def test_map_browse_cli_injects_completed_catalog(
     asyncio.run(
         cli.browse_game_maps(
             tmp_path,
-            0,
+            None,
             settings_store=SettingsStore(tmp_path / 'settings.json'),
             sheet_client=Mock(spec=TencentSmartSheetClient),
             sheet_source=None,
@@ -69,6 +78,40 @@ def test_pkg_loads() -> None:
     assert __doc__
 
 
+@pytest.mark.parametrize(
+    ('args', 'exit_code', 'usage'),
+    [
+        (['--help'], 0, 'usage: pist '),
+        (['maps', 'browse', '--help'], 0, 'usage: pist maps browse '),
+        (['invalid'], 2, 'usage: pist '),
+    ],
+)
+def test_cli_parses_args_without_command_dependencies(
+    args: list[str], exit_code: int, usage: str
+) -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            '-E',
+            '-c',
+            (
+                'import sys\n'
+                'sys.modules.update(aiohttp=None, pydantic=None, textual=None)\n'
+                'from pist.__main__ import main\n'
+                'main()\n'
+            ),
+            *args,
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == exit_code, result.stderr
+    assert (result.stderr if exit_code else result.stdout).startswith(usage)
+
+
 def test_entity_audit_is_a_pist_subcommand() -> None:
     args = build_parser().parse_args(
         ['entities', 'audit', 'report.json', '--game-dir', 'C:/Celeste']
@@ -80,11 +123,12 @@ def test_entity_audit_is_a_pist_subcommand() -> None:
     assert args.game_dir.name == 'Celeste'
 
 
-def test_map_browse_defaults_to_save_slot_zero() -> None:
+def test_map_browse_distinguishes_implicit_and_explicit_slot() -> None:
     parser = build_parser()
     args = parser.parse_args(['maps', 'browse'])
 
-    assert args.save_slot == 0
+    assert args.save_slot is None
+    assert parser.parse_args(['maps', 'browse', '--save-slot', '0']).save_slot == 0
     with pytest.raises(SystemExit):
         parser.parse_args(['mods', 'browse'])
 

@@ -13,10 +13,10 @@ from berries.game.saves.files.communal_helper import CommunalHelperSave
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
-from berries.game.saves.files.save import Save
 from berries.game.saves.progress.assists import Assists
 from berries.game.saves.progress.map_ref import MapRef
 from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.text_doc_io import SupportsToString
 from test_support.save_docs import normal_save_xml
 
 _MODS = """<LevelSets><LevelSetStats Name="Celeste"><Areas/><Poem/>
@@ -127,7 +127,7 @@ def test_root_encoding_never_reparses_serialized_domain_values(
     ],
 )
 def test_default_construction_does_not_decode_a_synthetic_template(
-    save_type: type[Save],
+    save_type: type[SupportsToString],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def fail(*args: object, **kwargs: object) -> None:
@@ -200,7 +200,7 @@ def test_last_save_text_is_not_interpreted_or_normalized(value: str, strict: boo
     node = root.find('LastSave')
     assert node is not None
     node.text = value
-    save = MainSave.fromstring(etree.tostring(root), strict=strict)
+    save = MainSave.frombytes(etree.tostring(root), strict=strict)
     assert save.last_save_text == value
     save.deaths = 1
     restored = MainSave.fromstring(save.tostring(), strict=strict)

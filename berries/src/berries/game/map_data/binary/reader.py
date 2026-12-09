@@ -1,23 +1,29 @@
-"""Read map files."""
+"""Read BinaryPacker maps and validate their binary structure."""
 
-import warnings
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from os import environ
 from struct import unpack_from
 from warnings import warn
 
+from berries.game.map_data.model import (
+    AttrValue,
+    MapData,
+    MapElement,
+    RoomConflictResolver,
+    named_room,
+)
+
 BIN_HEADER = 'CELESTE MAP'
-MAX_FILE_SIZE = 64 * 1024 * 1024
 MAX_DECODED_TEXT_SIZE = 64 * 1024 * 1024
 MAX_LOOKUP_SIZE = 65_535
+MAX_GAME_COUNT = 0x7FFF  # Celeste and Everest read counts as signed shorts.
+MAX_STRING_BYTES = 0x7FFFFFFF  # BinaryReader reads a nonnegative Int32 byte length.
 MAX_ELEMENT_COUNT = 1_000_000
 DEFAULT_MAX_DEPTH = 32
-
-type NumericAttrValue = int | float
-type AttrValue = bool | NumericAttrValue | str
 
 
 class ValueTag(IntEnum):
@@ -50,6 +56,11 @@ class MapStringDecodeWarning(UnicodeWarning):
         )
 
 
+_map_warnings: ContextVar[list[MapStringDecodeWarning] | None] = ContextVar(
+    '_map_warnings', default=None
+)
+
+
 @contextmanager
 def map_string_warnings(
     report: Callable[[MapStringDecodeWarning], None] | None,
@@ -58,58 +69,72 @@ def map_string_warnings(
     if report is None:
         yield
         return
-    captured: list[warnings.WarningMessage] = []
+    captured: list[MapStringDecodeWarning] = []
+    token = _map_warnings.set(captured)
     try:
-        with warnings.catch_warnings(record=True) as captured:
-            warnings.simplefilter('always', MapStringDecodeWarning)
-            yield
+        yield
     finally:
+        _map_warnings.reset(token)
         for warning in captured:
-            if isinstance(warning.message, MapStringDecodeWarning):
-                report(warning.message)
-            else:
-                warnings.warn_explicit(
-                    warning.message, warning.category, warning.filename, warning.lineno
-                )
+            report(warning)
 
 
-@dataclass(frozen=True, slots=True)
-class BinElement:
-    """One BinaryPacker element with typed attributes and child elements."""
-
-    name: str
-    attrs: dict[str, AttrValue]
-    children: tuple[BinElement, ...]
-
-    def child(self, name: str) -> BinElement | None:
-        """Return the first direct child with this exact name, if present."""
-        return next((child for child in self.children if child.name == name), None)
-
-    def walk(self) -> Iterator[BinElement]:
-        """Yield this element and every descendant in depth-first order."""
-        pending: list[Iterator[BinElement]] = [iter((self,))]
-        while pending:
-            element = next(pending[-1], None)
-            if element is None:
-                pending.pop()  # pyright: ignore[reportUnusedCallResult]
-            else:
-                yield element
-                pending.append(iter(element.children))
+def resolve_room_conflict(
+    name: str, old: MapElement, new: MapElement, resolver: RoomConflictResolver
+) -> MapElement:
+    result = resolver(old, new)
+    if not isinstance(result, MapElement) or named_room(result) != name:
+        raise BadMapBin(f'Invalid room conflict result: expected a level named {name!r}.')
+    return result
 
 
-@dataclass(frozen=True, slots=True)
-class BinMap:
-    """The package name and root element decoded from one map file."""
+def validate_room_tag(name: str) -> None:
+    if name != 'level':
+        raise BadMapBin(f'Expected a level element under levels, got {name!r}.')
 
-    package: str
-    root: BinElement
 
-    def iter_rooms(self) -> Iterator[BinElement]:
-        """Yield direct level elements from the first levels node in file order."""
-        if (rooms := self.root.child('levels')) is not None:
-            for room in rooms.children:
-                if room.name == 'level':
-                    yield room
+def resolve_rooms(
+    root: MapElement, on_conflicts: RoomConflictResolver | None, *, for_write: bool = False
+) -> MapElement:
+    for i, levels in enumerate(root.children):
+        if levels.name == 'levels':
+            break
+    else:
+        return root
+
+    positions: dict[str, int] = {}
+    children: list[MapElement] = []
+    for child in levels.children:
+        validate_room_tag(child.name)
+        name = named_room(child)
+        position = positions.get(name) if name is not None else None
+        if position is None:
+            if name is not None:
+                positions[name] = len(children)
+            children.append(child)
+        elif for_write:
+            raise BadMapBin(f'Duplicate room name: {name!r}.')
+        elif on_conflicts is not None:
+            assert name is not None
+            children[position] = resolve_room_conflict(
+                name, children[position], child, on_conflicts
+            )
+    if len(children) == len(levels.children):
+        return root
+    root_children = list(root.children)
+    root_children[i] = replace(levels, children=children)
+    return replace(root, children=root_children)
+
+
+def depth_limit(max_depth: int | None) -> int:
+    if max_depth is None:
+        try:
+            max_depth = int(environ.get('BERRIES_MAX_MAP_DEPTH', str(DEFAULT_MAX_DEPTH)))
+        except ValueError as error:
+            raise ValueError('BERRIES_MAX_MAP_DEPTH must be a positive integer.') from error
+    if type(max_depth) is not int or max_depth < 1:
+        raise ValueError('Map depth limit must be a positive integer.')
+    return max_depth
 
 
 @dataclass(slots=True)
@@ -117,34 +142,27 @@ class _ElementFrame:
     """An element whose remaining child payload has not yet been decoded."""
 
     name: str
-    attrs: dict[str, AttrValue]
-    children: list[BinElement]
+    attrs: Mapping[str, AttrValue]
+    children: list[MapElement]
     remaining_children: int
 
 
-class _BinReader:
+class BinReader:
     """Bounds-checked little-endian reader for BinaryPacker primitives."""
 
-    def __init__(self, data: bytes, *, max_depth: int | None = None) -> None:
-        if max_depth is None:
-            try:
-                max_depth = int(environ.get('BERRIES_MAX_MAP_DEPTH', str(DEFAULT_MAX_DEPTH)))
-            except ValueError as error:
-                raise ValueError('BERRIES_MAX_MAP_DEPTH must be a positive integer.') from error
-        if type(max_depth) is not int or max_depth < 1:
-            raise ValueError('Map depth limit must be a positive integer.')
+    def __init__(self, data: bytes, *, max_depth: int | None = None, offset: int = 0) -> None:
         self._data = data
-        self._max_depth = max_depth
-        self._offset = 0
+        self.max_depth = depth_limit(max_depth)
+        self.offset = offset
         self._element_count = 0
         self._decoded_text_size = 0
 
-    def read_map(self, *, allow_trailing: bool) -> BinMap:
+    def read_map(self, *, allow_trailing: bool) -> tuple[str, MapElement]:
         """Decode a complete BinaryPacker map file."""
         pkg, lookup = self.read_header()
         root = self.read_element(lookup, depth=0)
-        self.check_trailing(allow_trailing)
-        return BinMap(package=pkg, root=root)
+        self.validate_trailing(allow_trailing)
+        return pkg, root
 
     def read_map_meta(self, *, allow_trailing: bool) -> dict[str, AttrValue]:
         """Read only the root ``meta`` element while skipping all other map data."""
@@ -164,23 +182,39 @@ class _BinReader:
             else:
                 self.skip_attrs(lookup, attr_count)
                 self.skip_children(lookup, depth=1)
-        self.check_trailing(allow_trailing)
+        self.validate_trailing(allow_trailing)
         return meta
 
-    def read_header(self) -> tuple[str, tuple[str, ...]]:
+    def read_header(self) -> tuple[str, list[str]]:
         """Read the common BinaryPacker header and string lookup table."""
-        if len(self._data) > MAX_FILE_SIZE:
-            raise BadMapBin(f'Map file exceeds {MAX_FILE_SIZE} byte limit.')
+        return self.read_prefix(), self.read_table()
+
+    def read_prefix(self) -> str:
         if self.read_string() != BIN_HEADER:
             raise BadMapBin('Invalid map header.')
-        return self.read_string(), tuple(self.read_string() for _ in range(self.read_u16()))
+        return self.read_string()
 
-    def check_trailing(self, allow_trailing: bool) -> None:
+    def read_table(self) -> list[str]:
+        return [self.read_string() for _ in range(self.read_u16())]
+
+    def validate_map(self) -> None:
+        """Validate writable BinaryPacker structure without constructing a map tree."""
+        _, lookup = self.read_header()
+        if len(lookup) > MAX_GAME_COUNT:
+            raise BadMapBin('String table exceeds the game’s signed 16-bit count.')
+        name, count = self.read_element_header(lookup, depth=0)
+        if name != 'Map':
+            raise BadMapBin(f'Unexpected map root element: {name!r}.')
+        self.scan_attrs(lookup, count)
+        self.skip_children(lookup, depth=0, validate=True)
+        self.validate_trailing(False)
+
+    def validate_trailing(self, allow_trailing: bool) -> None:
         """Reject unconsumed bytes unless the caller explicitly allows them."""
-        if self._offset != len(self._data) and not allow_trailing:
+        if self.offset != len(self._data) and not allow_trailing:
             raise BadMapBin('Unexpected trailing data after map root element.')
 
-    def read_element(self, lookup: tuple[str, ...], *, depth: int) -> BinElement:
+    def read_element(self, lookup: Sequence[str], *, depth: int) -> MapElement:
         """Decode one element and its descendants within the nesting safety limit."""
         pending = [self.read_element_frame(lookup, depth=depth)]
         while True:
@@ -189,50 +223,77 @@ class _BinReader:
                 frame.remaining_children -= 1
                 pending.append(self.read_element_frame(lookup, depth=depth + len(pending)))
                 continue
-            element = BinElement(frame.name, frame.attrs, tuple(frame.children))
-            pending.pop()  # pyright: ignore[reportUnusedCallResult]
+            element = MapElement(frame.name, frame.attrs, frame.children or ())
+            del pending[-1]
             if not pending:
                 return element
             pending[-1].children.append(element)
 
-    def read_element_frame(self, lookup: tuple[str, ...], *, depth: int) -> _ElementFrame:
+    def read_element_frame(self, lookup: Sequence[str], *, depth: int) -> _ElementFrame:
         """Read an element's attributes and the number of child payloads it owns."""
         name, attr_count = self.read_element_header(lookup, depth=depth)
         attrs = self.read_attrs(lookup, attr_count)
         return _ElementFrame(name, attrs, [], self.read_u16())
 
-    def read_element_header(self, lookup: tuple[str, ...], *, depth: int) -> tuple[str, int]:
+    def read_element_header(self, lookup: Sequence[str], *, depth: int) -> tuple[str, int]:
         """Read one element's name and attribute count, enforcing parser limits."""
-        if depth >= self._max_depth:
-            raise BadMapBin(f'Map element nesting exceeds {self._max_depth} levels.')
+        if depth >= self.max_depth:
+            raise BadMapBin(f'Map element nesting exceeds {self.max_depth} levels.')
         self._element_count += 1
         if self._element_count > MAX_ELEMENT_COUNT:
             raise BadMapBin(f'Map element count exceeds {MAX_ELEMENT_COUNT}.')
         return self.read_lookup(lookup), self.read_u8()
 
-    def read_attrs(self, lookup: tuple[str, ...], count: int) -> dict[str, AttrValue]:
+    def read_attrs(self, lookup: Sequence[str], count: int) -> dict[str, AttrValue]:
         """Decode ``count`` BinaryPacker attributes."""
         return {self.read_lookup(lookup): self.read_value(lookup) for _ in range(count)}
 
-    def skip_attrs(self, lookup: tuple[str, ...], count: int) -> None:
+    def skip_attrs(self, lookup: Sequence[str], count: int) -> None:
         """Skip ``count`` attributes without decoding their values."""
+        lookup_stop = len(lookup)
         for _ in range(count):
-            self.read_lookup(lookup)  # pyright: ignore[reportUnusedCallResult]
+            self.skip_lookup(lookup_stop)
             self.skip_value()
 
-    def skip_children(self, lookup: tuple[str, ...], *, depth: int) -> None:
+    def skip_children(self, lookup: Sequence[str], *, depth: int, validate: bool = False) -> None:
         """Skip all children belonging to the current element."""
-        pending = [self.read_u16()]
+        read_count = self.read_child_count if validate else self.read_u16
+        skip_attrs = self.scan_attrs if validate else self.skip_attrs
+        pending = [read_count()]
         while pending:
             if not pending[-1]:
-                pending.pop()  # pyright: ignore[reportUnusedCallResult]
+                pending.pop()
                 continue
             pending[-1] -= 1
             _, attr_count = self.read_element_header(lookup, depth=depth + len(pending))
-            self.skip_attrs(lookup, attr_count)
-            pending.append(self.read_u16())
+            skip_attrs(lookup, attr_count)
+            pending.append(read_count())
 
-    def read_value(self, lookup: tuple[str, ...]) -> AttrValue:
+    def read_child_count(self) -> int:
+        count = self.read_i16()
+        if count < 0:
+            raise BadMapBin('Invalid negative child count.')
+        return count
+
+    def scan_attrs(
+        self, lookup: Sequence[str], count: int, *, capture: str | None = None
+    ) -> AttrValue | None:
+        """Verify attribute encodings, decoding a value only if its name matches capture."""
+        names: set[str] = set()
+        result = None
+        lookup_stop = len(lookup)
+        for _ in range(count):
+            name = self.read_lookup(lookup)
+            if name in names:
+                raise BadMapBin(f'Duplicate element attribute {name!r}.')
+            names.add(name)
+            if name == capture:
+                result = self.read_value(lookup)
+            else:
+                self.skip_value(lookup_stop)
+        return result
+
+    def read_value(self, lookup: Sequence[str]) -> AttrValue:
         """Decode a value after its one-byte BinaryPacker type tag."""
         match self.read_u8():
             case ValueTag.BOOLEAN:
@@ -254,9 +315,11 @@ class _BinReader:
             case type_id:
                 raise BadMapBin(f'Unknown BinaryPacker value type: {type_id}.')
 
-    def skip_value(self) -> None:
+    def skip_value(self, lookup_stop: int | None = None) -> None:
         """Consume one BinaryPacker attribute value without constructing it."""
         match self.read_u8():
+            case ValueTag.LOOKUP_STRING if lookup_stop is not None:
+                self.skip_lookup(lookup_stop)
             case ValueTag.BOOLEAN | ValueTag.BYTE:
                 self.skip_bytes(1)
             case ValueTag.SHORT:
@@ -266,19 +329,34 @@ class _BinReader:
             case ValueTag.LOOKUP_STRING:
                 self.skip_bytes(2)
             case ValueTag.STRING:
-                self.skip_bytes(self.read_varlen())
+                length = self.read_varlen()
+                if lookup_stop is not None:
+                    self._reserve_decoded_text(length)
+                self.skip_bytes(length)
+            case ValueTag.RLE_STRING if lookup_stop is not None:
+                length = self.read_i16()
+                if length < 0 or length % 2:
+                    raise BadMapBin('Invalid RLE payload length.')
+                offset = self._consume(length)
+                self._reserve_decoded_text(sum(memoryview(self._data)[offset : self.offset : 2]))
             case ValueTag.RLE_STRING:
                 self.skip_bytes(self.read_u16())
             case type_id:
                 raise BadMapBin(f'Unknown BinaryPacker value type: {type_id}.')
 
-    def read_lookup(self, lookup: tuple[str, ...]) -> str:
+    def read_lookup(self, lookup: Sequence[str]) -> str:
         """Return a string-table entry referenced by an unsigned short index."""
         index = self.read_u16()
         try:
             return lookup[index]
         except IndexError:
             raise BadMapBin(f'String-table index out of range: {index}.') from None
+
+    def skip_lookup(self, stop: int) -> None:
+        """Consume a string-table index and reject indices at or above stop."""
+        index = self.read_u16()
+        if index >= stop:
+            raise BadMapBin(f'String-table index out of range: {index}.')
 
     def read_rle_string(self) -> str:
         """Decode BinaryPacker's count-byte RLE string representation."""
@@ -298,12 +376,16 @@ class _BinReader:
         """Read a length-prefixed string using BinaryReader's UTF-8 replacement fallback."""
         length = self.read_varlen()
         self._reserve_decoded_text(length)
-        offset = self._offset
+        offset = self.offset
         raw = self.read_bytes(length)
         try:
             return raw.decode('utf-8')
         except UnicodeDecodeError:
-            warn(MapStringDecodeWarning(offset, raw), stacklevel=2)
+            diagnostic = MapStringDecodeWarning(offset, raw)
+            if (captured := _map_warnings.get()) is None:
+                warn(diagnostic, stacklevel=2)
+            else:
+                captured.append(diagnostic)
             return raw.decode('utf-8', errors='replace')
 
     def read_varlen(self) -> int:
@@ -314,6 +396,8 @@ class _BinReader:
             byte = self.read_u8()
             value += (byte & 0x7F) * multiplier
             if byte < 0x80:
+                if value > MAX_STRING_BYTES:
+                    raise BadMapBin('String byte length exceeds the signed 32-bit range.')
                 return value
             multiplier *= 0x80
         raise BadMapBin('Variable-length integer exceeds five bytes.')
@@ -345,15 +429,15 @@ class _BinReader:
 
     def skip_bytes(self, length: int) -> None:
         """Consume an exact byte count without creating a temporary slice."""
-        self._consume(length)  # pyright: ignore[reportUnusedCallResult]
+        self._consume(length)
 
     def _consume(self, length: int) -> int:
         """Advance by ``length`` bytes and return the former offset."""
-        end = self._offset + length
+        end = self.offset + length
         if end > len(self._data):
             raise BadMapBin('Unexpected end of map file.')
-        offset = self._offset
-        self._offset = end
+        offset = self.offset
+        self.offset = end
         return offset
 
     def _reserve_decoded_text(self, size: int) -> None:
@@ -364,14 +448,20 @@ class _BinReader:
 
 
 def parse_map_bin(
-    data: bytes, *, allow_trailing: bool = False, max_depth: int | None = None
-) -> BinMap:
+    data: bytes,
+    *,
+    allow_trailing: bool = False,
+    max_depth: int | None = None,
+    on_conflicts: RoomConflictResolver | None = None,
+) -> MapData:
     """Decode a map with a configurable level limit including the root element.
 
     An explicit max_depth overrides BERRIES_MAX_MAP_DEPTH; otherwise the environment
     setting or DEFAULT_MAX_DEPTH is used. Exceeding the limit raises BadMapBin.
     """
-    return _BinReader(data, max_depth=max_depth).read_map(allow_trailing=allow_trailing)
+    return MapData.from_bin(
+        data, allow_trailing=allow_trailing, max_depth=max_depth, on_conflicts=on_conflicts
+    )
 
 
 def parse_map_meta(
@@ -384,4 +474,4 @@ def parse_map_meta(
     The depth limit follows the same argument/environment/default priority as
     parse_map_bin.
     """
-    return _BinReader(data, max_depth=max_depth).read_map_meta(allow_trailing=allow_trailing)
+    return BinReader(data, max_depth=max_depth).read_map_meta(allow_trailing=allow_trailing)

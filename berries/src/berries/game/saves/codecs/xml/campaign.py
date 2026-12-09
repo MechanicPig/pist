@@ -34,7 +34,6 @@ class CampaignFields(XmlFields, elements=True):
 
 def metadata_fields(progress: CampaignProgress | VanillaProgressView) -> CampaignFields:
     """Project representable metadata without copying or decoding any Levels."""
-    progress.require_known_levels()
     return CampaignFields(
         name=progress.name,
         UnlockedAreas=progress.unlocked_levels,
@@ -45,6 +44,7 @@ def metadata_fields(progress: CampaignProgress | VanillaProgressView) -> Campaig
 
 def encode_progress(progress: CampaignProgress | VanillaProgressView) -> etree.Element:
     """Encode complete known campaign fields, rejecting unresolved identities."""
+    progress.require_known_levels()
     fields = metadata_fields(progress)
     root = fields.to_xml('LevelSetStats')
     areas = etree.SubElement(root, 'Areas')

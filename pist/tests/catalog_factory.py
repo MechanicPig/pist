@@ -17,6 +17,6 @@ def make_campaign_catalog(
     return campaigns.CampaignCatalog.from_game_dir(
         game_dir,
         scan_report=ModScanReport(
-            mods_dir=str(game_dir / 'Mods'), disabled_filenames=[], mods=list(mods)
+            mods_dir=str(game_dir / 'Mods'), disabled_filenames=(), mods=tuple(mods)
         ),
     )

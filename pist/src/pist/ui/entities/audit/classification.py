@@ -1,10 +1,11 @@
 """Classification review groups, independent of Textual application state."""
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from berries.entities.values import TypedAttrsKey, typed_attrs_key
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 from pist.entities import audit as backend
 
 
@@ -12,8 +13,8 @@ from pist.entities import audit as backend
 class ClassificationGroup:
     """Raw variants sharing every attribute not confirmed irrelevant to kind."""
 
-    attrs: dict[str, AttrValue | None]
-    meta: dict[str, AttrValue | None]
+    attrs: Mapping[str, AttrValue | None]
+    meta: Mapping[str, AttrValue | None]
     variants: tuple[backend.EntityVariant, ...]
 
     @property

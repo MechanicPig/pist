@@ -19,6 +19,10 @@ class _ContentPathModel(BaseModel):
     path: ContentPath
 
 
+def test_parent_of_nested_map_path() -> None:
+    assert ContentPath('Maps/Author/Pack/Map.bin').parent == ContentPath('Maps/Author/Pack')
+
+
 def test_content_path_normalizes_everest_separators_without_folding_case() -> None:
     path = ContentPath(r'Maps\Example\Map.bin')
 

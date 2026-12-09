@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from berries.game import dialog, localization
+from berries.game import localization
 from berries.game.campaigns import Campaign, ModCampaign, VanillaCampaign
 from berries.game.content import MAPS_DIR, ContentPath
 from berries.game.levels import Level, LevelSide
@@ -42,8 +42,7 @@ def display_name(
     lang: str,
 ) -> str:
     """Resolve a side-qualified name using the caller's language preference."""
-    name = Localization(dialogs, lang).get(level.dialog_key)
-    return (side_name(name, side) if name is not None else '') or fallback_name(level, side)
+    return side_name(Localization(dialogs, lang).level_name(level), side)
 
 
 def campaign_fallback(campaign: Campaign) -> str:
@@ -68,10 +67,6 @@ def campaign_name(campaign: Campaign, dialogs: Mapping[str, Mapping[str, str]], 
 
 def map_title(map_file: ContentPath, dialogs: Mapping[str, Mapping[str, str]]) -> str:
     """Resolve an isolated preview title with Pist's conventional side suffix."""
-    base_file, side = split_map_side_suffix(map_file)
+    _, side = split_map_side_suffix(map_file)
     level_side = LevelSide.A if side is None else LevelSide[side]
-    resolver = Localization(dialogs, 'zh-cn')
-    name = resolver.get(dialog.dialog_key_for_map_file(base_file))
-    return (side_name(name, level_side) if name is not None else '') or side_name(
-        localization.default_map_name(base_file), level_side
-    )
+    return side_name(Localization(dialogs, 'zh-cn').map_name(map_file), level_side)

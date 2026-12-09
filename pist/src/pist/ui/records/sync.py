@@ -48,7 +48,7 @@ class RecordOfflineScreen(ModalScreen[RecordSyncChoice | None]):
         choices = {
             'record-offline-local': RecordSyncChoice.LOCAL,
         }
-        self.dismiss(choices.get(event.button.id or ''))  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(choices.get(event.button.id or ''))
 
 
 class RecordConflictScreen(ModalScreen[RecordSyncChoice | None]):
@@ -108,4 +108,4 @@ class RecordConflictScreen(ModalScreen[RecordSyncChoice | None]):
             'record-conflict-remote': RecordSyncChoice.REMOTE,
             'record-conflict-only-local': RecordSyncChoice.ONLY_LOCAL,
         }
-        self.dismiss(choices.get(event.button.id or ''))  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(choices.get(event.button.id or ''))

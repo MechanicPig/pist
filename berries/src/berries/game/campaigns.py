@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Self
 
-from berries.containers import CaseFoldDict
+from collex import FrozenCaseFoldDict
 
 from . import collab, content, dialog, everest, levels, vanilla
 from . import mods as game_mods
@@ -70,7 +70,7 @@ class Campaign:
     @property
     def dialog_key(self) -> str:
         """Return the Dialog key derived from this LevelSet directory."""
-        return dialog.dialog_key_for_campaign_dir(self.directory)
+        return dialog.key_from_campaign_dir(self.directory)
 
     @property
     def ref(self) -> str:
@@ -138,16 +138,21 @@ class CollabHubCampaign(ModCampaign):
 class CampaignCatalog:
     """The active Maps assets and their grouping after one Everest-style load.
 
-    This result does not track file changes. Its containers are not recursively
-    immutable; load a new catalog to resolve a changed installation.
+    Load a new catalog to resolve a changed installation.
     """
 
     campaigns: tuple[Campaign, ...]
     hidden_campaigns: tuple[Campaign, ...]
     overrides: tuple[MapOverride, ...]
     unloaded_mods: tuple[game_mods.InstalledMod, ...]
-    dialogs: dict[str, CaseFoldDict[str]]
+    dialogs: Mapping[str, Mapping[str, str]]
     issues: tuple[CatalogIssue, ...] = ()
+
+    def __post_init__(self) -> None:
+        dialogs: dialog.FrozenCatalog = frozendict(
+            **{lang: FrozenCaseFoldDict(entries) for lang, entries in self.dialogs.items()}
+        )
+        object.__setattr__(self, 'dialogs', dialogs)
 
     @classmethod
     def from_game_dir(
@@ -173,15 +178,15 @@ class CampaignCatalog:
             scan_report = (
                 game_mods.ModScanner(game_dir, on_error=on_scan_error).scan()
                 if mods_dir.exists()
-                else game_mods.ModScanReport(mods_dir=str(mods_dir), disabled_filenames=[], mods=[])
+                else game_mods.ModScanReport(mods_dir=str(mods_dir), disabled_filenames=(), mods=())
             )
         elif Path(scan_report.mods_dir).resolve() != (game_dir / 'Mods').resolve():
             raise ValueError('Mod scan report belongs to a different game directory.')
-        base_dialogs = vanilla.load_dialogs(game_dir, on_error=on_error)
+        base = vanilla.load_dialogs(game_dir, mode='raw', on_error=on_error)
         return cls._from_inputs(
             scan_report.enabled_mods,
             vanilla_maps=vanilla.load_maps(game_dir),
-            base_dialogs=base_dialogs,
+            base=base,
             map_hider_rules=map_hider_rules or MapHiderRules(game_dir),
         )
 
@@ -191,12 +196,12 @@ class CampaignCatalog:
         mods: Sequence[game_mods.InstalledMod],
         *,
         vanilla_maps: Iterable[Map] = (),
-        base_dialogs: Mapping[str, Mapping[str, str]] | None = None,
+        base: Mapping[str, Mapping[str, str]] | None = None,
         map_hider_rules: MapHiderRules | None = None,
     ) -> Self:
         """Assemble a catalog from read inputs without performing a second scan."""
         loaded = _resolve_mod_loading(mods)
-        merged = _merge_mod_content(loaded.mods, base_dialogs)
+        merged = _merge_mod_content(loaded.mods, base)
         hiders = None if map_hider_rules is None else map_hider_rules.resolve(loaded.metadata)
         visible_maps, hidden_maps = _split_hidden_maps(merged, hiders)
         collab_ids = frozenset(
@@ -237,7 +242,7 @@ class _LoadedModContent:
 class _MergedModContent:
     maps: tuple[ModMap, ...]
     overrides: tuple[MapOverride, ...]
-    dialogs: dict[str, CaseFoldDict[str]]
+    dialogs: dialog.Catalog
     mods_by_path: Mapping[Path, game_mods.InstalledMod]
 
 
@@ -292,10 +297,14 @@ def _resolve_mod_loading(mods: Sequence[game_mods.InstalledMod]) -> _LoadedModCo
 
 def _merge_mod_content(
     mods: Sequence[game_mods.InstalledMod],
-    base_dialogs: Mapping[str, Mapping[str, str]] | None,
+    base: Mapping[str, Mapping[str, str]] | None,
 ) -> _MergedModContent:
     """Merge Dialog and replace map assets in resolved content-crawl order."""
-    dialogs = dialog.merge_dialogs((mod.dialogs for mod in mods), base_dialogs=base_dialogs)
+    dialogs = dialog.merge((mod.dialogs for mod in mods), base=base)
+    for entries in dialogs.values():
+        dialog.normalize_all(entries)
+        dialog.resolve_all(entries)
+        dialog.clean_all(entries)
     mods_by_path = {mod.path: mod for mod in mods}
     active_maps: dict[content.ContentPath, ModMap] = {}
     overrides: list[MapOverride] = []

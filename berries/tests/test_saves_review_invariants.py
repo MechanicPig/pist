@@ -1,7 +1,7 @@
 """Game-consumer regressions from the 2026-10-21 saves review."""
 
 from copy import copy
-from io import BytesIO
+from io import StringIO
 
 import pytest
 import yaml
@@ -42,8 +42,8 @@ def test_strict_rejects_missing_main_fields_but_lenient_uses_game_defaults(field
     root.remove(node)
     source = etree.tostring(root)
     with pytest.raises(ValueError, match=field):
-        MainSave.fromstring(source)
-    save = MainSave.fromstring(source, strict=False)
+        MainSave.frombytes(source)
+    save = MainSave.frombytes(source, strict=False)
     assert save.time_played == Duration() and save.deaths == 0
     assert save.name == 'Madeline'
     repaired = etree.fromstring(save.tostring())
@@ -58,8 +58,8 @@ def test_strict_map_fields_are_checked_before_a_property_is_accessed(field: str)
     del node.attrib[field]
     source = etree.tostring(root)
     with pytest.raises(ValueError, match=field):
-        MainSave.fromstring(source)
-    lenient = MainSave.fromstring(source, strict=False)
+        MainSave.frombytes(source)
+    lenient = MainSave.frombytes(source, strict=False)
     assert (
         require_map(lenient.flat_levels[VANILLA_SIDS[0]].maps[LevelSide.A]).time_played
         == Duration()
@@ -76,17 +76,17 @@ def test_entity_keys_cannot_escape_the_game_parser(key: str) -> None:
     assert berries is not None
     etree.SubElement(berries, 'EntityID', Key=key)
     with pytest.raises(ValueError):
-        MainSave.fromstring(etree.tostring(root))
+        MainSave.frombytes(etree.tostring(root))
 
 
 @pytest.mark.parametrize('entity', [MapEntityID('room', 2**31), MapEntityID('room:extra', 1)])
 def test_invalid_entity_write_does_not_touch_destination(entity: MapEntityID) -> None:
     save = MainSave()
     require_map(save.flat_levels[VANILLA_SIDS[0]].maps[LevelSide.A]).strawberries.add(entity)
-    stream = BytesIO(b'untouched')
+    stream = StringIO('untouched')
     with pytest.raises(ValueError):
         save.write(stream)
-    assert stream.getvalue() == b'untouched'
+    assert stream.getvalue() == 'untouched'
 
 
 @pytest.mark.parametrize('modes', ['', '<Modes/>', '<Modes><AreaModeStats/></Modes>'])
@@ -104,10 +104,10 @@ def test_existing_session_old_stats_defaults_do_not_repair_explicit_bad_modes(mo
         session.tostring()
     source = yaml.safe_dump({'SessionsPerLevel': {'Pack/Map': data}})
     collab = CollabUtils2Save.fromstring(source)
-    stream = BytesIO(b'original')
+    stream = StringIO('original')
     with pytest.raises(ValueError, match='OldStats'):
         collab.write(stream)
-    assert stream.getvalue() == b'original'
+    assert stream.getvalue() == 'original'
 
 
 @pytest.mark.parametrize(
@@ -295,7 +295,7 @@ def test_invalid_berry_totals_are_rejected_without_accessing_members(
     assert node is not None
     node.set('TotalStrawberries', total)
     with pytest.raises(ValueError, match='TotalStrawberries'):
-        MainSave.fromstring(etree.tostring(root), strict=strict)
+        MainSave.frombytes(etree.tostring(root), strict=strict)
 
 
 def test_missing_berry_count_uses_zero_for_noop_delta_and_offset() -> None:

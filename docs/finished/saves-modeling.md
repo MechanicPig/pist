@@ -80,7 +80,7 @@ float32 采用 gmpy2 2.3.2 的 IEEE32／MPFR 转换，将十进制输入直接�
 
 `last_save_text` 不允许公开赋值或删除；读取保存元素文本，缺失时为 None，输出时省略缺失项，空元素与缺失保持区别。空构造使用 `0001-01-01T00:00:00`。即使 strict=True，也不保证该字符串符合 DateTime 语法；XML 结构和未知字段策略仍照常生效。选择该边界是为了保留输入且避免为闲置字段维护高精度日期能力，而不是宣称任意文本都能被游戏接受。当前契约见 [Saves API](../saves-domain-api.md)。
 
-TextDocMixin.read 现将解析参数转发给具体类型的 fromstring，通过 ParamSpec 保留该解析入口的静态参数提示和具体返回类型；不再把读取参数传给构造器。MainSave、ModBackupSave 和 EndersBlenderSave 的 strict，以及五种格式的 unknown 和 XML 冲突回调，只在本次解析中使用。Collab 的惰性 SessionInput 尚未解码 XML，继续保留其内层解析所需 unknown；这不是已解析存档的读取状态。SaveSlot.mod 的动态格式入口仍不承诺检查任意第三方子类的全部参数；Main／backup 槽位入口显式接受解析选项。空构造不解析文本，也不创建新的可游玩 Session。
+TextDocIOMixin.read 将解析参数转发给具体类型的 fromstring，通过 ParamSpec 保留该解析入口的静态参数提示和具体返回类型；不再把读取参数传给构造器。MainSave、ModBackupSave 和 EndersBlenderSave 的 strict，以及五种格式的 unknown 和 XML 冲突回调，只在本次解析中使用。Collab 的惰性 SessionInput 尚未解码 XML，继续保留其内层解析所需 unknown；这不是已解析存档的读取状态。本阶段 Main／backup 槽位入口已显式接受解析选项。后续 SaveSlot.mod 也已接入解析签名推导，现行契约见 [一次性文件 I/O](../saves-domain-api.md#3-目录槽位与一次性文件-io)。空构造不解析文本，也不创建新的可游玩 Session。
 
 ## 对照与验证范围
 

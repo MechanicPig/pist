@@ -31,13 +31,18 @@ def validate_progress_input(root: etree.Element, campaign: CampaignProgress, *, 
         raise BadProgressSave('Normal vanilla progress requires all 11 chapters in order.')
 
 
-def encode_progress(campaign: CampaignProgress | VanillaProgressView) -> etree.Element:
-    """Require all vanilla slots in game order and encode their derived numeric IDs."""
+def validate_progress_output(campaign: CampaignProgress | VanillaProgressView) -> None:
+    """Require all vanilla slots in game order before encoding or whole-campaign edits."""
     if campaign.name != 'Celeste' or tuple(campaign.levels) != VANILLA_SIDS:
         raise BadProgressSave(
             'Vanilla progress must contain all 11 chapters in VANILLA_SIDS order. '
             'Repair the chapter collection explicitly before writing.'
         )
+
+
+def encode_progress(campaign: CampaignProgress | VanillaProgressView) -> etree.Element:
+    """Encode vanilla slots and their derived numeric IDs."""
+    validate_progress_output(campaign)
     root = campaign_codec.encode_progress(campaign)
     areas = xml_tree.child(root, 'Areas')
     assert areas is not None
@@ -46,5 +51,5 @@ def encode_progress(campaign: CampaignProgress | VanillaProgressView) -> etree.E
         raise BadProgressSave('Resolve unrecognized vanilla AreaStats before writing.')
     for i, node in enumerate(nodes):
         node.set('ID', str(i))
-        node.attrib.pop('SID', None)  # pyright: ignore[reportUnusedCallResult]
+        node.attrib.pop('SID', None)
     return root

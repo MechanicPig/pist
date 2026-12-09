@@ -5,7 +5,7 @@ from berries.entities.rules import (
     EntityRules,
     EntityRulesForId,
 )
-from berries.game.binmap import BinElement, BinMap
+from berries.game.map_data import MapData, MapElement
 
 
 def test_map_entities_passes_map_metadata_to_rules() -> None:
@@ -17,30 +17,30 @@ def test_map_entities_passes_map_metadata_to_rules() -> None:
             )
         },
     )
-    map_data = BinMap(
+    map_data = MapData(
         package='Test/Map',
-        root=BinElement(
+        root=MapElement(
             name='Map',
             attrs={},
             children=(
-                BinElement(
+                MapElement(
                     name='meta',
                     attrs={'TitleBaseColor': 'ffffff'},
-                    children=(BinElement(name='mode', attrs={'HeartIsEnd': True}, children=()),),
+                    children=(MapElement(name='mode', attrs={'HeartIsEnd': True}, children=()),),
                 ),
-                BinElement(
+                MapElement(
                     name='levels',
                     attrs={},
                     children=(
-                        BinElement(
+                        MapElement(
                             name='level',
                             attrs={'name': 'room'},
                             children=(
-                                BinElement(
+                                MapElement(
                                     name='entities',
                                     attrs={},
                                     children=(
-                                        BinElement(name='Test/Heart', attrs={}, children=()),
+                                        MapElement(name='Test/Heart', attrs={}, children=()),
                                     ),
                                 ),
                             ),

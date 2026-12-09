@@ -3,6 +3,7 @@
 from os import PathLike
 from pathlib import Path
 from stat import S_ISLNK, S_ISREG
+from typing import ClassVar, Protocol
 
 from pydantic import TypeAdapter
 
@@ -20,6 +21,13 @@ from .paths import (
 from .unknown import UnknownFieldPolicy
 
 _SLOT_NUMBER = TypeAdapter(SlotNumber)
+
+
+class _ModSaveFormat[**P, T: ModSave](Protocol):
+    mod_name: ClassVar[str]
+
+    @classmethod
+    def read(cls, file: Path, /, *args: P.args, **kwargs: P.kwargs) -> T: ...
 
 
 class SaveSlot:
@@ -90,7 +98,9 @@ class SaveSlot:
             unknown=unknown,
         )
 
-    def mod[T: ModSave](self, save_type: type[T], /, *args: object, **kwargs: object) -> T:
+    def mod[**P, T: ModSave](
+        self, save_type: type[_ModSaveFormat[P, T]], /, *args: P.args, **kwargs: P.kwargs
+    ) -> T:
         """Locate a Mod save, forwarding its parser arguments through read()."""
         name = save_type.mod_name
         return save_type.read(mod_save_path(self.saves_dir, self.number, name), *args, **kwargs)

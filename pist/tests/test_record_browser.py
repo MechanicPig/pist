@@ -9,6 +9,7 @@ import pytest
 from catalog_factory import make_campaign_catalog
 from rich.text import Text
 from sheet_factory import FakeSheet, make_sheet_fields
+from terminal_ui import click_button
 from textual.widgets import Button, Checkbox, DataTable, Input
 from textual.widgets.data_table import ColumnKey
 
@@ -68,9 +69,9 @@ def test_initial_conflict_cancel_discards_unsent_updates(tmp_path: Path, order: 
                 )
                 await pilot.pause()
                 assert isinstance(app.screen, RecordOrderScreen)
-                await pilot.click('#record-order-save')
+                await click_button(pilot, '#record-order-save')
             else:
-                await pilot.click('#record-list-sync-all')
+                await click_button(pilot, '#record-list-sync-all')
             await pilot.pause()
             assert isinstance(app.screen, RecordConflictScreen)
             assert client.writes == [] and client.update_batches == []

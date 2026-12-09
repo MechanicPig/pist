@@ -1,18 +1,20 @@
 """Collab progress with editable values and independently lazy session XML."""
 
 from operator import attrgetter
+from typing import ClassVar
 
+from collex import KeyedDict
 from pydantic import StrictBool, StrictStr, TypeAdapter
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
-from berries.containers import KeyedDict
 from berries.game.duration import Duration
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
 from berries.game.saves.session_input import SessionInput
 from berries.game.saves.unknown import UnknownFieldPolicy
 
-from .yaml_doc import YamlDoc
+from .save import ModSave
+from .yaml_file import YamlFile
 
 _SETS = {
     'OpenedMiniHeartDoors': 'opened_mini_heart_doors',
@@ -82,8 +84,8 @@ def _read_payloads(entries: dict[str, Node], field: str) -> dict[str, dict[str, 
     )
 
 
-class CollabUtils2Save(YamlDoc):
-    mod_name = 'CollabUtils2'
+class CollabUtils2Save(YamlFile, ModSave):
+    mod_name: ClassVar[str] = 'CollabUtils2'
     fields = frozenset(
         (
             *_SETS,

@@ -38,11 +38,11 @@ class IncompleteAuditReviewScreen(ModalScreen[bool]):
 
     @on(Button.Pressed, '#audit-incomplete-cancel')
     def cancel(self) -> None:
-        self.dismiss(False)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(False)
 
     @on(Button.Pressed, '#audit-incomplete-continue')
     def proceed(self) -> None:
-        self.dismiss(True)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(True)
 
 
 class AuditRulesRefreshScreen(ModalScreen[bool]):
@@ -65,11 +65,11 @@ class AuditRulesRefreshScreen(ModalScreen[bool]):
 
     @on(Button.Pressed, '#audit-rules-refresh-cancel')
     def cancel(self) -> None:
-        self.dismiss(False)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(False)
 
     @on(Button.Pressed, '#audit-rules-refresh-save')
     def save(self) -> None:
-        self.dismiss(True)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(True)
 
 
 def audit_layer_diff(current: EntityRuleLayer, refreshed: EntityRuleLayer) -> str:
@@ -135,6 +135,6 @@ def _diff_text(diff: str) -> Text:
             if line.startswith('-')
             else 'dim'
         )
-        text.append(f'{line}\n', style=style)  # pyright: ignore[reportUnusedCallResult]
+        text.append(f'{line}\n', style=style)
     text.rstrip()
     return text

@@ -19,7 +19,6 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 from berries.game.saves.progress.map import MapProgress, PersonalBests
-from berries.game.saves.progress.members.level_members import LevelMembers
 from berries.game.saves.progress.views import VanillaProgressView
 from berries.game.saves.rooms import room_key
 from berries.game.vanilla import VANILLA_SIDS
@@ -83,8 +82,6 @@ def _state_ids(
         result.add(id(level))
         for side in sides:
             progress = level.maps[side]
-            if progress is None:
-                raise BadProgressSave(f'Missing {side.name} progress for {level.sid!r}.')
             result.update(
                 map(
                     id,
@@ -185,16 +182,87 @@ def transfer(
         raise ProgressConflictError('Selected target progress is not empty.')
     source_keys = _keys(levels, sides)
     target_keys = source_keys | _keys(replaced, sides)
-    source_gem_keys = summit_gems.scope_keys(
-        source_keys,
-        campaign=name if sid is None else None,
-        ids=custom_summit_gem_ids,
+    if sid is None and (previous is None or replace):
+        merged = CampaignProgress(name, poem=donor.poem)
+    elif previous is None:
+        merged = CampaignProgress(name)
+    else:
+        merged = preparation.campaign_for_edit(
+            previous, edit_poem=sid is None or bool(selected_poems)
+        )
+    time, deaths, _, _ = edit.totals(levels, sides, goldenberry_ids)
+    old_time, old_deaths, old_berries, old_goldenberries = (
+        edit.totals(replaced, sides, goldenberry_ids) if replace else (Duration(), 0, 0, 0)
     )
-    target_gem_keys = summit_gems.scope_keys(
-        target_keys,
-        campaign=name if sid is None else None,
-        ids=custom_summit_gem_ids,
+    added = golden_added = 0
+    for level in levels:
+        before = None if previous is None else previous.levels.get(level.sid)
+        if len(sides) == len(LevelSide) and (replace or before is None):
+            result = copy(level)
+            result.maps = level.maps.copy()
+        elif before is not None:
+            result = copy(before)
+            result.maps = before.maps.copy()
+        else:
+            result = LevelProgress(level.sid)
+        origins: dict[LevelSide, MapProgress | None] = {}
+        for side in sides:
+            progress = level.maps[side]
+            existing = None if before is None else before.maps[side]
+            new_berries = (
+                progress.strawberries
+                if replace or existing is None
+                else progress.strawberries - existing.strawberries
+            )
+            added += len(new_berries)
+            golden_added += len(new_berries & goldenberry_ids.get((level.sid, side), frozenset()))
+            if existing is not None and mode == 'merge':
+                result.maps[side] = _merged_map(progress, existing)
+            else:
+                result.maps[side] = deepcopy(progress)
+                origins[side] = existing
+        if LevelSide.A in sides:
+            # Cassette is stored on Level, but belongs to A-side progress.
+            result.cassette = (
+                level.cassette if replace or before is None else before.cassette or level.cassette
+            )
+        preparation.prepare_level(result, sides=sides, counter_origins=origins)
+        merged.levels.add(result)
+    merged.total_strawberries = values_codec.parse_count(
+        (0 if previous is None else previous.total_strawberries) + added - old_berries
     )
+    if sid is None:
+        merged.unlocked_levels = (
+            donor.unlocked_levels
+            if replace or previous is None
+            else max(previous.unlocked_levels, donor.unlocked_levels)
+        )
+        if mode == 'merge' and previous is not None:
+            merged.poem.extend(value for value in donor.poem if value not in merged.poem)
+    elif selected_poems:
+        _poems(donor, merged, selected_poems, 'overwrite' if replace else 'merge')
+    for level in levels:
+        if not any(level.maps[side].completed for side in sides):
+            continue
+        if name == 'Celeste' and level.sid in VANILLA_SIDS:
+            required = min(VANILLA_SIDS.index(level.sid) + 1, len(VANILLA_SIDS) - 1)
+        elif unlock_requirements is not None and level.sid in unlock_requirements:
+            required = values_codec.parse_count(unlock_requirements[level.sid])
+        else:
+            raise UnsupportedProgressError(
+                f'Missing completion unlock requirement for {level.sid!r}.'
+            )
+        merged.unlocked_levels = max(merged.unlocked_levels, required)
+    preparation.prepare_campaign(merged, whole_campaign=sid is None)
+    if sid is not None and not selected_poems and previous is not None:
+        merged.poem = previous.poem
+    target_time = target.time_played + time - old_time
+    target_deaths = values_codec.parse_count(target.deaths + deaths - old_deaths)
+    target_goldenberries = values_codec.parse_count(
+        target.total_goldenberries + golden_added - old_goldenberries
+    )
+    values_codec.validate_duration(target_time)
+
     session_changes = sessions.prepare_transfer(
         source,
         target,
@@ -205,11 +273,12 @@ def transfer(
         discard_current_session=discard_current_session,
         discard_collab_session=discard_collab_session,
     )
+    campaign_scope = name if sid is None else None
     gems = summit_gems.prepare_target(
         source,
         target,
-        source_gem_keys,
-        target_gem_keys,
+        summit_gems.scope_keys(source_keys, campaign=campaign_scope, ids=custom_summit_gem_ids),
+        summit_gems.scope_keys(target_keys, campaign=campaign_scope, ids=custom_summit_gem_ids),
         ids=custom_summit_gem_ids,
         source_communal=source_communal,
         target_communal=target_communal,
@@ -231,108 +300,12 @@ def transfer(
         if remove_source
         else None
     )
-    if sid is None and (previous is None or replace):
-        merged = donor.snapshot() if isinstance(donor, VanillaProgressView) else copy(donor)
-        merged.levels = LevelMembers(name=name)
-        merged.poem = list(donor.poem)
-    elif previous is None:
-        merged = CampaignProgress(name)
-    else:
-        merged = (
-            previous.snapshot() if isinstance(previous, VanillaProgressView) else copy(previous)
-        )
-        merged.levels = previous.levels.copy()
-        merged.poem = list(previous.poem)
-    time, deaths, _, _ = edit.totals(levels, sides, goldenberry_ids)
-    old_time, old_deaths, old_berries, old_goldenberries = (
-        edit.totals(replaced, sides, goldenberry_ids) if replace else (Duration(), 0, 0, 0)
-    )
-    added = golden_added = 0
-    for level in levels:
-        before = None if previous is None else previous.levels.get(level.sid)
-        if len(sides) == len(LevelSide) and (replace or before is None):
-            result = copy(level)
-            result.maps = level.maps.copy()
-        elif before is not None:
-            result = copy(before)
-            result.maps = before.maps.copy()
-        else:
-            result = LevelProgress(level.sid)
-        origins: dict[LevelSide, MapProgress | None] = {}
-        for side in sides:
-            progress = level.maps[side]
-            existing = None if before is None else before.maps[side]
-            if progress is None:
-                raise BadProgressSave(f'Missing {side.name} progress for {level.sid!r}.')
-            if before is not None and existing is None:
-                raise BadProgressSave(f'Missing {side.name} progress for {before.sid!r}.')
-            new_berries = (
-                progress.strawberries
-                if replace or existing is None
-                else progress.strawberries - existing.strawberries
-            )
-            added += len(new_berries)
-            golden_added += len(new_berries & goldenberry_ids.get((level.sid, side), frozenset()))
-            if existing is not None and mode == 'merge':
-                result.maps[side] = _merged_map(progress, existing)
-            else:
-                result.maps[side] = deepcopy(progress)
-                origins[side] = existing
-        if LevelSide.A in sides:
-            # Cassette is stored on Level, but belongs to A-side progress.
-            result.cassette = (
-                level.cassette if replace or before is None else before.cassette or level.cassette
-            )
-        kept = tuple(side for side in LevelSide if side not in sides)
-        result = preparation.prepared_level(result, counter_origins=origins, keep_sides=kept)
-        if merged.levels.get(level.sid) is not None:
-            merged.levels.replace(result)
-        else:
-            merged.levels.add(result)
-    merged.total_strawberries = values_codec.parse_count(
-        (0 if previous is None else previous.total_strawberries) + added - old_berries
-    )
-    if sid is None:
-        merged.unlocked_levels = (
-            donor.unlocked_levels
-            if replace or previous is None
-            else max(previous.unlocked_levels, donor.unlocked_levels)
-        )
-        if mode == 'merge' and previous is not None:
-            merged.poem.extend(value for value in donor.poem if value not in merged.poem)
-    else:
-        _poems(donor, merged, selected_poems, 'overwrite' if replace else 'merge')
-    for level in levels:
-        if not any(
-            progress is not None and progress.completed
-            for side in sides
-            for progress in (level.maps[side],)
-        ):
-            continue
-        if name == 'Celeste' and level.sid in VANILLA_SIDS:
-            required = min(VANILLA_SIDS.index(level.sid) + 1, len(VANILLA_SIDS) - 1)
-        elif unlock_requirements is not None and level.sid in unlock_requirements:
-            required = values_codec.parse_count(unlock_requirements[level.sid])
-        else:
-            raise UnsupportedProgressError(
-                f'Missing completion unlock requirement for {level.sid!r}.'
-            )
-        merged.unlocked_levels = max(merged.unlocked_levels, required)
-    merged = preparation.prepared_campaign(merged)
-    if sid is not None and not selected_poems and previous is not None:
-        merged.poem = previous.poem
-    target_time = target.time_played + time - old_time
-    target_deaths = values_codec.parse_count(target.deaths + deaths - old_deaths)
-    target_goldenberries = values_codec.parse_count(
-        target.total_goldenberries + golden_added - old_goldenberries
-    )
-    values_codec.validate_duration(target_time)
     blender = None
     if source_blender is not None:
         assert target_blender is not None
         protocol_keys = {room_key(*key) for key in source_keys}
         target_protocol_keys = {room_key(*key) for key in target_keys}
-        _check_protocol_keys(source, target, protocol_keys | target_protocol_keys)
+        _validate_protocol_keys(source, target, protocol_keys | target_protocol_keys)
         blender = blender_transfer.prepare(
             source_blender,
             target_blender,
@@ -343,17 +316,25 @@ def transfer(
     # Only independent prepared values are installed after every preflight passed.
     # These are collection replacements: references held before the move stay
     # usable but detached; existing flat views resolve the newly installed state.
-    receiving = edit.PreparedEdit(target, merged, target_time, target_deaths, target_goldenberries)
-    edit.PreparedEdit.apply_all(*(() if clearing is None else (clearing,)), receiving)
-    gems.apply()
+    receiving = edit.PreparedEdit(
+        target,
+        merged,
+        target_time,
+        target_deaths,
+        target_goldenberries,
+        gems,
+        session_changes if clearing is None else None,
+    )
     if clearing is None:
-        session_changes.apply()
+        receiving.apply()
+    else:
+        edit.PreparedEdit.apply_all(clearing, receiving)
     if blender is not None:
         assert source_blender is not None and target_blender is not None
         blender_transfer.apply(source_blender, target_blender, blender, remove_source=remove_source)
 
 
-def _check_protocol_keys(source: MainSave, target: MainSave, keys: set[str]) -> None:
+def _validate_protocol_keys(source: MainSave, target: MainSave, keys: set[str]) -> None:
     identities: dict[str, MapKey] = {}
     for save in (source, target):
         for campaign in (
@@ -418,80 +399,6 @@ def copy_map_progress(
     )
 
 
-def merge_map_progress(
-    source: MainSave,
-    target: MainSave,
-    sid: str,
-    side: LevelSide,
-    *,
-    goldenberry_ids: GoldenberryIDs,
-    custom_summit_gem_ids: CustomSummitGemIDs | None = None,
-    source_communal: CommunalHelperSave | None = None,
-    target_communal: CommunalHelperSave | None = None,
-    source_collab: CollabUtils2Save | None = None,
-    target_collab: CollabUtils2Save | None = None,
-    discard_collab_session: bool = False,
-    discard_current_session: bool = False,
-    poem_id: PoemID,
-    unlock_requirements: Mapping[str, int] | None = None,
-) -> None:
-    """Accumulate map progress and target totals; leave the source unchanged."""
-    copy_map_progress(
-        source,
-        target,
-        sid,
-        side,
-        mode='merge',
-        goldenberry_ids=goldenberry_ids,
-        custom_summit_gem_ids=custom_summit_gem_ids,
-        source_communal=source_communal,
-        target_communal=target_communal,
-        source_collab=source_collab,
-        target_collab=target_collab,
-        discard_collab_session=discard_collab_session,
-        discard_current_session=discard_current_session,
-        unlock_requirements=unlock_requirements,
-        poem_id=poem_id,
-    )
-
-
-def overwrite_map_progress(
-    source: MainSave,
-    target: MainSave,
-    sid: str,
-    side: LevelSide,
-    *,
-    goldenberry_ids: GoldenberryIDs,
-    custom_summit_gem_ids: CustomSummitGemIDs | None = None,
-    source_communal: CommunalHelperSave | None = None,
-    target_communal: CommunalHelperSave | None = None,
-    source_collab: CollabUtils2Save | None = None,
-    target_collab: CollabUtils2Save | None = None,
-    discard_collab_session: bool = False,
-    discard_current_session: bool = False,
-    poem_id: PoemID,
-    unlock_requirements: Mapping[str, int] | None = None,
-) -> None:
-    """Replace map progress and target totals; leave the source unchanged."""
-    copy_map_progress(
-        source,
-        target,
-        sid,
-        side,
-        mode='overwrite',
-        goldenberry_ids=goldenberry_ids,
-        custom_summit_gem_ids=custom_summit_gem_ids,
-        source_communal=source_communal,
-        target_communal=target_communal,
-        source_collab=source_collab,
-        target_collab=target_collab,
-        discard_collab_session=discard_collab_session,
-        discard_current_session=discard_current_session,
-        unlock_requirements=unlock_requirements,
-        poem_id=poem_id,
-    )
-
-
 def copy_level_progress(
     source: MainSave,
     target: MainSave,
@@ -535,76 +442,6 @@ def copy_level_progress(
     )
 
 
-def merge_level_progress(
-    source: MainSave,
-    target: MainSave,
-    sid: str,
-    *,
-    goldenberry_ids: GoldenberryIDs,
-    custom_summit_gem_ids: CustomSummitGemIDs | None = None,
-    source_communal: CommunalHelperSave | None = None,
-    target_communal: CommunalHelperSave | None = None,
-    source_collab: CollabUtils2Save | None = None,
-    target_collab: CollabUtils2Save | None = None,
-    discard_collab_session: bool = False,
-    discard_current_session: bool = False,
-    poem_ids: PoemIDs,
-    unlock_requirements: Mapping[str, int] | None = None,
-) -> None:
-    """Accumulate level progress and target totals; leave the source unchanged."""
-    copy_level_progress(
-        source,
-        target,
-        sid,
-        mode='merge',
-        goldenberry_ids=goldenberry_ids,
-        custom_summit_gem_ids=custom_summit_gem_ids,
-        source_communal=source_communal,
-        target_communal=target_communal,
-        source_collab=source_collab,
-        target_collab=target_collab,
-        discard_collab_session=discard_collab_session,
-        discard_current_session=discard_current_session,
-        unlock_requirements=unlock_requirements,
-        poem_ids=poem_ids,
-    )
-
-
-def overwrite_level_progress(
-    source: MainSave,
-    target: MainSave,
-    sid: str,
-    *,
-    goldenberry_ids: GoldenberryIDs,
-    custom_summit_gem_ids: CustomSummitGemIDs | None = None,
-    source_communal: CommunalHelperSave | None = None,
-    target_communal: CommunalHelperSave | None = None,
-    source_collab: CollabUtils2Save | None = None,
-    target_collab: CollabUtils2Save | None = None,
-    discard_collab_session: bool = False,
-    discard_current_session: bool = False,
-    poem_ids: PoemIDs,
-    unlock_requirements: Mapping[str, int] | None = None,
-) -> None:
-    """Replace level progress and target totals; leave the source unchanged."""
-    copy_level_progress(
-        source,
-        target,
-        sid,
-        mode='overwrite',
-        goldenberry_ids=goldenberry_ids,
-        custom_summit_gem_ids=custom_summit_gem_ids,
-        source_communal=source_communal,
-        target_communal=target_communal,
-        source_collab=source_collab,
-        target_collab=target_collab,
-        discard_collab_session=discard_collab_session,
-        discard_current_session=discard_current_session,
-        unlock_requirements=unlock_requirements,
-        poem_ids=poem_ids,
-    )
-
-
 def copy_campaign_progress(
     source: MainSave,
     target: MainSave,
@@ -643,72 +480,6 @@ def copy_campaign_progress(
         poem_ids={},
         source_blender=source_blender,
         target_blender=target_blender,
-        unlock_requirements=unlock_requirements,
-    )
-
-
-def merge_campaign_progress(
-    source: MainSave,
-    target: MainSave,
-    name: str,
-    *,
-    goldenberry_ids: GoldenberryIDs,
-    custom_summit_gem_ids: CustomSummitGemIDs | None = None,
-    source_communal: CommunalHelperSave | None = None,
-    target_communal: CommunalHelperSave | None = None,
-    source_collab: CollabUtils2Save | None = None,
-    target_collab: CollabUtils2Save | None = None,
-    discard_collab_session: Mapping[str, bool] | None = None,
-    discard_current_session: bool = False,
-    unlock_requirements: Mapping[str, int] | None = None,
-) -> None:
-    """Accumulate campaign progress and target totals; leave the source unchanged."""
-    copy_campaign_progress(
-        source,
-        target,
-        name,
-        mode='merge',
-        goldenberry_ids=goldenberry_ids,
-        custom_summit_gem_ids=custom_summit_gem_ids,
-        source_communal=source_communal,
-        target_communal=target_communal,
-        source_collab=source_collab,
-        target_collab=target_collab,
-        discard_collab_session=discard_collab_session,
-        discard_current_session=discard_current_session,
-        unlock_requirements=unlock_requirements,
-    )
-
-
-def overwrite_campaign_progress(
-    source: MainSave,
-    target: MainSave,
-    name: str,
-    *,
-    goldenberry_ids: GoldenberryIDs,
-    custom_summit_gem_ids: CustomSummitGemIDs | None = None,
-    source_communal: CommunalHelperSave | None = None,
-    target_communal: CommunalHelperSave | None = None,
-    source_collab: CollabUtils2Save | None = None,
-    target_collab: CollabUtils2Save | None = None,
-    discard_collab_session: Mapping[str, bool] | None = None,
-    discard_current_session: bool = False,
-    unlock_requirements: Mapping[str, int] | None = None,
-) -> None:
-    """Replace campaign progress and target totals; leave the source unchanged."""
-    copy_campaign_progress(
-        source,
-        target,
-        name,
-        mode='overwrite',
-        goldenberry_ids=goldenberry_ids,
-        custom_summit_gem_ids=custom_summit_gem_ids,
-        source_communal=source_communal,
-        target_communal=target_communal,
-        source_collab=source_collab,
-        target_collab=target_collab,
-        discard_collab_session=discard_collab_session,
-        discard_current_session=discard_current_session,
         unlock_requirements=unlock_requirements,
     )
 
@@ -772,7 +543,7 @@ def move_level_progress(
     target_collab: CollabUtils2Save | None = None,
     discard_collab_session: bool = False,
     discard_current_session: bool = False,
-    poem_ids: Mapping[LevelSide, PoemID] | tuple[PoemID, PoemID, PoemID],
+    poem_ids: PoemIDs,
     mode: TransferMode,
     source_blender: EndersBlenderSave | None = None,
     target_blender: EndersBlenderSave | None = None,

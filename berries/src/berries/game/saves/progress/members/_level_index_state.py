@@ -1,25 +1,17 @@
 """Coordinate membership and SID indexes within a save partition."""
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from berries.game.saves.errors import BadProgressSave
 
 if TYPE_CHECKING:
+    from berries.game.saves.progress.campaign import CampaignProgress
+    from berries.game.saves.progress.views import VanillaProgressView
+
     from .campaign_members import CampaignMembers
     from .level_members import LevelMembers
-
-
-class CampaignOwner(Protocol):
-    @property
-    def name(self) -> str: ...
-
-    @property
-    def levels(self) -> LevelMembers: ...
-
-
-type _LevelBinding = tuple[LevelMembers, CampaignOwner]
 
 
 @dataclass
@@ -27,33 +19,26 @@ class IndexDelta:
     """A preflighted change, retaining only affected entries and registrations."""
 
     removed: Collection[str] = ()
-    levels: Mapping[str, LevelMembers] = field(default_factory=dict)
+    levels: Mapping[str, LevelMembers] = frozendict()
     detached: Collection[LevelMembers] = ()
     attached: Collection[LevelMembers] = ()
 
 
 class LevelIndexState:
-    """Index Mod Levels and coordinate uniqueness with optional vanilla members."""
+    """Index the levels owned by one collection of Mod campaigns."""
 
-    def __init__(self, campaigns: CampaignMembers, *, vanilla: CampaignOwner | None = None) -> None:
+    def __init__(self, campaigns: CampaignMembers) -> None:
         self.data: dict[str, LevelMembers] = {}
         self.campaigns = campaigns
-        self._vanilla = vanilla
         self.install(campaigns, self.prepare(campaigns))
-        if vanilla is not None:
-            vanilla.levels._states.add(self)  # noqa: SLF001
 
-    @property
-    def vanilla(self) -> CampaignOwner | None:
-        return self._vanilla
-
-    def prepare_campaign_add(self, values: Iterable[CampaignOwner]) -> IndexDelta:
-        detached: list[_LevelBinding] = []
-        attached: list[_LevelBinding] = []
+    def prepare_campaign_add(self, values: Iterable[CampaignProgress]) -> IndexDelta:
+        detached: list[LevelMembers] = []
+        attached: list[LevelMembers] = []
         for value in values:
             if (old := self.campaigns.get(value.name)) is not None:
-                detached.append((old.levels, old))
-            attached.append((value.levels, value))
+                detached.append(old.levels)
+            attached.append(value.levels)
 
         return self._prepare_members_change(detached, attached)
 
@@ -65,51 +50,41 @@ class LevelIndexState:
 
     def prepare_level_add(self, members: LevelMembers, sid: str) -> IndexDelta:
         old = self.data.get(sid)
-        vanilla = self._vanilla
-        if (old is not None and old is not members) or (
-            vanilla is not None and vanilla.levels is not members and sid in vanilla.levels
-        ):
+        if (old is not None and old is not members) or self._sid_reserved(sid):
             raise BadProgressSave(f'Duplicate progress SID {sid!r}.')
-        if old is members or (vanilla is not None and members is vanilla.levels):
+        if old is members:
             return IndexDelta()
         return IndexDelta(levels={sid: members})
 
     def prepare_level_removal(self, members: LevelMembers, removed: Collection[str]) -> IndexDelta:
-        """Prepare removal of SIDs owned by the attached members."""
-        vanilla = self._vanilla
-        if vanilla is not None and members is vanilla.levels:
-            return IndexDelta()
-        return IndexDelta(removed=removed)
+        """Collect only index entries pointing to the members being edited."""
+        return IndexDelta(removed=[sid for sid in removed if self.data.get(sid) is members])
+
+    def _sid_reserved(self, sid: str) -> bool:
+        """An independent Mod partition has no SIDs owned outside its index."""
+        return False
 
     def _prepare_members_change(
-        self, detached: Collection[_LevelBinding], attached: Collection[_LevelBinding]
+        self, detached: Collection[LevelMembers], attached: Collection[LevelMembers]
     ) -> IndexDelta:
-        removed = {sid for members, _ in detached for sid in members}
+        removed = [sid for members in detached for sid in members]
+        removed_sids = set(removed)
         levels: dict[str, LevelMembers] = {}
-        seen: set[str] = set()
-        for members, campaign in attached:
+        for members in attached:
             for sid in members:
-                occupied = sid in self.data or (
-                    self._vanilla is not None and sid in self._vanilla.levels
-                )
-                if sid in seen or (occupied and sid not in removed):
+                if (
+                    sid in levels
+                    or self._sid_reserved(sid)
+                    or (sid in self.data and sid not in removed_sids)
+                ):
                     raise BadProgressSave(f'Duplicate progress SID {sid!r}.')
-                seen.add(sid)
-                if campaign is not self._vanilla:
-                    levels[sid] = members
-
-        removed = [
-            sid
-            for members, campaign in detached
-            if campaign is not self._vanilla
-            for sid in members
-        ]
+                levels[sid] = members
 
         return IndexDelta(
             removed=removed,
             levels=levels,
-            detached=[members for members, _ in detached],
-            attached=[members for members, _ in attached],
+            detached=detached,
+            attached=attached,
         )
 
     def prepare(self, campaigns: CampaignMembers) -> dict[str, LevelMembers]:
@@ -117,16 +92,18 @@ class LevelIndexState:
         for campaign in campaigns.values():
             members = campaign.levels
             for sid in members:
-                if sid in levels or (self._vanilla is not None and sid in self._vanilla.levels):
+                if sid in levels or self._sid_reserved(sid):
                     raise BadProgressSave(f'Duplicate progress SID {sid!r}.')
                 levels[sid] = members
         return levels
 
-    def prepare_rebind(self, owner: CampaignOwner, replacement: LevelMembers) -> IndexDelta:
+    def prepare_rebind(
+        self, owner: CampaignProgress | VanillaProgressView, replacement: LevelMembers
+    ) -> IndexDelta:
         # A shallow campaign copy can share members without belonging to this index.
-        if owner is not self._vanilla and owner is not self.campaigns.get(owner.name):
+        if owner is not self.campaigns.get(owner.name):
             return IndexDelta()
-        return self._prepare_members_change(((owner.levels, owner),), ((replacement, owner),))
+        return self._prepare_members_change((owner.levels,), (replacement,))
 
     def install(self, campaigns: CampaignMembers, index: dict[str, LevelMembers]) -> None:
         self.campaigns._states.discard(self)  # noqa: SLF001
@@ -142,9 +119,42 @@ class LevelIndexState:
         for sid in update.removed:
             # Updating an existing SID in place preserves its position in the flat index.
             if sid not in update.levels:
-                self.data.pop(sid, None)  # pyright: ignore[reportUnusedCallResult]
+                self.data.pop(sid, None)
         self.data.update(update.levels)
         for members in update.detached:
             members._states.discard(self)  # noqa: SLF001
         for members in update.attached:
             members._states.add(self)  # noqa: SLF001
+
+
+class CombinedLevelIndexState(LevelIndexState):
+    """Coordinate vanilla and active Mod SIDs without indexing vanilla twice."""
+
+    def __init__(self, campaigns: CampaignMembers, vanilla: VanillaProgressView) -> None:
+        self._vanilla = vanilla
+        super().__init__(campaigns)
+        vanilla.levels._states.add(self)  # noqa: SLF001
+
+    @property
+    def vanilla(self) -> VanillaProgressView:
+        return self._vanilla
+
+    def _sid_reserved(self, sid: str) -> bool:
+        return sid in self._vanilla.levels
+
+    def prepare_level_add(self, members: LevelMembers, sid: str) -> IndexDelta:
+        if members is not self._vanilla.levels:
+            return super().prepare_level_add(members, sid)
+        if sid in self.data:
+            raise BadProgressSave(f'Duplicate progress SID {sid!r}.')
+        return IndexDelta()
+
+    def prepare_rebind(
+        self, owner: CampaignProgress | VanillaProgressView, replacement: LevelMembers
+    ) -> IndexDelta:
+        if owner is not self._vanilla:
+            return super().prepare_rebind(owner, replacement)
+        for sid in replacement:
+            if sid in self.data:
+                raise BadProgressSave(f'Duplicate progress SID {sid!r}.')
+        return IndexDelta(detached=(owner.levels,), attached=(replacement,))

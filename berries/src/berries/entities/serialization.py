@@ -5,7 +5,7 @@ from collections.abc import Mapping
 import tomlkit
 from tomlkit.items import Array, InlineTable
 
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 
 from .rules import EntityKindLayer, EntityRule, EntityRuleLayer, EntityRules
 
@@ -55,7 +55,7 @@ def _toml_rule(rule: EntityRule) -> InlineTable:
     table = _empty_inline_table()
     for key, value in fields:
         table[key] = _toml_value(value)
-        table.add(tomlkit.ws(' '))  # pyright: ignore[reportUnusedCallResult]
+        table.add(tomlkit.ws(' '))
     return table
 
 
@@ -66,7 +66,7 @@ def _toml_value(
         table = _empty_inline_table()
         for key, item in value.items():
             table[key] = item
-            table.add(tomlkit.ws(' '))  # pyright: ignore[reportUnusedCallResult]
+            table.add(tomlkit.ws(' '))
         return table
     if isinstance(value, tuple):
         values = tomlkit.array()

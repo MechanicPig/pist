@@ -1,8 +1,8 @@
 """Final Dialog lookup, preference and fallback independent of domain model methods."""
 
 import pytest
+from collex import CaseFoldDict
 
-from berries.containers import CaseFoldDict
 from berries.game.campaigns import (
     CollabHubCampaign,
     CollabSubCampaign,
@@ -10,8 +10,31 @@ from berries.game.campaigns import (
     VanillaCampaign,
 )
 from berries.game.content import ContentPath
-from berries.game.localization import Localization, select_translation
+from berries.game.localization import (
+    Localization,
+    default_campaign_name,
+    default_map_name,
+    select_translation,
+)
 from test_support.map_factory import make_level_side
+
+
+@pytest.mark.parametrize(
+    ('path', 'name'),
+    [
+        ('Maps/Author/Pack Name/Map.bin', 'Author_Pack_Name_Map'),
+        ('Maps/Ferret/MicroMountain/map.bin', 'Ferret_Micro Mountain_map'),
+        ('Maps/Ezel/7CC.bin', 'Ezel_7CC'),
+        ('Maps/RootMap.bin', 'Root Map'),
+    ],
+)
+def test_default_map_name_uses_the_virtual_path(path: str, name: str) -> None:
+    assert default_map_name(ContentPath(path)) == name
+
+
+def test_default_campaign_name_rejects_paths_outside_maps() -> None:
+    with pytest.raises(ValueError, match='Not a campaign directory'):
+        default_campaign_name(ContentPath('Content/Maps/Author/Pack'))
 
 
 @pytest.mark.parametrize('filename', ['Map.bin', 'Map-B.bin', 'Map-C.bin'])
@@ -121,9 +144,9 @@ def test_language_preference_handles_missing_and_empty_translations() -> None:
     assert select_translation({}, 'en') is None
     assert select_translation({'en': ''}, 'en') == ''
     level, _ = make_level_side(file_path='Maps/Pack/Map.bin')
-    resolver = Localization({'en': {level.dialog_key: ''}}, 'en')
+    resolver = Localization({'en': {level.dialog_key: ''}}, 'zh-cn')
     assert resolver.level_names(level) == {'en': ''}
-    assert resolver.level_name(level) == resolver.level_fallback(level)
+    assert resolver.level_name(level) == ''
     assert resolver.select({'en': 'First'}) == 'First'
     assert resolver.select({'en': 'Second'}) == 'Second'
 

@@ -52,6 +52,86 @@ def test_preview_observes_updates_to_supplied_dialog_and_audit_mappings(seeded: 
     assert state['rooms'][0]['entities'][0]['kind'] == 'audit'
 
 
+@pytest.mark.parametrize(
+    ('translation', 'expected'),
+    [(None, 'Ascensia_many Maps_the Outskirts_welcome'), ('', '')],
+)
+def test_chapter_panel_trigger_preserves_an_explicitly_empty_title(
+    translation: str | None, expected: str
+) -> None:
+    target, side = make_level_side(file_path='Maps/Ascensia/manyMaps/theOutskirts/welcome.bin')
+    entrance = MapEntrance(
+        's-3f',
+        target.sid,
+        source=MapEntranceSource.TRIGGER,
+        element_name='CollabUtils2/ChapterPanelTrigger',
+        attrs={'map': target.sid},
+    )
+    preview = MapPreview(
+        ContentPath('Maps/0-Lobby/TempleTrials.bin'),
+        MapLayout((MapRoom('s-3f', 0, 0, 320, 184),), (entrance,)),
+        dialogs={'en': {} if translation is None else {target.dialog_key: translation}},
+        routable_maps={target.sid: (target, side)},
+    )
+
+    response = asyncio.run(preview_request(preview, 'GET', 'state'))
+    state = asyncio.run(response.json())
+
+    assert state['entrances'][0]['targetTitle'] == expected
+    assert state['entrances'][0]['available'] is True
+
+
+@pytest.mark.parametrize('ambiguous', [False, True])
+@pytest.mark.parametrize(
+    ('map_name', 'stored_name', 'other_name'),
+    [
+        ('lvl_middle: subtitle', 'middle', 'middle'),
+        ('middle\r\n', 'middle\n', 'middle\n'),
+        ('middle\r\n', 'middle\r\n', 'middle\n'),
+    ],
+)
+def test_first_clear_matches_runtime_room_names(
+    ambiguous: bool, map_name: str, stored_name: str, other_name: str
+) -> None:
+    map_file = ContentPath('Maps/Pack/Map.bin')
+    rooms = [
+        MapRoom('start', 0, 0, 32, 32),
+        MapRoom(map_name, 32, 0, 32, 32),
+        MapRoom('goal', 64, 0, 32, 32),
+    ]
+    if ambiguous:
+        rooms.append(MapRoom(other_name, 32, 32, 32, 32))
+    order = ('start', stored_name, 'goal')
+    duration = Duration.from_dotnet_ticks(10_000_000)
+    preview = MapPreview(
+        map_file,
+        MapLayout(tuple(rooms)),
+        first_clear_rooms=order,
+        first_clear_lookup=make_first_clear_lookup(
+            {'Pack/Map': order},
+            {'Pack/Map': {stored_name: 0}},
+            {'Pack/Map': dict.fromkeys(order, duration)},
+        ),
+    )
+
+    response = asyncio.run(preview_request(preview, 'GET', 'state'))
+    state = asyncio.run(response.json())
+    assert state['rooms'][1]['name'] == map_name
+    assert state['rooms'][2]['firstClearTime'] == '00:01'
+    if ambiguous:
+        assert state['firstClearRooms'] == ['start', None, 'goal']
+        assert state['selected'] == ['goal', 'start']
+        assert 'firstClearDeath' not in state['rooms'][1]
+        assert 'firstClearTime' not in state['rooms'][3]
+        assert 'firstClearCumulativeTime' not in state['rooms'][2]
+    else:
+        assert state['firstClearRooms'] == ['start', map_name, 'goal']
+        assert map_name in state['selected']
+        assert state['rooms'][1]['firstClearDeath'] == 0
+        assert state['rooms'][1]['firstClearTime'] == '00:01'
+        assert state['rooms'][2]['firstClearCumulativeTime'] == '00:03'
+
+
 def test_first_clear_lookup_is_cached_and_failed_navigation_keeps_current_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -681,7 +761,7 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
         observe_decode: MapDecodeObserver | None = None,
     ) -> MapLayout:
         loaded_targets.append(loaded_map)
-        return MapLayout((MapRoom('target', 0, 0, 320, 184), MapRoom('saved', 400, 0, 320, 184)))
+        return MapLayout((MapRoom('target:cp', 0, 0, 320, 184), MapRoom('saved', 400, 0, 320, 184)))
 
     monkeypatch.setattr(
         'berries.map_preview.navigation.map_layout.MapLayout.from_map',
@@ -705,7 +785,7 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
 
     assert opened['title'] == 'Target'
     assert opened['selected'] == ['saved']
-    assert opened['firstClearRooms'] == ['target']
+    assert opened['firstClearRooms'] == ['target:cp']
     assert opened['canBack'] is True
     assert opened['canForward'] is False
     assert backed['title'] == 'Source'

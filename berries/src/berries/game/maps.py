@@ -2,14 +2,17 @@
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 from pydantic import AfterValidator
 
-from .content import MAPS_DIR, ContentEntry, ContentPath, DirContentEntry
-from .dialog import dialog_key_for_map_file
+from .content import MAPS_DIR, BadContentEntry, ContentEntry, ContentPath, DirContentEntry
+from .dialog import key_from_map_file
 
 if TYPE_CHECKING:
     from .mods import InstalledMod
@@ -44,15 +47,26 @@ class Map(ABC):
     @property
     def dialog_key(self) -> str:
         """Return the Dialog key for this exact map file, without side grouping."""
-        return dialog_key_for_map_file(self.file_path)
+        return key_from_map_file(self.file_path)
 
     @property
     def campaign_dir(self) -> ContentPath:
         """Return this map's campaign directory without reading its source."""
         return self.file_path.parent
 
+    @contextmanager
+    def open(self) -> Generator[ContentEntry]:
+        """Yield this map's file entry and close its source when the context exits."""
+        try:
+            with self._open_root() as root:
+                yield map_entry(root, self.file_path)
+        except BadContentEntry as error:
+            raise ValueError(f'Invalid content source for map: {self.file_path!r}') from error
+        except OSError as error:
+            raise ValueError(f'Cannot read map {self.file_path!r}: {error}') from error
+
     @abstractmethod
-    def open_content(self) -> ContentEntry:
+    def _open_root(self) -> ContentEntry:
         """Open the content tree that supplies this asset for a bounded operation."""
 
 
@@ -62,7 +76,7 @@ class VanillaMap(Map):
 
     content_dir: Path
 
-    def open_content(self) -> DirContentEntry:
+    def _open_root(self) -> DirContentEntry:
         return DirContentEntry(self.content_dir)
 
 
@@ -72,7 +86,7 @@ class ModMap(Map):
 
     mod: InstalledMod
 
-    def open_content(self) -> ContentEntry:
+    def _open_root(self) -> ContentEntry:
         return self.mod.open()
 
 
@@ -90,3 +104,10 @@ def split_map_side_suffix(
         return map_file, None
     suffix = cast(MapSideSuffix, match['side'])
     return map_file.with_stem(map_file.stem[: match.start()]), suffix
+
+
+def map_entry(root: ContentEntry, file: str | PathLike[str]) -> ContentEntry:
+    entry = root / file
+    if not entry.is_file():
+        raise ValueError(f'Map file does not exist in {root.root!r}: {file!r}')
+    return entry

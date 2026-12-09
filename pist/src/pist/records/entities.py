@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from typing import Self
 
 from berries.entities import rules
-from berries.game import binmap, map_data
+from berries.game import map_data
+from berries.game.map_data import MapData
 from berries.game.maps import Map
 from berries.map_entity_id import MapEntityID
 from pist import entity_stats
@@ -24,7 +25,7 @@ def record_fields(
         if route.room_count:
             fields['n_main_rooms'] = route.room_count
         else:
-            fields.pop('n_main_rooms', None)  # pyright: ignore[reportUnusedCallResult]
+            fields.pop('n_main_rooms', None)
     return fields
 
 
@@ -40,7 +41,7 @@ class MapEntityRecordReview:
 class MapEntityRecordSource:
     """One decoded map and stable inputs for repeated rule evaluations."""
 
-    map_data: binmap.BinMap
+    map_data: MapData
     collected: frozenset[MapEntityID]
     excluded_entities: frozenset[str] = frozenset()
 

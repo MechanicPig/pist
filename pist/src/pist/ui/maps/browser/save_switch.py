@@ -90,4 +90,4 @@ class SaveSlotSwitch:
         """Stop UI updates on exit; an active read thread may finish without applying."""
         self._closed = True
         if self._task is not None:
-            self._task.cancel()  # pyright: ignore[reportUnusedCallResult]
+            self._task.cancel()

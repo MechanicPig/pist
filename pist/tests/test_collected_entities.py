@@ -2,7 +2,7 @@ import pytest
 
 from berries.entities.classification import CollectedEntityRuleIssue, CollectedEntityRuleIssueStatus
 from berries.entities.rules import EntityKind, EntityRule, EntityRules, EntityRulesForId
-from berries.game.binmap import BinElement, BinMap
+from berries.game.map_data import MapData, MapElement
 from berries.map_entity_id import MapEntityID
 from pist.entities.audit.models import ObservationQuestion, ObservationStatus, VariantObservation
 from pist.entities.collected import (
@@ -17,25 +17,25 @@ from pist.entities.collected import (
 def test_collected_entity_review_issues_prioritize_unreviewed_variants(
     outcome: str, audit: str
 ) -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Test/Map',
-        root=BinElement(
+        root=MapElement(
             name='Map',
             attrs={},
             children=(
-                BinElement(
+                MapElement(
                     name='levels',
                     attrs={},
                     children=(
-                        BinElement(
+                        MapElement(
                             name='level',
                             attrs={'name': 'room'},
                             children=(
-                                BinElement(
+                                MapElement(
                                     name='entities',
                                     attrs={},
                                     children=(
-                                        BinElement(
+                                        MapElement(
                                             name='Known', attrs={'id': 1, 'moon': True}, children=()
                                         ),
                                     ),
@@ -108,25 +108,25 @@ def test_collected_entity_review_issues_prioritize_unreviewed_variants(
 
 
 def test_collected_entity_review_issues_loads_reviews_only_for_found_collected_entities() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Test/Map',
-        root=BinElement(
+        root=MapElement(
             name='Map',
             attrs={},
             children=(
-                BinElement(
+                MapElement(
                     name='levels',
                     attrs={},
                     children=(
-                        BinElement(
+                        MapElement(
                             name='level',
                             attrs={'name': 'room'},
                             children=(
-                                BinElement(
+                                MapElement(
                                     name='entities',
                                     attrs={},
                                     children=(
-                                        BinElement(name='Known', attrs={'id': 1}, children=()),
+                                        MapElement(name='Known', attrs={'id': 1}, children=()),
                                     ),
                                 ),
                             ),
@@ -160,7 +160,7 @@ def test_collected_entity_review_issues_loads_reviews_only_for_found_collected_e
 def test_collected_entity_review_issues_rejects_conflicting_review_inputs() -> None:
     with pytest.raises(ValueError):
         collected_entity_review_issues(
-            BinMap(package='Test/Map', root=BinElement(name='Map', attrs={}, children=())),
+            MapData(package='Test/Map', root=MapElement(name='Map', attrs={}, children=())),
             frozenset(),
             rule_set=EntityRules(),
             needs_variant_review=lambda *_args: False,

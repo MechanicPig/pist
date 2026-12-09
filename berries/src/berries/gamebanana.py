@@ -135,7 +135,7 @@ class GameBananaClient:
         if metadata_name is None:
             self._cache.clear()
         else:
-            self._cache.pop(metadata_name, None)  # pyright: ignore[reportUnusedCallResult]
+            self._cache.pop(metadata_name, None)
 
     @asynccontextmanager
     async def _session_scope(self) -> AsyncGenerator[ClientSession]:

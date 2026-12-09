@@ -12,8 +12,6 @@ from zipfile import BadZipFile
 import yaml
 from pydantic import BaseModel, Field
 
-from berries.containers import CaseFoldDict
-
 from . import content, dialog, everest
 from .maps import MapFilePath
 
@@ -33,19 +31,20 @@ MANIFEST_FILENAMES = (MANIFEST_FILENAME, MANIFEST_FALLBACK_FILENAME)
 IGNORED_DEPENDENCY_NAMES = frozenset({'Celeste', 'Everest', 'EverestCore'})
 
 
-class InstalledMod(BaseModel, ABC):
+class InstalledMod(BaseModel, ABC, frozen=True):
     """One physical package discovered under the Game Mods directory.
 
     The first manifest entry provides the package's display metadata. Every
     entry remains available for package-level dependency resolution.
+    Dialog values are raw so references can resolve after all packages merge.
     """
 
     filename: str
     path: Path
     manifest: everest.Manifest = Field(min_length=1)
     collab_id: str | None = None
-    dialogs: dict[str, dialog.DialogEntries] = Field(default_factory=dict)
-    map_files: list[MapFilePath] = Field(default_factory=list)
+    dialogs: dialog.FrozenCatalog = frozendict()
+    map_files: tuple[MapFilePath, ...] = ()
 
     @abstractmethod
     def open(self) -> content.ContentEntry:
@@ -83,14 +82,14 @@ class InstalledMod(BaseModel, ABC):
             yield from metadata.optional_dependencies
 
 
-class DirMod(InstalledMod):
+class DirMod(InstalledMod, frozen=True):
     """One directory Mod package."""
 
     def open(self) -> content.DirContentEntry:
         return content.DirContentEntry(self.path)
 
 
-class ZipMod(InstalledMod):
+class ZipMod(InstalledMod, frozen=True):
     """One ZIP Mod package."""
 
     def open(self) -> content.ZipContentEntry:
@@ -128,13 +127,13 @@ class ModScanError(Exception):
         super().__init__(f'{stage}: {path} / {file_path}: {cause}')
 
 
-class ModScanReport(BaseModel):
+class ModScanReport(BaseModel, frozen=True):
     """In-memory scan facts, exportable as JSON inventory but not a package reload format."""
 
     mods_dir: str
-    disabled_filenames: list[str]
-    disabled_mod_names: list[str] = Field(default_factory=list)
-    mods: list[InstalledMod]
+    disabled_filenames: tuple[str, ...]
+    disabled_mod_names: tuple[str, ...] = ()
+    mods: tuple[InstalledMod, ...]
 
     @property
     def enabled_mods(self) -> tuple[InstalledMod, ...]:
@@ -231,12 +230,13 @@ class ModScanner:
                 on_progress(ModScanProgress(i, len(pkgs), pkg, not enabled))
         return ModScanReport(
             mods_dir=str(self._mods_dir),
-            disabled_filenames=[mod.filename for mod in disabled],
-            disabled_mod_names=sorted(
-                {name for mod in disabled for name in mod.disabled_mod_names},
-                key=str.casefold,
+            disabled_filenames=tuple(mod.filename for mod in disabled),
+            disabled_mod_names=tuple(
+                sorted(
+                    {name for mod in disabled for name in mod.disabled_mod_names}, key=str.casefold
+                )
             ),
-            mods=scanned_mods,
+            mods=tuple(scanned_mods),
         )
 
     def _report_error(self, error: ModScanError) -> None:
@@ -354,13 +354,15 @@ class ModScanner:
             )
             map_files = self._read_map_paths(mod_path, disabled=disabled)
             dialogs = self._read_dialogs(mod_path, disabled=disabled) if read_dialogs else {}
-            return mod_type(
-                filename=path.name,
-                path=path,
-                manifest=manifest,
-                collab_id=collab_id or None,
-                dialogs=dialogs,
-                map_files=list(map_files),
+            return mod_type.model_validate(
+                {
+                    'filename': path.name,
+                    'path': path,
+                    'manifest': manifest,
+                    'collab_id': collab_id or None,
+                    'dialogs': dialogs,
+                    'map_files': tuple(map_files),
+                }
             )
 
     def _read_metadata_names(self, path: Path) -> tuple[str, ...]:
@@ -460,9 +462,9 @@ class ModScanner:
 
     def _read_dialogs(
         self, mod_path: content.ContentEntry, *, disabled: bool = False
-    ) -> dict[str, CaseFoldDict[str]]:
+    ) -> dialog.Catalog:
         try:
-            dialog_dir = next(
+            directory = next(
                 (
                     child
                     for child in mod_path.iterdir()
@@ -481,7 +483,7 @@ class ModScanner:
                 )
             )
             return {}
-        if dialog_dir is None:
+        if directory is None:
             return {}
 
         def report_error(error: dialog.DialogReadError) -> None:
@@ -495,7 +497,7 @@ class ModScanner:
                 )
             )
 
-        return dialog.read_dialogs(dialog_dir, strict=True, on_error=report_error)
+        return dialog.load_dir(directory, mode='raw', strict=True, on_error=report_error)
 
     def _read_text(self, path: content.ContentEntry, *, disabled: bool = False) -> str | None:
         """Read one Mod text file, retaining decoding failures as scan diagnostics."""

@@ -97,7 +97,7 @@ class PreviewSession:
     async def run(self, routes: Iterable[web.RouteDef]) -> None:
         self._result = asyncio.get_running_loop().create_future()
         app = web.Application()
-        app.add_routes(  # pyright: ignore[reportUnusedCallResult]
+        app.add_routes(
             (
                 web.get(self.base_path, self.assets.page),
                 web.get(f'{self.base_path}/assets/{{name}}', self.assets.asset),

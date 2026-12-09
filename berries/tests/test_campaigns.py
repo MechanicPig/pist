@@ -4,6 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from collex import FrozenCaseFoldDict
 
 from berries.game import vanilla
 from berries.game.campaigns import (
@@ -44,8 +45,54 @@ def test_catalog_binds_map_paths_to_their_installed_mod() -> None:
     )
     catalog = make_catalog((mod,))
     maps = tuple(catalog.campaigns[0].iter_maps())
-    assert [map_file.file_path for map_file in maps] == mod.map_files
+    assert tuple(map_file.file_path for map_file in maps) == mod.map_files
     assert all(isinstance(map_file, ModMap) and map_file.mod is mod for map_file in maps)
+
+
+def test_catalog_freezes_dialogs_without_changing_key_lookup_or_override_order() -> None:
+    base = {'en': {'Straße': 'Original', 'Empty': ''}}
+    entries = {'en': {'STRASSE': 'Mod'}}
+    mod = make_installed_mod(
+        source='zip',
+        filename='Example.zip',
+        path='Example.zip',
+        metadata_name='Example',
+        metadata_version=None,
+        dialogs=entries,
+    )
+    catalog = make_catalog((mod,), base=base)
+    base['en']['Empty'] = 'Changed'
+    entries['en']['STRASSE'] = 'Changed'
+
+    assert isinstance(catalog.dialogs, frozendict)
+    assert isinstance(catalog.dialogs['en'], FrozenCaseFoldDict)
+    assert dict(catalog.dialogs['en']) == {'strasse': 'Mod', 'empty': ''}
+    assert catalog.dialogs['en']['Straße'] == mod.dialogs['en']['Straße'] == 'Mod'
+
+
+def test_catalog_resolves_dialog_after_vanilla_and_mod_overrides(tmp_path: Path) -> None:
+    original = tmp_path / 'Content' / 'Dialog'
+    original.mkdir(parents=True)
+    (original / 'English.txt').write_text('BASE= Original\nVANILLA_REF={+BASE}\n', encoding='utf-8')
+    mods = tmp_path / 'Mods'
+    mods.mkdir()
+    with ZipFile(mods / 'First.zip', 'w') as archive:
+        archive.writestr('everest.yaml', '- Name: First\n  Version: 1.0.0\n')
+        archive.writestr('Dialog/English.txt', 'FIRST_REF={+BASE}/{+LAST_ONLY}\n')
+    with ZipFile(mods / 'Last.zip', 'w') as archive:
+        archive.writestr(
+            'everest.yaml',
+            '- Name: Last\n  Version: 1.0.0\n  Dependencies:\n'
+            '    - Name: First\n      Version: 1.0.0\n',
+        )
+        archive.writestr('Dialog/English.txt', 'base= Override\nLAST_ONLY= Added\n')
+
+    report = ModScanner(tmp_path).scan()
+    first = next(mod for mod in report.enabled_mods if mod.metadata_name == 'First')
+    assert first.dialogs['en']['FIRST_REF'] == '{+BASE}/{+LAST_ONLY}'
+    catalog = CampaignCatalog.from_game_dir(tmp_path, scan_report=report)
+    assert catalog.dialogs['en']['VANILLA_REF'] == 'Override'
+    assert catalog.dialogs['en']['FIRST_REF'] == 'Override/Added'
 
 
 def test_campaign_uses_mod_matches_physical_source_without_a_catalog() -> None:
@@ -379,7 +426,7 @@ def test_campaigns_ignore_dialogs_from_unloaded_pkgs() -> None:
     assert 'MapModifier_Example' not in catalog.dialogs.get('en', {})
     assert 'Unavailable_Only' not in catalog.dialogs.get('en', {})
     base_catalog = make_catalog(
-        (map_mod, unavailable_dialog), base_dialogs={'en': {'MapModifier_Example': 'Base name'}}
+        (map_mod, unavailable_dialog), base={'en': {'MapModifier_Example': 'Base name'}}
     )
     assert Localization(base_catalog.dialogs).level_names(level) == {'en': 'Base name'}
 
@@ -405,11 +452,11 @@ def test_campaigns_use_base_dialog_entries_before_loaded_mod_entries() -> None:
 
     base_catalog = make_catalog(
         (map_mod,),
-        base_dialogs={'en': {'MapModifier_Example': 'Base name'}},
+        base={'en': {'MapModifier_Example': 'Base name'}},
     )
     catalog = make_catalog(
         (map_mod, override_mod),
-        base_dialogs={'en': {'MapModifier_Example': 'Base name'}},
+        base={'en': {'MapModifier_Example': 'Base name'}},
     )
 
     base_level, _ = _first_side(base_catalog.campaigns[0])
@@ -654,7 +701,7 @@ def test_a_later_manifest_entry_can_activate_its_physical_pkg() -> None:
             ),
             ModMetadata(name='AvailableEntry', version=Version.parse('1.0.0')),
         ),
-        map_files=[_map('Maps/Pack/Bundle.bin')],
+        map_files=(_map('Maps/Pack/Bundle.bin'),),
     )
 
     catalog = make_catalog((bundle,))
@@ -947,7 +994,7 @@ def test_vanilla_maps_form_a_distinct_campaign_from_ungrouped_mod_maps(tmp_path:
             ),
         ),
         vanilla_maps=vanilla.load_maps(tmp_path),
-        base_dialogs=vanilla.load_dialogs(tmp_path),
+        base=vanilla.load_dialogs(tmp_path, mode='raw'),
     )
 
     vanilla_camp, ungrouped = catalog.campaigns
@@ -983,7 +1030,7 @@ def test_mod_maps_claiming_the_vanilla_campaign_remain_distinct_and_warn() -> No
     catalog = make_catalog(
         (mod,),
         vanilla_maps=(vanilla_map,),
-        base_dialogs={'zh-cn': {'LEVELSET_CELESTE': '官图'}},
+        base={'zh-cn': {'LEVELSET_CELESTE': '官图'}},
     )
 
     vanilla, collision = catalog.campaigns

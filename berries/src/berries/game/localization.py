@@ -92,8 +92,9 @@ class Localization:
         return default_map_name(level[LevelSide.A].file_path)
 
     def level_name(self, level: Level) -> str:
-        """Resolve a Level's base display name with a deterministic path fallback."""
-        return self.get(level.dialog_key) or self.level_fallback(level)
+        """Resolve a Level's base name, using the path only for a missing translation."""
+        name = self.get(level.dialog_key)
+        return self.level_fallback(level) if name is None else name
 
     def _campaign_names(self, key: str) -> Translations:
         prefixed = self.translations(f'levelset_{key}')
@@ -106,7 +107,7 @@ class Localization:
 
     def collab_names(self, collab_id: str) -> Translations:
         """Resolve a collection title through its canonical lobby LevelSet keys."""
-        key = dialog.dialog_key_for_campaign_dir(MAPS_DIR / collab_id / '0-Lobbies')
+        key = dialog.key_from_campaign_dir(MAPS_DIR / collab_id / '0-Lobbies')
         return self._campaign_names(key)
 
     def campaign_names(self, campaign: Campaign) -> Translations:
@@ -138,7 +139,7 @@ class Localization:
     def map_names(self, map_file: ContentPath) -> Translations:
         """Return an isolated map's translations using its conventional side-free key."""
         base_file, _ = split_map_side_suffix(map_file)
-        key = dialog.dialog_key_for_map_file(base_file)
+        key = dialog.key_from_map_file(base_file)
         return self.translations(key)
 
     @staticmethod
@@ -148,7 +149,7 @@ class Localization:
         return default_map_name(base_file)
 
     def map_name(self, map_file: ContentPath) -> str:
-        """Resolve an isolated map's base title using its conventional side-free path."""
+        """Resolve an isolated map's base title, using the path for a missing translation."""
         base_file, _ = split_map_side_suffix(map_file)
-        key = dialog.dialog_key_for_map_file(base_file)
-        return self.get(key) or default_map_name(base_file)
+        name = self.get(dialog.key_from_map_file(base_file))
+        return default_map_name(base_file) if name is None else name

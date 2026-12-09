@@ -7,10 +7,13 @@ from pydantic import Field
 
 from berries import map_layout
 from berries.entities.rules import EntityRules
-from berries.game.binmap import AttrValue, MapStringDecodeWarning, map_string_warnings
 from berries.game.levels import Level, LevelSide
 from berries.game.localization import Localization
-from berries.game.map_data import MapDecodeObserver
+from berries.game.map_data import AttrValue, MapDecodeObserver
+from berries.game.map_data.binary import (
+    MapStringDecodeWarning,
+    map_string_warnings,
+)
 from berries.game.maps import Map
 from berries.map_entrances import MapEntranceRules
 from berries.models import FrozenModel, StrictModel

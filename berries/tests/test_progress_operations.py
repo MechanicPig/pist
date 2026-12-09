@@ -132,23 +132,26 @@ def test_clear_queries_and_global_counters_are_scope_specific(scope: str) -> Non
 
 
 @pytest.mark.parametrize('scope', ('map', 'level', 'campaign'))
-@pytest.mark.parametrize('merge', (False, True))
-def test_named_merge_and_overwrite_leave_source_unchanged(scope: str, merge: bool) -> None:
+@pytest.mark.parametrize('mode', ('merge', 'overwrite'))
+def test_copy_merge_and_overwrite_leave_source_unchanged(
+    scope: str, mode: Literal['merge', 'overwrite']
+) -> None:
     source, target = _save(), _save()
     require_map(source.flat_levels['Pack/Map'].maps[LevelSide.A]).deaths = 7
     before = save_bytes(source)
     if scope == 'map':
-        action = ops.merge_map_progress if merge else ops.overwrite_map_progress
-        action(source, target, 'Pack/Map', LevelSide.A, poem_id=None, goldenberry_ids={})
+        ops.copy_map_progress(
+            source, target, 'Pack/Map', LevelSide.A, mode=mode, poem_id=None, goldenberry_ids={}
+        )
     elif scope == 'level':
-        action = ops.merge_level_progress if merge else ops.overwrite_level_progress
-        action(source, target, 'Pack/Map', poem_ids={}, goldenberry_ids={})
+        ops.copy_level_progress(
+            source, target, 'Pack/Map', mode=mode, poem_ids={}, goldenberry_ids={}
+        )
     else:
-        action = ops.merge_campaign_progress if merge else ops.overwrite_campaign_progress
-        action(source, target, 'Pack', goldenberry_ids={})
+        ops.copy_campaign_progress(source, target, 'Pack', mode=mode, goldenberry_ids={})
     assert save_bytes(source) == before
     assert require_map(target.flat_levels['Pack/Map'].maps[LevelSide.A]).deaths == (
-        9 if merge else 7
+        9 if mode == 'merge' else 7
     )
 
 
@@ -191,8 +194,8 @@ def test_merge_constructs_independent_values_without_editing_held_inputs() -> No
     incoming.bests = PersonalBests(Duration.from_dotnet_ticks(5), Duration(), 0, 4)
     previous.bests = PersonalBests(Duration.from_dotnet_ticks(8), Duration(), 3, 0)
     before = save_bytes(source)
-    ops.merge_map_progress(
-        source, target, 'Pack/Map', LevelSide.A, poem_id=None, goldenberry_ids={}
+    ops.copy_map_progress(
+        source, target, 'Pack/Map', LevelSide.A, mode='merge', poem_id=None, goldenberry_ids={}
     )
     merged = require_map(target.flat_levels['Pack/Map'].maps[LevelSide.A])
     assert merged.bests == PersonalBests(Duration.from_dotnet_ticks(5), Duration(), 0, 0)
@@ -215,8 +218,8 @@ def test_failed_merge_after_value_construction_keeps_both_histories_intact() -> 
     target.deaths = 2**31 - 1
     before = save_bytes(source), save_bytes(target)
     with pytest.raises(ValueError):
-        ops.merge_map_progress(
-            source, target, 'Pack/Map', LevelSide.A, poem_id=None, goldenberry_ids={}
+        ops.copy_map_progress(
+            source, target, 'Pack/Map', LevelSide.A, mode='merge', poem_id=None, goldenberry_ids={}
         )
     assert (save_bytes(source), save_bytes(target)) == before
     assert require_map(target.flat_levels['Pack/Map'].maps[LevelSide.A]) is previous
@@ -306,6 +309,7 @@ def test_single_map_actions_preserve_unmodified_member_references(action: str) -
     save = source if action == 'clear' else target
     campaign = save.mods.campaigns['Pack']
     unrelated = LevelProgress('Pack/Other')
+    require_map(unrelated.maps[LevelSide.C]).bests.dashes = -1
     campaign.levels.add(unrelated)
     level = campaign.levels['Pack/Map']
     kept = level.maps[1:]
@@ -325,14 +329,17 @@ def test_single_map_actions_preserve_unmodified_member_references(action: str) -
         )
     installed = save.mods.campaigns['Pack']
     assert installed.levels[unrelated.sid] is unrelated
+    assert require_map(installed.levels[unrelated.sid].maps[LevelSide.C]).bests.dashes == -1
     assert all(
         old is new for old, new in zip(kept, installed.levels[level.sid].maps[1:], strict=True)
     )
     assert installed.poem is poem
 
 
-@pytest.mark.parametrize('invalid', ('poem', 'counter', 'unrelated_map'))
-def test_map_copy_preflights_the_whole_candidate_campaign_before_installation(invalid: str) -> None:
+@pytest.mark.parametrize('invalid', ('poem', 'counter', 'selected_map'))
+def test_map_copy_preflights_metadata_and_selected_progress_before_installation(
+    invalid: str,
+) -> None:
     source, target = _save(), _save(empty=True)
     campaign = target.mods.campaigns['Pack']
     unrelated = LevelProgress('Pack/Other')
@@ -342,7 +349,7 @@ def test_map_copy_preflights_the_whole_candidate_campaign_before_installation(in
     elif invalid == 'counter':
         campaign.unlocked_levels = -1
     else:
-        require_map(unrelated.maps[LevelSide.C]).bests.dashes = -1
+        require_map(source.flat_levels['Pack/Map'].maps[LevelSide.A]).bests.dashes = -1
     before = deepcopy(source), deepcopy(target)
     held = target.flat_levels['Pack/Map']
     with pytest.raises(ValueError):

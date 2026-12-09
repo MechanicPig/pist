@@ -1,12 +1,13 @@
 """Flat records, complete public-field round trips and independent observations."""
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 
 import pytest
-from sheet_factory import FakeSheet, make_sheet_fields
+from sheet_factory import FakeSheet, make_sheet_fields, observed_sheet_rows
 from textual.app import App
 from textual.widgets import Button, Input, Select, TextArea
 from textual.widgets.select import InvalidSelectValueError
@@ -21,6 +22,7 @@ from pist.records.sync import RecordSyncService
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.fields import load_sheet_fields
 from pist.smartsheet.models import (
+    FieldsResult,
     MainSheetSnapshot,
     RecordWrite,
     RecordWriteOptions,
@@ -174,8 +176,10 @@ def test_observed_formula_and_unknown_cells_do_not_advance_confirmation(tmp_path
     )
     read_at = NOW.replace(day=11)
     store.observe_sheet(snapshot, read_at=read_at)
-    observed = store.sheet_snapshots(record.local_id)[0]
-    assert observed.values == values and observed.fields == schema and observed.read_at == read_at
+    (observed,) = observed_sheet_rows(store, record.local_id)
+    assert json.loads(observed['values_json']) == values
+    assert FieldsResult.model_validate_json(observed['fields_json'], by_name=True) == schema
+    assert datetime.fromisoformat(observed['read_at']) == read_at
     assert store.sheet_links(record.local_id)[0].confirmed_values == {'备注': [{'text': 'A'}]}
     assert store.list_records()[0].confirmed_at == NOW
     assert store.sync_state(record.local_id) is RecordSyncState.SYNCED

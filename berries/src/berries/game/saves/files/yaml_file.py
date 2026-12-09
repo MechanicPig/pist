@@ -1,4 +1,4 @@
-"""YAML adaptation for fully modeled Mod documents, without retained nodes."""
+"""File access for YAML documents without retained nodes."""
 
 from abc import abstractmethod
 from typing import ClassVar, Self
@@ -9,26 +9,33 @@ from yaml.nodes import MappingNode
 
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
 from berries.game.saves.codecs.yaml import tags
-from berries.game.saves.unknown import UnknownFieldPolicy, check_fields
-
-from .save import ModSave
+from berries.game.saves.unknown import UnknownFieldPolicy, validate_fields
+from berries.text_doc_io import TextDocIOMixin
 
 _UNKNOWN_POLICY = TypeAdapter(UnknownFieldPolicy)
 
 
-class YamlDoc(ModSave):
+class YamlFile(TextDocIOMixin):
     fields: ClassVar[frozenset[str]]
 
     def __init__(self) -> None:
         self._tags: tags.Tags = {}
 
     @classmethod
-    def fromstring(cls, data: str | bytes, /, *, unknown: UnknownFieldPolicy = 'error') -> Self:
-        result = cls()
-        result._read_yaml(data, unknown=unknown)
-        return result
+    def fromstring(cls, data: str, /, *, unknown: UnknownFieldPolicy = 'error') -> Self:
+        return cls._from_yaml(data, unknown=unknown)
 
-    def _read_yaml(self, data: str | bytes, *, unknown: UnknownFieldPolicy = 'error') -> None:
+    @classmethod
+    # The mixin's ParamSpec follows fromstring(); YAML adds a byte-only encoding option.
+    def frombytes(  # pyright: ignore[reportIncompatibleMethodOverride]
+        cls, data: bytes, /, *, encoding: str | None = None, unknown: UnknownFieldPolicy = 'error'
+    ) -> Self:
+        """Load YAML bytes, letting PyYAML detect the encoding by default."""
+        return cls._from_yaml(data if encoding is None else data.decode(encoding), unknown=unknown)
+
+    @classmethod
+    def _from_yaml(cls, data: str | bytes, *, unknown: UnknownFieldPolicy) -> Self:
+        result = cls()
         unknown = _UNKNOWN_POLICY.validate_python(unknown)
         root = yaml_nodes.compose(data)
         # compose never constructs objects, including for unknown/custom tags. Scalar
@@ -36,19 +43,23 @@ class YamlDoc(ModSave):
         if not isinstance(root, MappingNode):
             raise ValueError('Expected a save YAML mapping.')  # noqa: TRY004 - invalid file shape
         entries = yaml_nodes.mapping(root)
-        check_fields(entries, self.fields, path=type(self).__name__, unknown=unknown)
+        validate_fields(entries, result.fields, path=cls.__name__, unknown=unknown)
         root = MappingNode(
             root.tag,
-            [(key, value) for key, value in root.value if yaml_nodes.scalar(key) in self.fields],
+            [(key, value) for key, value in root.value if yaml_nodes.scalar(key) in result.fields],
         )
         # Every explicit YAML tag uses '!'. Normal game output needs no second
         # tree walk; tagged inputs retain only sparse tag/type/path metadata.
         tagged = b'!' in data if isinstance(data, bytes) else '!' in data
-        self._tags = tags.capture(root) if tagged else {}
-        self._read_root(root, unknown=unknown)
+        result._tags = tags.capture(root) if tagged else {}
+        result._read_root(root, unknown=unknown)
+        return result
 
     @abstractmethod
     def _read_root(self, root: MappingNode, *, unknown: UnknownFieldPolicy = 'error') -> None: ...
 
     def _dump(self, root: MappingNode) -> str:
         return yaml.serialize(tags.restore(root, self._tags))
+
+    @abstractmethod
+    def tostring(self) -> str: ...

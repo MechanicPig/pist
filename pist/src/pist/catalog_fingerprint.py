@@ -5,9 +5,10 @@ from hashlib import sha256
 
 from berries.game import content
 from berries.game.content import ContentPath
-from berries.game.map_data import open_map_entry
 from berries.game.maps import Map
 from berries.game.mods import InstalledMod
+
+_JOURNAL_REFS_VERSION = 1
 
 
 def _entry_fingerprint(entry: content.ContentEntry) -> str:
@@ -23,8 +24,8 @@ def _entry_fingerprint(entry: content.ContentEntry) -> str:
 
 def journal_fingerprint(map_file: Map) -> str:
     """Return a cheap source fingerprint for one concrete lobby map resource."""
-    with open_map_entry(map_file) as map_entry:
-        return _entry_fingerprint(map_entry)
+    with map_file.open() as map_entry:
+        return f'{_JOURNAL_REFS_VERSION}:{_entry_fingerprint(map_entry)}'
 
 
 def collab_journal_icon_fingerprint(mod: InstalledMod, maps: Iterable[ContentPath]) -> str:

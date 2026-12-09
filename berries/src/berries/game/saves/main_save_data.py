@@ -26,9 +26,13 @@ from .errors import ProgressConflictError
 from .mod_save_data import ModSaveData
 from .progress.assists import Assists
 from .progress.campaign import CampaignProgress
-from .progress.level import LevelProgress, UnresolvedLevelProgress
+from .progress.level import UnresolvedLevelProgress
 from .progress.map_ref import MapRef
-from .progress.members._level_index_state import IndexDelta, LevelIndexState
+from .progress.members._level_index_state import (
+    CombinedLevelIndexState,
+    IndexDelta,
+    LevelIndexState,
+)
 from .progress.members.campaign_members import CampaignMembers
 from .progress.members.level_index import CombinedLevelIndex
 from .progress.members.level_members import LevelMembers
@@ -37,12 +41,6 @@ from .progress.views import VanillaProgressView
 from .unknown import UnknownFieldPolicy
 
 _PROGRESS_FIELDS = frozenset((*vanilla_codec.FIELDS, *mods_codec.FIELDS, 'CurrentSession'))
-
-
-def _vanilla_levels() -> LevelMembers:
-    return LevelMembers(
-        (LevelProgress(sid, id=i) for i, sid in enumerate(VANILLA_SIDS)), name='Celeste'
-    )
 
 
 class MainSaveData(ModSaveData, elements=True):
@@ -95,7 +93,9 @@ class MainSaveData(ModSaveData, elements=True):
             element_encoder=lambda session: session_codec.current_element(session, vanilla=True),
         ),
     ] = None
-    _levels: InstanceOf[LevelMembers] = PrivateAttr(alias='levels', default_factory=_vanilla_levels)
+    _levels: InstanceOf[LevelMembers] = PrivateAttr(
+        alias='levels', default_factory=LevelMembers.vanilla
+    )
     _vanilla_view: VanillaProgressView = PrivateAttr(compare=False, copy=False)
     _flat_view: CombinedLevelIndex = PrivateAttr(compare=False, copy=False)
 
@@ -124,15 +124,13 @@ class MainSaveData(ModSaveData, elements=True):
         if self._levels.name != 'Celeste':
             raise ValueError('Vanilla members must belong to Celeste.')
         self._vanilla_view = VanillaProgressView(self)
-        super()._init_indexes()
-        self._flat_view = CombinedLevelIndex(self._mod_index_state)
+        active = CombinedLevelIndexState(self.campaigns, self.vanilla)
+        self._install_indexes(active)
+        self._flat_view = CombinedLevelIndex(active)
 
     @property
     def flat_levels(self) -> CombinedLevelIndex:
         return self._flat_view
-
-    def _create_active_state(self) -> LevelIndexState:
-        return LevelIndexState(self.campaigns, vanilla=self.vanilla)
 
     @classmethod
     def from_xml(
@@ -321,12 +319,21 @@ class MainSaveData(ModSaveData, elements=True):
         if value is None:
             self.vanilla_session = None
             self.mods.session = None
-        elif (value.sid, value.side) == self.current_map:
+            return
+        previous = self.session
+        if value is previous:
+            return
+        identity = value.sid, value.side
+        if previous is not None and (previous.sid, previous.side) == identity:
             if self.mods.has_session_data:
+                legacy = self.vanilla_session
+                if legacy is not None and (legacy.sid, legacy.side) == identity:
+                    self.vanilla_session = deepcopy(value)
                 self.mods.session = value
             else:
                 self.vanilla_session = value
         else:
+            legacy = deepcopy(value) if value.sid in VANILLA_SIDS else None
             self.mods.session = value
-            self.vanilla_session = deepcopy(value) if value.sid in VANILLA_SIDS else None
+            self.vanilla_session = legacy
             self.has_modded_save_data = True

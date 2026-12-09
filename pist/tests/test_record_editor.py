@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from sheet_factory import FakeSheet, make_sheet_fields
+from terminal_ui import click_button
 from textual.app import App
 from textual.widgets import Button, Checkbox, Input, Select, Static, TextArea
 
@@ -46,15 +47,15 @@ def test_date_picker_month_buttons_are_visible_and_clickable(size: tuple[int, in
             for button_id in ('date-picker-previous', 'date-picker-next'):
                 button = screen.query_one(f'#{button_id}', Button)
                 assert header.content_region.contains_region(button.region)
-            assert await pilot.click('#date-picker-next')
+            await click_button(pilot, '#date-picker-next')
             await pilot.pause()
             assert str(screen.query_one('#date-picker-month', Static).content) == '2027 年 1 月'
-            assert await pilot.click('#date-picker-previous')
+            await click_button(pilot, '#date-picker-previous')
             await pilot.pause()
             assert str(screen.query_one('#date-picker-month', Static).content) == '2026 年 12 月'
-            assert await pilot.click('#date-picker-next')
+            await click_button(pilot, '#date-picker-next')
             await pilot.pause()
-            assert await pilot.click('#date-picker-day-1')
+            await click_button(pilot, '#date-picker-day-1')
             await pilot.pause()
 
     asyncio.run(run())
@@ -87,7 +88,7 @@ def test_author_selection_includes_submitter_with_credits_and_deduplicates(submi
             assert submitter in str(screen.query_one('#record-author-1', Checkbox).label)
             await pilot.click('#record-author-0')
             await pilot.click('#record-author-1')
-            await pilot.click('#author-select-save')
+            await click_button(pilot, '#author-select-save')
             await pilot.pause()
 
     asyncio.run(run())
@@ -140,7 +141,7 @@ def test_route_notification_for_other_map_does_not_change_count(
                 f'#record-manual-{RECORD_FIELD_ORDER.index("主房间数")}', Input
             )
             assert control.value == '2'
-            assert await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
 
     asyncio.run(run())
@@ -242,7 +243,7 @@ def test_tags_use_one_line_input_and_preserve_individual_values(
             assert control.value == '"a,b",特殊'
             if edited is not None:
                 control.value = edited
-            assert await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
 
     asyncio.run(run())
@@ -406,21 +407,21 @@ def test_uncertain_add_recovery_requires_explicit_choice_and_preserves_protectio
                 await pilot.press('space', 'end', 'enter')
                 await pilot.pause()
                 assert target.value == 'candidate'
-                assert await pilot.click('#record-add-bind')
+                await click_button(pilot, '#record-add-bind')
             elif choice in ('retry', 'cancel-retry'):
-                await pilot.click('#record-add-retry')
+                await click_button(pilot, '#record-add-retry')
                 await pilot.pause()
                 assert isinstance(app.screen, RecordAddRetryScreen)
                 assert store.sheet_add_attempts(saved.local_id)
                 if choice == 'retry':
-                    await pilot.click('#record-add-retry-confirmed')
+                    await click_button(pilot, '#record-add-retry-confirmed')
                 else:
                     await pilot.press('escape')
                     await pilot.pause()
                     assert isinstance(app.screen, RecordAddRecoveryScreen)
                     await pilot.press('escape')
             else:
-                await pilot.click(f'#record-add-{choice}')
+                await click_button(pilot, f'#record-add-{choice}')
             result = await asyncio.wait_for(worker.wait(), timeout=5)
             if choice == 'bind':
                 assert result is True
@@ -461,23 +462,23 @@ def test_editing_resumes_normal_conflict_and_save_flow_after_recovery(
         async with app.run_test(size=(120, 40)) as pilot:
             worker = app.run_worker(controller.edit(saved, editor))
             await pilot.pause()
-            await pilot.click('#record-save-update')
+            await click_button(pilot, '#record-save-update')
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
             assert isinstance(app.screen, RecordAddRecoveryScreen)
             if bind:
                 app.screen.query_one('#record-add-target', Select).value = 'candidate'
                 await pilot.pause()
-                await pilot.click('#record-add-bind')
+                await click_button(pilot, '#record-add-bind')
                 await pilot.pause()
                 assert isinstance(app.screen, RecordConflictScreen)
-                await pilot.click('#record-conflict-local')
+                await click_button(pilot, '#record-conflict-local')
             else:
-                await pilot.click('#record-add-retry')
+                await click_button(pilot, '#record-add-retry')
                 await pilot.pause()
-                await pilot.click('#record-add-retry-confirmed')
+                await click_button(pilot, '#record-add-retry-confirmed')
             await pilot.pause()
             await asyncio.wait_for(worker.wait(), timeout=5)
             await asyncio.wait_for(controller.background_sync.wait(), timeout=5)
@@ -520,8 +521,8 @@ def test_storage_failure_is_visible_without_writing_remote_or_crashing_worker(
             worker = app.run_worker(controller.edit(record, editor))
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
-            await pilot.click('#record-confirm-save')
-            await worker.wait()
+            await click_button(pilot, '#record-confirm-save')
+            await asyncio.wait_for(worker.wait(), timeout=5)
             assert not isinstance(app.screen, RecordOfflineScreen)
         assert not controller.allow_offline
 
@@ -557,14 +558,14 @@ def test_cross_slot_save_adds_by_default_or_explicitly_overwrites_without_accumu
             if choice == 'update':
                 app.screen.query_one('#record-save-target', Select).value = saved.local_id
                 await pilot.pause()
-            await pilot.click(f'#record-save-{choice}')
+            await click_button(pilot, f'#record-save-{choice}')
             await pilot.pause()
             if choice == 'cancel':
                 assert store.matching_ids(record) == (saved.local_id,)
                 assert store.load(1) == saved
                 return
             assert isinstance(app.screen, RecordEditorScreen)
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
 
         latest = store.load(1 if choice == 'update' else 2)
@@ -601,10 +602,10 @@ def test_offline_consent_is_reused_only_within_current_controller(
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
             assert client.reads == 0
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
             assert isinstance(app.screen, RecordOfflineScreen)
-            await pilot.click('#record-offline-local')
+            await click_button(pilot, '#record-offline-local')
             await pilot.pause()
             assert store.sync_state(1) is RecordSyncState.PENDING
             assert controller.allow_offline
@@ -612,7 +613,7 @@ def test_offline_consent_is_reused_only_within_current_controller(
             app.run_worker(controller.edit(other, editor))
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
             new_controller = RecordEditorController(
                 app, store, client=client, source='source', manual_fields=()
@@ -652,19 +653,19 @@ def test_default_sync_rechecks_remote_changes_and_obeys_choice(
             app.run_worker(controller.edit(record, editor))
             await pilot.pause()
             assert isinstance(app.screen, RecordSaveModeScreen)
-            await pilot.click('#record-save-update')
+            await click_button(pilot, '#record-save-update')
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
             client.rows['target']['备注'] = [{'text': 'remote change'}]
             app.screen.query_one('#record-video-url', Input).value = 'https://example.com/video'
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
             assert isinstance(app.screen, RecordConflictScreen)
             assert client.writes == []
             assert store.load(1).video_url == 'https://example.com/video'
             assert store.sync_state(1) is RecordSyncState.PENDING
             assert store.sheet_links(1)[0].confirmed_values == values
-            await pilot.click(f'#record-conflict-{choice}')
+            await click_button(pilot, f'#record-conflict-{choice}')
             await pilot.pause()
             if choice in {'local', 'remote'}:
                 assert len(client.writes) == (1 if choice == 'local' else 0)
@@ -706,11 +707,11 @@ def test_schema_failure_permits_local_save_but_never_remote_write(
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
             assert client.reads == 0
-            assert await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await asyncio.wait_for(worker.wait(), timeout=5)
             await pilot.pause()
             assert isinstance(app.screen, RecordOfflineScreen)
-            await pilot.click(f'#{button}')
+            await click_button(pilot, f'#{button}')
             await pilot.pause()
             assert store.sync_state(1) is RecordSyncState.PENDING
             assert not controller.allow_offline
@@ -746,15 +747,15 @@ def test_existing_conflict_is_deferred_until_save_and_keeps_local_changes_withou
         async with app.run_test(size=(120, 40)) as pilot:
             app.run_worker(controller.edit(record, editor))
             await pilot.pause()
-            await pilot.click('#record-save-update')
+            await click_button(pilot, '#record-save-update')
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
             assert client.reads == 0
             app.screen.query_one('#record-video-url', Input).value = 'https://example.com/video'
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
             assert isinstance(app.screen, RecordConflictScreen)
-            await pilot.click('#record-conflict-only-local')
+            await click_button(pilot, '#record-conflict-only-local')
             await pilot.pause()
         assert store.load(1).video_url == 'https://example.com/video'
         assert store.sync_state(1) is RecordSyncState.PENDING
@@ -782,7 +783,7 @@ def test_new_record_defaults_to_sync_and_keeps_failed_submission_pending(
             app.run_worker(controller.edit(record, editor))
             await pilot.pause()
             assert isinstance(app.screen, RecordEditorScreen)
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
             await pilot.pause()
             assert len(client.writes) == 1 and client.writes[0][0] is None
             assert store.load(1).record_number == 1

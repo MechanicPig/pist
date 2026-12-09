@@ -3,11 +3,9 @@
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Self, overload
 
-from typing_extensions import Sentinel as sentinel
-
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 
-from ._level_index_state import CampaignOwner, LevelIndexState
+from ._level_index_state import CombinedLevelIndexState, LevelIndexState
 
 _MISSING = sentinel('_MISSING')
 
@@ -57,7 +55,7 @@ class LevelIndex(Mapping[str, LevelProgress]):
         self._state.campaigns.validate_ownership()
 
     def __delitem__(self, sid: str, /) -> None:
-        self.pop(sid)  # pyright: ignore[reportUnusedCallResult]
+        self.pop(sid)
 
     @overload
     def pop(self, sid: str, /) -> LevelProgress: ...
@@ -94,12 +92,9 @@ class LevelIndex(Mapping[str, LevelProgress]):
 class CombinedLevelIndex(LevelIndex):
     """Present vanilla levels before the active Mod index."""
 
-    def __init__(self, state: LevelIndexState) -> None:
+    def __init__(self, state: CombinedLevelIndexState) -> None:
         super().__init__(state)
-        vanilla = state.vanilla
-        if vanilla is None:
-            raise ValueError('Combined level index requires a vanilla binding.')
-        self._vanilla: CampaignOwner = vanilla
+        self._vanilla = state.vanilla
 
     def __len__(self) -> int:
         return len(self._vanilla.levels) + super().__len__()

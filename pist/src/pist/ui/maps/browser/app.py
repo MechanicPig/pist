@@ -30,11 +30,14 @@ from berries.entities.classification import (
     CollectedEntityRuleIssueStatus,
     map_mode_metadata,
 )
-from berries.game import campaigns, collab
-from berries.game.binmap import MapStringDecodeWarning, map_string_warnings
+from berries.game import campaigns
 from berries.game.content import MAPS_DIR, ContentPath
 from berries.game.levels import Level, LevelSide, MapKey
 from berries.game.localization import Localization, select_translation
+from berries.game.map_data.binary import (
+    MapStringDecodeWarning,
+    map_string_warnings,
+)
 from berries.game.maps import Map, ModMap, VanillaMap
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.rooms import room_key
@@ -306,7 +309,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
 
     def action_records(self) -> None:
         """Browse local records without reading the selected map or save."""
-        self.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        self.push_screen(
             RecordListScreen(
                 self._record_editor,
                 max_widths=self._record_list_max_widths,
@@ -322,10 +325,10 @@ class MapBrowserApp(RefreshableCssApp[None]):
     def _campaign_label(self, camp: campaigns.Campaign) -> Text:
         name = map_names.campaign_name(camp, self._dialogs, self._dialog_lang)
         label = Text(f'• {name}')
-        label.append(f'  ({camp.map_count} 图)', style='dim')  # pyright: ignore[reportUnusedCallResult]
+        label.append(f'  ({camp.map_count} 图)', style='dim')
         source_count = len(set(self._campaign_source_names(camp)))
         if source_count > 1:
-            label.append(f'  [{source_count} 个 Mod]', style='yellow')  # pyright: ignore[reportUnusedCallResult]
+            label.append(f'  [{source_count} 个 Mod]', style='yellow')
         return label
 
     def _campaign_source_names(self, camp: campaigns.Campaign) -> tuple[str, ...]:
@@ -345,7 +348,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
     def _campaign_collection_button(self, direction: int) -> campaign_list.CampaignListToggle:
         """Build one fixed-position control for moving between campaign collections."""
         button = campaign_list.CampaignListToggle(direction)
-        button.set_class(self._campaign_button_is_hidden(direction), '-hidden')  # pyright: ignore[reportUnusedCallResult]
+        button.set_class(self._campaign_button_is_hidden(direction), '-hidden')
         return button
 
     def _campaign_button_is_hidden(self, direction: int) -> bool:
@@ -357,7 +360,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
     def _update_campaign_collection_buttons(self) -> None:
         """Show only the fixed-position controls whose destination exists."""
         for button in self.query(campaign_list.CampaignListToggle):
-            button.set_class(self._campaign_button_is_hidden(button.direction), '-hidden')  # pyright: ignore[reportUnusedCallResult]
+            button.set_class(self._campaign_button_is_hidden(button.direction), '-hidden')
 
     @on(campaign_list.CampaignListToggle.Clicked)
     async def toggle_campaign_collection(
@@ -382,7 +385,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
             )
         )
         campaign_list_widget.index = 0
-        campaign_list_widget.focus()  # pyright: ignore[reportUnusedCallResult]
+        campaign_list_widget.focus()
         self.query_one(f'#{CAMPAIGN_LIST_TITLE_ID}', Static).update(self._campaign_collection_title)
         self._update_campaign_collection_buttons()
         self.query_one(f'#{DETAIL_ID}', Static).update(
@@ -415,7 +418,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
 
     def on_mount(self) -> None:
         self._save_switch_state(None if self._save_slot is None else self._save_slot.number, False)
-        self.call_after_refresh(self._start_collab_order_loading)  # pyright: ignore[reportUnusedCallResult]
+        self.call_after_refresh(self._start_collab_order_loading)
 
     @on(Button.Pressed, f'#{BROWSER_WARNINGS_BUTTON_ID}')
     async def show_browser_warnings(self) -> None:
@@ -520,11 +523,6 @@ class MapBrowserApp(RefreshableCssApp[None]):
             if id(override.replacement) in active_maps
         )
 
-    def _load_lobby_journal_refs(self, loaded_map: Map) -> collab.JournalRefs:
-        """Collect UI diagnostics while the cache resolves one lobby map."""
-        with self._map_string_warnings(loaded_map):
-            return self._data_stores.catalog.journal_refs(loaded_map)
-
     @on(collab_list.LobbyMapItem.ExpansionRequested)
     async def load_lobby_maps(self, event: collab_list.LobbyMapItem.ExpansionRequested) -> None:
         """Resolve and render the current lobby side only when it is expanded."""
@@ -572,7 +570,10 @@ class MapBrowserApp(RefreshableCssApp[None]):
                     self.notify(diagnostic, severity='warning')
             else:
                 try:
-                    refs = await asyncio.to_thread(self._load_lobby_journal_refs, loaded_map)
+                    with self._map_string_warnings(loaded_map):
+                        refs = await asyncio.to_thread(
+                            self._data_stores.catalog.journal_refs, loaded_map
+                        )
                 except (OSError, ValueError) as error:
                     self.notify(f'无法读取大厅日志：{error}', severity='warning')
                     return ()
@@ -654,10 +655,10 @@ class MapBrowserApp(RefreshableCssApp[None]):
         except (OSError, ValueError) as error:
             self.notify(f'无法保存大厅地图集：{error}', severity='error')
             return
-        self._lobby_campaign_cache.pop((lobby.sid, side), None)  # pyright: ignore[reportUnusedCallResult]
+        self._lobby_campaign_cache.pop((lobby.sid, side), None)
         self.notify(message)
         if not item.collapsed:
-            item.post_message(collab_list.LobbyMapItem.ExpansionRequested(item))  # pyright: ignore[reportUnusedCallResult]
+            item.post_message(collab_list.LobbyMapItem.ExpansionRequested(item))
 
     def _campaign_map_list(
         self,
@@ -706,7 +707,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         map_detail = self.query_one(f'#{MAP_DETAIL_ID}', Vertical)
         await map_detail.remove_children()
         await map_detail.mount(*self._map_widgets(self._selected_campaign))
-        self.call_after_refresh(self._start_collab_order_loading)  # pyright: ignore[reportUnusedCallResult]
+        self.call_after_refresh(self._start_collab_order_loading)
         self.query_one(f'#{DETAIL_SCROLL_ID}', VerticalScroll).scroll_home(immediate=True)
 
     async def _refresh_save_stats(self) -> None:
@@ -737,7 +738,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
             )
         elif event.button == RIGHT_MOUSE_BUTTON:
             item = event.item
-            self.push_screen(  # pyright: ignore[reportUnusedCallResult]
+            self.push_screen(
                 map_actions.MapActionScreen(
                     event.screen_x,
                     event.screen_y,
@@ -754,7 +755,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
             case map_actions.MapAction.PREVIEW:
                 self._start_map_preview(item.level, item.side)
             case map_actions.MapAction.EDIT_LOBBY if isinstance(item, collab_list.LobbyMapItem):
-                self.run_worker(  # pyright: ignore[reportUnusedCallResult]
+                self.run_worker(
                     self._edit_lobby_campaigns(item),
                     name='lobby-campaign-editor',
                     group='lobby-campaign-editor',
@@ -772,9 +773,11 @@ class MapBrowserApp(RefreshableCssApp[None]):
             self.notify('原版地图不支持创建本地初见记录。', severity='warning')
             return
         mod = active_map.mod
-        assert self._save_slot is not None
         save_slot = self._save_slot
-        record_source = self._record_source(level, side)
+        if save_slot is None:
+            self.notify('当前没有加载存档，不能创建初见记录。', severity='warning')
+            return
+        record_source = await self._record_source(level, side, save_slot)
         if record_source is None:
             return
         source, route = record_source
@@ -796,7 +799,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
                 try:
                     if self._entity_audit_store is None:
                         self._entity_audit_store = EntityAuditStore()
-                    await asyncio.to_thread(  # pyright: ignore[reportUnusedCallResult]
+                    await asyncio.to_thread(
                         self._entity_audit_store.collect_entities,
                         collected_issues_report(
                             issues_to_audit,
@@ -811,7 +814,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
                                 mod_name=mod.metadata_name,
                                 mod_file=str(mod.path),
                                 package=source.map_data.package,
-                                meta=map_mode_metadata(source.map_data.root),
+                                meta=dict(map_mode_metadata(source.map_data.root)),
                             ),
                         ).entities,
                     )
@@ -914,27 +917,28 @@ class MapBrowserApp(RefreshableCssApp[None]):
         tags = self._localization.get(f'{level.dialog_key}_collabcreditstags')
         return tags if tags is not None and tags.strip() else None
 
-    def _record_source(
-        self, level: Level, side: LevelSide
+    async def _record_source(
+        self, level: Level, side: LevelSide, save_slot: SaveProgress
     ) -> tuple[record_entities.MapEntityRecordSource, routes.MapRoute | None] | None:
         """Read one map and retain it while the user refreshes entity rules."""
         loaded_map = level[side]
-        map_info = loaded_map
-        try:
-            route = self._data_stores.routes.load(map_info.file_path.as_posix())
-            saved_stats = (
-                None if self._save_slot is None else self._save_slot.get_map_stats(level.sid, side)
+        saved_stats = save_slot.get_map_stats(level.sid, side)
+
+        def read() -> tuple[record_entities.MapEntityRecordSource, routes.MapRoute | None]:
+            route = self._data_stores.routes.load(loaded_map.file_path.as_posix())
+            source = record_entities.MapEntityRecordSource.from_map(
+                loaded_map,
+                frozenset() if saved_stats is None else saved_stats.collected_strawberries,
+                excluded_entities=frozenset() if route is None else route.excluded_entities,
             )
+            return source, route
+
+        try:
             with self._map_string_warnings(loaded_map):
-                source = record_entities.MapEntityRecordSource.from_map(
-                    loaded_map,
-                    frozenset() if saved_stats is None else saved_stats.collected_strawberries,
-                    excluded_entities=frozenset() if route is None else route.excluded_entities,
-                )
+                return await asyncio.to_thread(read)
         except ValueError as error:
             self.notify(f'无法读取地图实体统计：{error}', severity='warning')
             return None
-        return source, route
 
     def _session_in_progress(self, slot: SaveProgress, sid: str, side: LevelSide) -> bool:
         """Opt to skip invalid retained sessions and retain their diagnostic in the UI."""
@@ -1031,7 +1035,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
 
     def _start_map_preview(self, level: Level, side: LevelSide) -> None:
         """Start a read-only browser map preview without blocking the map browser."""
-        self.run_worker(  # pyright: ignore[reportUnusedCallResult]
+        self.run_worker(
             self._preview_map(level, side, initial_mode=MapPreviewMode.PREVIEW),
             name='map-preview',
             group='map-preview',
@@ -1042,7 +1046,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         self, level: Level, side: LevelSide, *, editor: records.RecordEditorScreen | None = None
     ) -> None:
         """Start an editable route preview without blocking the map browser."""
-        self.run_worker(  # pyright: ignore[reportUnusedCallResult]
+        self.run_worker(
             self._preview_map(level, side, initial_mode=MapPreviewMode.EDIT_ROUTE, editor=editor),
             name='route-editor',
             group='map-preview',
@@ -1063,11 +1067,13 @@ class MapBrowserApp(RefreshableCssApp[None]):
             return
         active_map = level[side]
         map_info = active_map
+        save_slot = self._save_slot
         try:
             classification_rules = load_entity_rule_layers()
             entrance_rules = load_map_entrance_rule_layers()
             with self._map_string_warnings(active_map):
-                layout = map_layout.MapLayout.from_map(
+                layout = await asyncio.to_thread(
+                    map_layout.MapLayout.from_map,
                     active_map,
                     entity_rules=classification_rules,
                     entrance_rules=entrance_rules,
@@ -1083,9 +1089,11 @@ class MapBrowserApp(RefreshableCssApp[None]):
             return
         first_clear_rooms: tuple[str, ...] = ()
         enders_blender_save: EndersBlenderSave | None = None
-        if self._save_reader is not None and self._save_slot is not None:
+        if self._save_reader is not None and save_slot is not None:
             try:
-                enders_blender_save = self._save_reader.load_first_clear(self._save_slot.number)
+                enders_blender_save = await asyncio.to_thread(
+                    self._save_reader.load_first_clear, save_slot.number
+                )
                 if enders_blender_save is not None:
                     stats = enders_blender_save.first_clear.get(room_key(level.sid, side))
                     first_clear_rooms = () if stats is None else tuple(stats.room_order)
@@ -1095,7 +1103,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
 
         def save_draft_route(route: routes.MapRoute) -> None:
             if editor is not None and editor in self.screen_stack:
-                editor.post_message(records.RecordEditorScreen.RouteSaved(route))  # pyright: ignore[reportUnusedCallResult]
+                editor.post_message(records.RecordEditorScreen.RouteSaved(route))
 
         try:
             await MapPreview(
@@ -1150,7 +1158,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         self.sub_title = (
             '' if number is None else f'存档 {number}' + (' · 加载中…' if loading else '')
         )
-        self.screen_stack[0].set_class(loading, 'save-loading')  # pyright: ignore[reportUnusedCallResult]
+        self.screen_stack[0].set_class(loading, 'save-loading')
         for item in self.query(map_list.MapItem):
             item.set_save_loading_number(number if loading else None)
 
@@ -1190,7 +1198,7 @@ async def browse_maps(
                 )
             )
             if isinstance(sheet_client, TencentSmartSheetClient):
-                await stack.enter_async_context(sheet_client)  # pyright: ignore[reportUnusedCallResult]
+                await stack.enter_async_context(sheet_client)
             await MapBrowserApp(
                 campaign_catalog,
                 diagnostics=diagnostics,

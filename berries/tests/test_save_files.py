@@ -5,7 +5,7 @@ from collections.abc import Callable
 from copy import copy, deepcopy
 from dataclasses import replace
 from fractions import Fraction
-from io import BytesIO
+from io import StringIO
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -22,11 +22,11 @@ from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
-from berries.game.saves.files.save import Save
 from berries.game.saves.rooms import RoomStats
 from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import (
+    BuiltinSave,
     complete_vanilla,
     get_map,
     parsed_session,
@@ -146,11 +146,11 @@ def test_invalid_collected_ids_prevent_file_commit(key: MapEntityID, mod_backup:
         if mod_backup
         else save_bytes(_main())
     )
-    stream = BytesIO(data)
+    stream = StringIO(data.decode('utf-8'))
     save = (
-        ModBackupSave.read(stream, strict=False)
+        ModBackupSave.fromstring(stream.getvalue(), strict=False)
         if mod_backup
-        else MainSave.read(stream, strict=False)
+        else MainSave.fromstring(stream.getvalue(), strict=False)
     )
     campaign = save.vanilla if isinstance(save, MainSave) else save.mods.campaigns['Pack']
     progress = require_map(next(iter(campaign.levels.values())).maps[LevelSide.A])
@@ -158,7 +158,7 @@ def test_invalid_collected_ids_prevent_file_commit(key: MapEntityID, mod_backup:
     progress.strawberries = {key}
     with pytest.raises(ValueError):
         save.write(stream)
-    assert stream.getvalue() == data
+    assert stream.getvalue() == data.decode('utf-8')
 
 
 def test_collected_ids_replace_members_and_preserve_xml_whitespace_and_unicode() -> None:
@@ -177,8 +177,8 @@ def test_collected_ids_replace_members_and_preserve_xml_whitespace_and_unicode()
 @pytest.mark.parametrize('session', (False, True))
 def test_unrepresentable_time_does_not_partially_write(bad: Duration, session: bool) -> None:
     data = save_bytes(_main())
-    stream = BytesIO(data)
-    main = MainSave.read(stream, strict=False)
+    stream = StringIO(data.decode('utf-8'))
+    main = MainSave.fromstring(stream.getvalue(), strict=False)
     if session:
         current = main.session
         assert current is not None
@@ -190,7 +190,7 @@ def test_unrepresentable_time_does_not_partially_write(bad: Duration, session: b
         progress.deaths = 9
     with pytest.raises(ValueError):
         main.write(stream)
-    assert stream.getvalue() == data
+    assert stream.getvalue() == data.decode('utf-8')
 
 
 @pytest.mark.parametrize('value', (float('nan'), float('inf'), -float('inf')))
@@ -198,10 +198,10 @@ def test_nonfinite_session_output_does_not_write_the_destination(value: float) -
     save = _main()
     assert save.session is not None
     save.session.dark_room_alpha = value
-    stream = BytesIO(b'original destination')
+    stream = StringIO('original destination')
     with pytest.raises(ValueError, match='finite'):
         save.write(stream)
-    assert stream.getvalue() == b'original destination'
+    assert stream.getvalue() == 'original destination'
 
 
 def test_totals_compare_numeric_values_without_rewriting_unchanged_text() -> None:
@@ -221,14 +221,14 @@ def test_totals_compare_numeric_values_without_rewriting_unchanged_text() -> Non
 @pytest.mark.parametrize('bad', (-1, True, 2**31))
 def test_invalid_global_counts_prevent_commit_without_rolling_back_memory(bad: int) -> None:
     data = save_bytes(_main())
-    stream = BytesIO(data)
-    main = MainSave.read(stream, strict=False)
+    stream = StringIO(data.decode('utf-8'))
+    main = MainSave.fromstring(stream.getvalue(), strict=False)
     main.time_played = Duration()
     main.deaths = bad
     with pytest.raises(ValueError):
         main.write(stream)
     assert main.deaths == bad and main.time_played == Duration()
-    assert stream.getvalue() == data
+    assert stream.getvalue() == data.decode('utf-8')
 
 
 def test_missing_totals_use_game_defaults_and_can_be_edited() -> None:
@@ -320,14 +320,14 @@ def test_session_edit_preserves_unchanged_text_and_can_restore_original_content(
 @pytest.mark.parametrize('codepoint', (0, 0x0B, 0xD800, 0xDFFF, 0xFFFE, 0xFFFF))
 def test_invalid_xml_room_prevents_commit(codepoint: int) -> None:
     data = save_bytes(_main())
-    stream = BytesIO(data)
-    main = MainSave.read(stream, strict=False)
+    stream = StringIO(data.decode('utf-8'))
+    main = MainSave.fromstring(stream.getvalue(), strict=False)
     session = main.session
     assert session is not None
     session.room, session.deaths = chr(codepoint), 4
     with pytest.raises(ValueError):
         main.write(stream)
-    assert stream.getvalue() == data
+    assert stream.getvalue() == data.decode('utf-8')
 
 
 @pytest.mark.parametrize(
@@ -358,14 +358,14 @@ def test_duplicate_respawn_children_are_ignored_only_when_nullable_position_is_n
         return
     main = _main(session=source)
     data = save_bytes(main)
-    stream = BytesIO(data)
-    edited = MainSave.read(stream, strict=False)
+    stream = StringIO(data.decode('utf-8'))
+    edited = MainSave.fromstring(stream.getvalue(), strict=False)
     session = edited.session
     assert session is not None
     session.deaths, session.respawn = 4, (1, 2)
     restored = read_save(MainSave, save_bytes(edited))
     assert restored.session is not None and restored.session.respawn == (1, 2)
-    assert restored.session.deaths == 4 and stream.getvalue() == data
+    assert restored.session.deaths == 4 and stream.getvalue() == data.decode('utf-8')
 
 
 def test_session_coordinate_edit_keeps_other_component_value() -> None:
@@ -406,10 +406,10 @@ def test_invalid_same_identity_second_session_prevents_file_commit() -> None:
         + SESSION.replace('Session', 'CurrentSession').replace('Deaths="3"', 'Deaths="bad"')
         + '</SaveData>'
     ).encode()
-    stream = BytesIO(data)
+    stream = StringIO(data.decode('utf-8'))
     with pytest.raises(ValueError):
-        MainSave.read(stream)
-    assert stream.getvalue() == data
+        MainSave.fromstring(stream.getvalue())
+    assert stream.getvalue() == data.decode('utf-8')
 
 
 def test_duplicate_snapshot_fields_are_rejected_when_loading() -> None:
@@ -623,9 +623,9 @@ def test_xml_bytes_honor_encoding_and_unicode_ignores_stale_declaration(encoding
     ),
 )
 def test_read_does_not_implicitly_encode(
-    monkeypatch: pytest.MonkeyPatch, save_type: type[Save], data: str
+    monkeypatch: pytest.MonkeyPatch, save_type: type[BuiltinSave], data: str
 ) -> None:
-    def unexpected_serialize(self: Save) -> str:
+    def unexpected_serialize(self: BuiltinSave) -> str:
         raise AssertionError('Reading must not encode the document.')
 
     with monkeypatch.context() as patch:
@@ -879,7 +879,9 @@ def test_collab_invalid_root_keys_are_rejected_when_parsed(data: str) -> None:
 
 @pytest.mark.parametrize('cls', (CollabUtils2Save, EndersBlenderSave))
 @pytest.mark.parametrize('data', ('[]', 'null', 'text', '{'))
-def test_bad_yaml_root_shapes_fail(cls: type[Save], data: str) -> None:
+def test_bad_yaml_root_shapes_fail(
+    cls: type[CollabUtils2Save | EndersBlenderSave], data: str
+) -> None:
     with pytest.raises(ValueError):
         read_save(cls, data)
 
@@ -908,10 +910,12 @@ def test_file_io_errors_keep_their_original_type(
 ) -> None:
     error = PermissionError('Denied')
 
-    def denied(file: str | Path, mode: str) -> BytesIO:
+    def denied(
+        file: str | Path, mode: str, *, encoding: str | None = None, newline: str | None = None
+    ) -> StringIO:
         raise error
 
-    monkeypatch.setattr('berries.text_doc.open', denied, raising=False)
+    monkeypatch.setattr('berries.file_io.open', denied, raising=False)
     with pytest.raises(PermissionError) as caught:
         MainSave.read(tmp_path / 'save')
     assert caught.value is error

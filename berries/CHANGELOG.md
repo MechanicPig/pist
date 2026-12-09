@@ -1,6 +1,38 @@
 # Berries 更新日志
 
-本文件记录 Berries 公共包的重要变更；Pist 应用的发布记录见 [Pist 更新日志](../CHANGELOG.md)。0.3.0 起独立记录发布说明；更早的变更保留在仓库历史和 Pist 更新日志中。
+本文件记录 Berries 公共包的重要变更；Pist 应用的发布记录见 [Pist 更新日志](../pist/CHANGELOG.md)。0.3.0 起独立记录发布说明；更早的变更保留在仓库历史和 Pist 更新日志中。
+
+## 未发布
+
+### 不兼容调整
+
+- `TextDocIOMixin.read()` 和 `write()` 接收路径、文本流或二进制流。默认按 UTF-8 解码字节并保留原换行。写路径或二进制流默认使用 UTF-8，也可指定 `encoding`。写二进制流返回字节数，写路径或文本流返回字符数。仅需序列化结果时使用 `tostring()`，需要字节时自行编码。
+- `MainSave` 和 `ModBackupSave` 的 XML 字节入口改为 `frombytes(data, encoding=None)`。使用 `tobytes(encoding)` 可生成带匹配编码声明的 XML 字节。
+- XML 存档的 `read()` 接收路径、文本流或二进制流。文本流使用已解码的内容，路径和二进制流从字节内容识别编码。
+- XML 存档的 `write()` 支持二进制流，并为显式指定编码的输出及带编码的文本流生成匹配的 XML 声明。
+- YAML 存档用 `fromstring()` 读取文本，用 `frombytes()` 读取字节。`read()` 和 `write()` 支持二进制流，路径和二进制流可显式指定 `encoding`。默认读取识别 BOM，默认写出使用 UTF-8。
+- 移除通用存档基类 `Save`。自定义 Mod 存档继承 `ModSave` 来声明文件名所需的模块名，并按需使用 `XmlFile`、`YamlFile` 或自行实现读取。通用文本读写由 `berries.text_doc_io.TextDocIOMixin` 提供。
+- 移除 `berries.containers`，派生键、身份和大小写折叠容器直接从 `collex` 导入，依赖版本要求为 `>=0.3.0,<0.4`。比较 Dialog 项与普通字典时，可以用 `.casefolded` 显式取得规范化映射。
+- BinaryPacker 的房间编排按原始房名索引。使用 `rooms.insert_before(anchor, room)` 插入，使用 `rooms[name] = room` 追加或替换，使用 `rooms.rename(old, new)` 在原位置改名。可编辑房间须有字符串类型的 `name`。
+
+- 移除 Map、Level 和 Campaign 的 `merge_*_progress()` 与 `overwrite_*_progress()` 快捷入口。改用对应的 `copy_*_progress(..., mode='merge')` 或 `copy_*_progress(..., mode='overwrite')`，可同时传入两端 Blender 存档。
+- `CampaignProgress.tostring()`、`LevelProgress.tostring()` 和 `MapProgress.tostring()` 统一返回 `str`。需要 UTF-8 字节时调用 `tostring().encode('utf-8')`，需要 XML 节点时调用 `to_xml()`。
+- Dialog 整理为 `berries.game.dialog` 包。`compose()` 和 `serialize()` 取代 `DialogFile`，`loads()` 和 `load_dir()` 取代旧的数据读取入口。节点可以直接编辑，语义改名会同步修改定义与引用。
+- Dialog 读取使用 `mode` 选择原始、规范化、引用展开或清理结果。默认清理用 LF 表示换行、FF 表示换页，两个分隔符可单独指定。定向改名使用 `rename()` 和 `rename_many()`，原地更新定义和引用节点，包括控制命令里的引用。不可变快照由调用方构造。
+- Dialog 按 Everest 的字符类别识别定义，并直接从右向左匹配控制命令。读取模式参数无效时抛出 `ValueError`。
+- `Catalog` 表示可变的多语言映射，冻结快照使用 `FrozenCatalog`。
+- Dialog 的方括号头像语法使用独立的 `PortraitDisplay` 节点。定义映射支持 `dump()` 和 `dumps()` 写出，也可直接用 `rename()` 或 `rename_many()` 原地替换定义与引用。
+
+### 新增
+
+- Dialog CST 保留注释、空白、命令拼法和重复定义。`load()`、`loads()` 和 `load_dir()` 支持读取原始定义。原版与启用 Mod 的定义合并后再展开引用，使引用可以读取最终覆盖值。
+- `MapData.transform()` 和 `MapElement.transform()` 支持编辑、删除及新增深层节点，由库重建受影响的父链。
+- 补充 [Everest 地图元数据说明](../docs/map-metadata.md)，记录外部 YAML、BIN 的字段位置、各面覆写条件和缺失值语义。
+
+### 修复
+
+- 地图名称解析和地图预览保留 Dialog 中显式留空的地图名，仅在缺少翻译时回退到路径名称。预览也保留调用方显式传入的空标题。
+- Dialog 展示文本支持一条正文中的多个独立引用，缺失引用与闭合循环的引用显示为 `[XXX]`。
 
 ## 0.4.0 — 2026-11-19
 

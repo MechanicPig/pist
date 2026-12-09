@@ -8,9 +8,9 @@ import pytest
 from aiohttp import ClientSession
 
 from berries.entities.rules import EntityRules
-from berries.game.binmap import ValueTag
 from berries.game.content import ContentPath
 from berries.game.levels import Level, LevelSide
+from berries.game.map_data.binary.reader import ValueTag
 from berries.game.maps import VanillaMap
 from berries.map_entrances import MapEntranceRules
 from berries.map_layout import MapLayout
@@ -92,7 +92,11 @@ def test_explicit_rules_survive_file_loading_and_two_navigation_steps(
     first = maps['Example/A']
     layout = MapLayout.from_map(first, entity_rules=entity_rules, entrance_rules=entrances)
     assert layout == MapLayout.from_path(
-        tmp_path, first.file_path, entity_rules=entity_rules, entrance_rules=entrances
+        tmp_path,
+        first.file_path,
+        entity_rules=entity_rules,
+        entrance_rules=entrances,
+        everest_room_tags=False,
     )
     assert layout.rooms[0].entities[0].kind == 'custom'
     assert layout.entrances[0].target_sid == 'Example/B'

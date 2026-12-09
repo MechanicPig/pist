@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 from berries.models import FrozenModel
 from berries.types import NonEmptyStr
 

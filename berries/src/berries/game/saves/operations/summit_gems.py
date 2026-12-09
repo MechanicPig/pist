@@ -70,7 +70,7 @@ def is_empty(
 ) -> bool:
     custom = _custom_values(communal, ids)
     if _VANILLA in keys and save.summit_gems is not None:
-        gems_codec.validate(save.summit_gems, nullable=True)
+        gems_codec.validate_summit_gems(save.summit_gems, nullable=True)
         if any(save.summit_gems):
             return False
     return custom is None or not custom.intersection(_selected(keys, ids))
@@ -86,7 +86,7 @@ def prepare_clear(
     custom = _custom_values(communal, ids)
     vanilla = save.summit_gems
     if _VANILLA in keys and vanilla is not None:
-        gems_codec.validate(vanilla, nullable=True)
+        gems_codec.validate_summit_gems(vanilla, nullable=True)
         vanilla = [False] * gems_codec.N_GEMS
     if custom is not None:
         selected = _selected(keys, ids)
@@ -120,8 +120,8 @@ def prepare_target(
         raise ProgressConflictError('Source and target CommunalHelper progress overlap.')
     vanilla = target.summit_gems
     if _VANILLA in source_keys:
-        gems_codec.validate(source.summit_gems, nullable=True)
-        gems_codec.validate(target.summit_gems, nullable=True)
+        gems_codec.validate_summit_gems(source.summit_gems, nullable=True)
+        gems_codec.validate_summit_gems(target.summit_gems, nullable=True)
         # The supported vanilla map owns all six positions, including a nullable
         # never-collected history. No Session fields or DoNotLoad IDs are derived.
         if exclusive and vanilla is not None and any(vanilla):

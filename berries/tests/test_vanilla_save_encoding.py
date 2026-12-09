@@ -1,7 +1,7 @@
 """Original-game array indexing and legacy/Everest session identity protocols."""
 
 from copy import deepcopy
-from io import BytesIO
+from io import StringIO
 
 import pytest
 from lxml import etree
@@ -111,10 +111,10 @@ def test_malformed_vanilla_layout_cannot_overwrite_a_destination(edit: str, stri
     else:
         levels.add(LevelProgress('Celeste/NotAnOriginalChapter'))
     before = tuple(levels.items())
-    output = BytesIO(b'original destination')
+    output = StringIO('original destination')
     with pytest.raises(BadProgressSave, match='VANILLA_SIDS order'):
         save.write(output)
-    assert output.getvalue() == b'original destination'
+    assert output.getvalue() == 'original destination'
     assert tuple(levels.items()) == before
     # Repair is explicit, not an implicit side effect of writing.
     save.install_campaigns((save, MainSave.fromstring(original).vanilla))

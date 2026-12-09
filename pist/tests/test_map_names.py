@@ -64,7 +64,7 @@ def test_application_campaign_labels_are_separate_from_public_localization() -> 
 def test_single_name_lookup_preserves_empty_side_formatting(side: LevelSide, name: str) -> None:
     level, _ = make_level_side(file_path='Maps/Example/Map.bin')
     dialogs = {'en': {level.dialog_key: name}}
-    expected = map_names.side_name(name, side) or map_names.fallback_name(level, side)
+    expected = map_names.side_name(name, side)
     assert map_names.display_name(level, side, dialogs, 'zh-cn') == expected
 
 
@@ -76,6 +76,29 @@ def test_isolated_preview_title_preserves_application_side_formatting() -> None:
     assert map_names.map_title(map_file, resolver.dialogs) == 'Target B'
     assert map_names.map_title(map_file, {}) == 'Example_Target B'
     assert map_names.map_title(map_file, {'en': {level.dialog_key: ''}}) == ' B'
+
+
+@pytest.mark.parametrize('preview_type', [PublicMapPreview, MapPreview])
+@pytest.mark.parametrize(
+    ('title', 'translation', 'expected'),
+    [('', 'Target', ''), (None, '', ''), (None, 'Target', 'Target')],
+)
+def test_preview_preserves_empty_title(
+    preview_type: type[PublicMapPreview | MapPreview],
+    title: str | None,
+    translation: str,
+    expected: str,
+) -> None:
+    level, side = make_level_side(file_path='Maps/Example/Target.bin')
+    preview = preview_type(
+        level[side],
+        MapLayout(()),
+        title=title,
+        dialogs={'en': {level.dialog_key: translation}},
+    )
+
+    response = asyncio.run(preview_request(preview, 'GET', 'state'))
+    assert asyncio.run(response.json())['title'] == expected
 
 
 def test_application_preview_qualifies_side_labels_without_changing_public_preview() -> None:

@@ -8,10 +8,10 @@ from typing import Literal
 
 import tomlkit
 import yaml
+from collex import FrozenCaseFoldSet
 from pydantic import Field, ValidationError, field_validator
 from tomlkit.exceptions import ParseError
 
-from berries.containers import FrozenCaseFoldSet
 from berries.models import ExternalModel, FrozenModel
 
 from . import maps

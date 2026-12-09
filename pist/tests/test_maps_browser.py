@@ -5,30 +5,32 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from struct import pack
-from threading import Event
+from threading import Event, get_ident
 from typing import Literal
 from zipfile import ZipFile
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from audit_factory import save_observation
 from catalog_factory import make_campaign_catalog
+from terminal_ui import click_button
 from textual.app import App
 from textual.containers import VerticalScroll
+from textual.pilot import Pilot
 from textual.widgets import Button, Checkbox, Input, Select, SelectionList, Static, TextArea
 from textual.widgets.text_area import Selection
 
 from berries import map_layout
-from berries.containers import CaseFoldDict
 from berries.entities.classification import CollectedEntityRuleIssue, CollectedEntityRuleIssueStatus
 from berries.entities.config import (
     load_default_entity_rules,
 )
 from berries.entities.rules import EntityRules
 from berries.game import collab as game_collab
-from berries.game.binmap import BinElement, BinMap, MapStringDecodeWarning
 from berries.game.campaigns import CampaignCatalog
 from berries.game.content import ContentPath
+from berries.game.dialog import key_from_map_file
 from berries.game.duration import Duration
 from berries.game.everest import Dependency, Version
 from berries.game.levels import (
@@ -37,7 +39,11 @@ from berries.game.levels import (
     assemble_mod_levels,
     local_sid_for_map_file,
 )
-from berries.game.map_data import MapDecodeObserver
+from berries.game.map_data import MapData, MapDecodeObserver, MapElement
+from berries.game.map_data.binary import (
+    MapStringDecodeWarning,
+    parse_map_bin,
+)
 from berries.game.maps import Map, ModMap
 from berries.game.mods import InstalledMod
 from berries.game.saves.files.main import MainSave
@@ -74,6 +80,7 @@ from pist.ui.maps.browser.campaign_list import CampaignListToggle
 from pist.ui.maps.browser.catalog import map_save_stats
 from pist.ui.maps.browser.collab_list import LobbyMapItem, SideLobbyMapItem
 from pist.ui.maps.browser.collab_order import maps_by_campaign_icon_order, maps_by_progress
+from pist.ui.maps.browser.map_actions import MapActionScreen
 from pist.ui.maps.browser.map_list import MapSideButton, SideMapItem
 from pist.ui.messages import MessageCard, MessagesScreen
 from pist.ui.records.controller import EditorFactory, RecordEditorController
@@ -113,6 +120,34 @@ async def _wait_for_save_switch(app: browser.MapBrowserApp) -> None:
     async with asyncio.timeout(2):
         while app.screen_stack[0].has_class('save-loading'):
             await asyncio.sleep(0.01)
+
+
+async def _wait_for_screen[T](app: App[None], expected: type[T], *, ready: str) -> T:
+    """Wait for the screen transition and its control, even across message queues."""
+    try:
+        async with asyncio.timeout(5):
+            while True:
+                screen = app.screen
+                if (
+                    isinstance(screen, expected)
+                    and screen.is_mounted
+                    and any(widget.is_mounted for widget in screen.query(ready))
+                ):
+                    return screen
+                await asyncio.sleep(0.01)
+    except TimeoutError as error:
+        raise AssertionError(
+            f'Expected {expected.__name__} with mounted {ready!r}; '
+            f'current screen is {type(app.screen).__name__}.'
+        ) from error
+
+
+async def _laid_out_map_item(pilot: Pilot[None]) -> browser.MapItem:
+    item = pilot.app.query_one(browser.MapItem)
+    async with asyncio.timeout(5):
+        while not item.region:
+            await pilot.pause()
+    return item
 
 
 def test_browser_uses_injected_catalog_without_loading_game_content(
@@ -366,8 +401,13 @@ def test_map_decode_warnings_are_retained_without_swallowing_other_warnings(
     )
 
     async def check() -> None:
+        loop_thread = get_ident()
+
         def read_layout(*_args: object, **_kwargs: object) -> MapLayout:
-            warnings.warn(MapStringDecodeWarning(13, b'M\xfcn'), stacklevel=1)
+            assert get_ident() != loop_thread
+            parse_map_bin(
+                b'\x0bCELESTE MAP\x03M\xfcn' + pack('<H', 1) + b'\x03Map' + pack('<HBH', 0, 0, 0)
+            )
             warnings.warn('unrelated', UserWarning, stacklevel=1)
             return MapLayout((MapRoom('room', 0, 0, 8, 8),))
 
@@ -428,16 +468,16 @@ def test_new_collected_variant_is_available_for_audit_before_refresh(
             raise OSError('Cannot write audit data')
 
         monkeypatch.setattr(audit, 'collect_entities', fail_collection)
-    entity = BinElement('strawberry', {'id': 509, 'moon': True, 'delay': 0.29999998211860657}, ())
-    room = BinElement('level', {'name': 'room'}, (BinElement('entities', {}, (entity,)),))
-    map_data = BinMap(
+    entity = MapElement('strawberry', {'id': 509, 'moon': True, 'delay': 0.29999998211860657}, ())
+    room = MapElement('level', {'name': 'room'}, (MapElement('entities', {}, (entity,)),))
+    map_data = MapData(
         'Example/Map',
-        BinElement(
+        MapElement(
             'Map',
             {},
             (
-                BinElement('levels', {}, (room,)),
-                BinElement('meta', {}, (BinElement('mode', {'HeartIsEnd': True}, ()),)),
+                MapElement('levels', {}, (room,)),
+                MapElement('meta', {}, (MapElement('mode', {'HeartIsEnd': True}, ()),)),
             ),
         ),
     )
@@ -514,7 +554,8 @@ def test_new_collected_variant_is_available_for_audit_before_refresh(
                     await asyncio.sleep(0.01)
             await pilot.pause()
             assert audit.occurrences('strawberry') == occurrences_before
-            audit.save_observation(
+            save_observation(
+                audit,
                 'strawberry',
                 variant.attrs,
                 ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -539,16 +580,16 @@ def test_new_collected_variant_is_available_for_audit_before_refresh(
 def test_record_editor_retains_warning_for_duplicate_map_entity_ids(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other_id: int
 ) -> None:
-    entities = BinElement(
+    entities = MapElement(
         'entities',
         {},
         (
-            BinElement('strawberry', {'id': 1}, ()),
-            BinElement('strawberry', {'id': other_id, 'moon': True}, ()),
+            MapElement('strawberry', {'id': 1}, ()),
+            MapElement('strawberry', {'id': other_id, 'moon': True}, ()),
         ),
     )
-    room = BinElement('level', {'name': 'room'}, (entities,))
-    map_data = BinMap('Test/Map', BinElement('Map', {}, (BinElement('levels', {}, (room,)),)))
+    room = MapElement('level', {'name': 'room'}, (entities,))
+    map_data = MapData('Test/Map', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
     rules = load_default_entity_rules()
     monkeypatch.setattr(
         'pist.records.entities.config.load_entity_rule_layers', lambda **kwargs: rules
@@ -572,8 +613,8 @@ def test_record_editor_retains_warning_for_duplicate_map_entity_ids(
 
     async def check() -> None:
         async with app.run_test() as pilot:
-            await pilot.double_click(app.query_one(browser.MapItem), offset=(3, 0))
-            assert isinstance(app.screen, browser.RecordEditorScreen)
+            await pilot.double_click(await _laid_out_map_item(pilot), offset=(3, 0))
+            await _wait_for_screen(app, browser.RecordEditorScreen, ready='#record-confirm-save')
             review = source.eval_rules()
             assert review.stats.count('strawberry') == review.stats.count('moonberry') == 1
             await pilot.pause()
@@ -637,8 +678,8 @@ class StubMapEntityRecordReview:
 class StubMapEntityRecordSource:
     load_review: Callable[[], StubMapEntityRecordReview]
     variant_review_loaders: list[VariantReviewLoader] = field(default_factory=list)
-    map_data: BinMap = field(
-        default_factory=lambda: BinMap('Example/Map', BinElement('Map', {}, ()))
+    map_data: MapData = field(
+        default_factory=lambda: MapData('Example/Map', MapElement('Map', {}, ()))
     )
 
     def eval_rules(
@@ -704,19 +745,22 @@ def test_browser_consolidates_startup_warnings_behind_a_summary_button() -> None
             button = app.query_one('#browser-warnings-button', Button)
             assert str(button.label) == '消息（2）'
 
-            await pilot.click(button)
+            await click_button(pilot, button)
 
-            assert isinstance(app.screen, MessagesScreen)
-            cards = list(app.screen.query('#loading-message-list MessageCard').results(MessageCard))
+            screen = await _wait_for_screen(app, MessagesScreen, ready='#loading-message-list')
+            cards = list(screen.query('#loading-message-list MessageCard').results(MessageCard))
             assert len(cards) == 2
             assert 'Broken.zip/Dialog/English.txt' in cards[0].text
             assert 'Unavailable.zip' in cards[1].text
             app.notify('运行时错误', severity='error', timeout=0.01)
-            await pilot.pause()
+            await _wait_for_screen(app, MessagesScreen, ready='#runtime-message-list MessageCard')
             assert str(button.label) == '消息（3）'
-            await pilot.click('#--content-tab-runtime-messages')
-            card = app.screen.query_one('#runtime-message-list MessageCard', MessageCard)
-            await pilot.click(card.query_one('.message-clear', Button))
+            assert await pilot.click('#--content-tab-runtime-messages')
+            card = screen.query_one('#runtime-message-list MessageCard', MessageCard)
+            await click_button(pilot, card.query_one('.message-clear', Button))
+            async with asyncio.timeout(5):
+                while not screen.query_one('#runtime-messages-empty').display:
+                    await pilot.pause()
             assert str(button.label) == '消息（2）'
 
     asyncio.run(check())
@@ -818,9 +862,9 @@ def test_dialog_author_path_heuristic_excludes_lobbies_and_gyms(
         metadata_version='1.0.0',
         collab_id='ExampleCollab',
         maps=[map_file],
+        dialogs={'en': {f'{key_from_map_file(map_file)}_author': 'Dialog Author'}},
     )
     level, side = _map_ref(mod, map_file)
-    mod.dialogs['en'] = CaseFoldDict({f'{level.dialog_key}_author': 'Dialog Author'})
     submission = GameBananaSubmission.model_validate(
         {
             'name': 'Example',
@@ -850,12 +894,15 @@ def test_dialog_author_path_heuristic_excludes_lobbies_and_gyms(
     async def check() -> None:
         async with app.run_test(size=(160, 55)) as pilot:
             await pilot.double_click(app.query_one(browser.MapItem), offset=(3, 0))
-            assert isinstance(app.screen, browser.RecordEditorScreen)
-            await pilot.click(app.screen.query_one(browser.RecordAuthorField))
+            editor = await _wait_for_screen(
+                app, browser.RecordEditorScreen, ready='RecordAuthorField'
+            )
+            await pilot.pause()
+            assert await pilot.click(editor.query_one(browser.RecordAuthorField))
             expected = (
                 browser.DialogAuthorSelectionScreen if use_dialog else browser.AuthorSelectionScreen
             )
-            assert isinstance(app.screen, expected)
+            await _wait_for_screen(app, expected, ready='Button')
 
     asyncio.run(check())
 
@@ -906,14 +953,19 @@ def test_record_ref_and_collab_tags_are_shown_in_their_own_fields(
     async def check() -> None:
         async with app.run_test(size=(160, 55)) as pilot:
             await pilot.double_click(app.query_one(browser.MapItem), offset=(3, 0))
-            assert isinstance(app.screen, browser.RecordEditorScreen)
-            assert app.screen.query_one('#record-ref-summary', RecordRefSummary).content == (
+            editor = await _wait_for_screen(
+                app, browser.RecordEditorScreen, ready='#record-ref-summary'
+            )
+            assert editor.query_one('#record-ref-summary', RecordRefSummary).content == (
                 '[b]简介[/b]\n适合初学者。 有进阶 路线。'
             )
-            assert any(widget.content == 'Beginner' for widget in app.screen.query(Static))
-            await pilot.double_click('#record-ref-summary')
-            assert isinstance(app.screen, browser.RecordRefScreen)
-            assert app.screen.query_one('#record-ref-content Static', Static).content == (
+            assert any(widget.content == 'Beginner' for widget in editor.query(Static))
+            await pilot.pause()
+            assert await pilot.double_click('#record-ref-summary')
+            reference = await _wait_for_screen(
+                app, browser.RecordRefScreen, ready='#record-ref-content Static'
+            )
+            assert reference.query_one('#record-ref-content Static', Static).content == (
                 '适合初学者。\n有进阶 路线。'
             )
 
@@ -937,9 +989,10 @@ def test_record_ref_opens_full_text_on_double_click() -> None:
     async def check() -> None:
         async with app.run_test() as pilot:
             app.push_screen(browser.RecordEditorScreen(record, reference=('简介', '完整介绍')))
+            await _wait_for_screen(app, browser.RecordEditorScreen, ready='#record-ref-summary')
             await pilot.pause()
-            await pilot.double_click('#record-ref-summary')
-            assert isinstance(app.screen, browser.RecordRefScreen)
+            assert await pilot.double_click('#record-ref-summary')
+            await _wait_for_screen(app, browser.RecordRefScreen, ready='#record-ref-content Static')
 
     asyncio.run(check())
 
@@ -970,10 +1023,15 @@ def test_record_author_value_reopens_its_source_selector() -> None:
     async def check() -> None:
         async with app.run_test() as pilot:
             app.push_screen(browser.RecordEditorScreen(record, author_source=submission))
+            editor = await _wait_for_screen(
+                app, browser.RecordEditorScreen, ready='RecordAuthorField'
+            )
             await pilot.pause()
-            await pilot.click(app.screen.query_one(browser.RecordAuthorField))
-            assert isinstance(app.screen, browser.AuthorSelectionScreen)
-            assert app.screen.query_one('#record-author-0', Checkbox).value
+            assert await pilot.click(editor.query_one(browser.RecordAuthorField))
+            authors = await _wait_for_screen(
+                app, browser.AuthorSelectionScreen, ready='#record-author-0'
+            )
+            assert authors.query_one('#record-author-0', Checkbox).value
 
     asyncio.run(check())
 
@@ -999,12 +1057,24 @@ def test_record_main_room_field_opens_route_editor() -> None:
             app.push_screen(
                 browser.RecordEditorScreen(record, edit_route=lambda: opened.append(None))
             )
-            await pilot.pause()
-            route_field = app.screen.query_one(browser.RecordRouteField)
+            screen = await _wait_for_screen(
+                app, browser.RecordEditorScreen, ready='RecordRouteField'
+            )
+            route_field = screen.query_one(browser.RecordRouteField)
             assert route_field.render() == '单击编辑路线'
-            route_field.scroll_visible(animate=False, force=True)
-            await pilot.pause()
-            await pilot.click(route_field)
+            async with asyncio.timeout(5):
+                while not route_field.region:
+                    await pilot.pause()
+                route_field.scroll_visible(animate=False, force=True, immediate=True)
+                while True:
+                    offset = route_field.region.offset
+                    if (
+                        offset in screen.size.region
+                        and screen.get_widget_at(*offset)[0] is route_field
+                    ):
+                        break
+                    await pilot.pause()
+            assert await pilot.click(route_field)
 
     asyncio.run(check())
     assert opened == [None]
@@ -1805,7 +1875,7 @@ def test_save_slot_shortcuts_redraw_selected_slot(tmp_path: Path) -> None:
     saves_dir.mkdir(parents=True)
     for number in (0, 2):
         MainSave().write(saves_dir / f'{number}.celeste')
-    reader = SaveProgressReader.from_game_dir(tmp_path / 'Celeste')
+    reader = SaveProgressReader(saves_dir)
     campaign_catalog = make_campaign_catalog(
         mods=[
             make_installed_mod(
@@ -1839,7 +1909,7 @@ def test_save_slot_switch_keeps_selected_campaign_list(tmp_path: Path) -> None:
     saves_dir.mkdir(parents=True)
     for number in (0, 1):
         MainSave().write(saves_dir / f'{number}.celeste')
-    reader = SaveProgressReader.from_game_dir(tmp_path / 'Celeste')
+    reader = SaveProgressReader(saves_dir)
     map_info = ContentPath('Maps/Test/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
@@ -2377,27 +2447,27 @@ def test_collected_entity_rule_review_controls_record_editing(
             entity_audit_store=EntityAuditStore(tmp_path / 'audit.sqlite3'),
         )
         async with app.run_test() as pilot:
-            map_item = app.query_one(browser.MapItem)
+            map_item = await _laid_out_map_item(pilot)
             expected_screen = (
                 browser.CollectedEntityRulesScreen if blocks_record else browser.RecordEditorScreen
             )
 
+            ready = '#collected-entity-rules-refresh' if blocks_record else '#record-confirm-save'
+
             async def wait_for_screen(expected_reviews: int) -> None:
                 async with asyncio.timeout(5):
-                    # push_screen makes the screen current before its children are mounted.
-                    # A refresh also replaces it with another screen of the same class.
-                    while not app.diagnostic_count and (
-                        not isinstance(app.screen, expected_screen)
-                        or not app.screen.is_mounted
-                        or review_count < expected_reviews
-                    ):
+                    # Refresh replaces the current screen with another of the same class.
+                    while not app.diagnostic_count and review_count < expected_reviews:
                         await asyncio.sleep(0.01)
+                if not app.diagnostic_count:
+                    await _wait_for_screen(app, expected_screen, ready=ready)
+                    await pilot.pause()
 
             await pilot.double_click(map_item)
             await wait_for_screen(1)
             assert isinstance(app.screen, browser.CollectedEntityRulesScreen) is blocks_record
             if blocks_record:
-                await pilot.click('#collected-entity-rules-refresh')
+                await click_button(pilot, '#collected-entity-rules-refresh')
                 await wait_for_screen(2)
                 assert isinstance(app.screen, browser.CollectedEntityRulesScreen)
                 assert source_load_count == 1
@@ -2474,11 +2544,9 @@ def test_refreshing_collected_entity_rules_resumes_record_editing(
             save_slot=save_slot,
         )
         async with app.run_test() as pilot:
-            await pilot.double_click(app.query_one(browser.MapItem))
-            assert isinstance(app.screen, browser.CollectedEntityRulesScreen)
-            await pilot.click('#collected-entity-rules-refresh')
-            await pilot.pause()
-            assert isinstance(app.screen, browser.RecordEditorScreen)
+            await pilot.double_click(await _laid_out_map_item(pilot))
+            await click_button(pilot, '#collected-entity-rules-refresh')
+            await _wait_for_screen(app, browser.RecordEditorScreen, ready='#record-confirm-save')
             assert source_load_count == 1
             assert review_count == 2
 
@@ -2589,12 +2657,13 @@ def test_map_preview_starts_in_preview_mode_without_implicit_save(
     async def check() -> None:
         app = browser.MapBrowserApp(campaign_catalog, data_stores=local_data)
         async with app.run_test() as pilot:
-            map_item = app.query_one(browser.MapItem)
+            map_item = await _laid_out_map_item(pilot)
             if trigger == 'shortcut':
                 await pilot.click(map_item)
                 await pilot.press('p')
             else:
                 await pilot.click(map_item, button=3)
+                await _wait_for_screen(app, MapActionScreen, ready='#map-action-preview')
                 await pilot.click('#map-action-preview')
             await asyncio.wait_for(started.wait(), timeout=10)
             previous_theme = app.theme
@@ -2648,9 +2717,9 @@ def test_vanilla_route_editor_starts_in_review_mode(
     async def check() -> None:
         app = browser.MapBrowserApp(campaign_catalog, data_stores=local_data)
         async with app.run_test() as pilot:
-            await pilot.click(app.query_one(browser.MapItem), button=3)
-            await pilot.click('#map-action-edit-route')
-            await started.wait()
+            await pilot.click(await _laid_out_map_item(pilot), button=3)
+            await click_button(pilot, '#map-action-edit-route')
+            await asyncio.wait_for(started.wait(), timeout=5)
             await pilot.pause()
 
     asyncio.run(check())
@@ -2765,11 +2834,17 @@ def test_collab_map_edits_multiple_dialog_authors_from_the_record(
     async def check() -> None:
         app = browser.MapBrowserApp(campaign_catalog, data_stores=local_data, save_slot=save_slot)
         async with app.run_test() as pilot:
-            await pilot.double_click(app.query_one(browser.MapItem))
-            assert isinstance(app.screen, browser.RecordEditorScreen)
-            await pilot.click(app.screen.query_one(browser.RecordAuthorField))
-            assert isinstance(app.screen, browser.DialogAuthorSelectionScreen)
-            text_area = app.screen.query_one(TextArea)
+            await pilot.double_click(await _laid_out_map_item(pilot))
+            editor = await _wait_for_screen(
+                app, browser.RecordEditorScreen, ready='RecordAuthorField'
+            )
+            author = editor.query_one(browser.RecordAuthorField)
+            await editor.wait_for_refresh()
+            await pilot.click(author)
+            dialog = await _wait_for_screen(
+                app, browser.DialogAuthorSelectionScreen, ready='TextArea'
+            )
+            text_area = dialog.query_one(TextArea)
             text_area.selection = Selection((0, 3), (0, 14))
             app.screen.query_one('#dialog-author-add', Button).press()
             await pilot.pause()
@@ -2785,9 +2860,9 @@ def test_collab_map_edits_multiple_dialog_authors_from_the_record(
             app.screen.query_one('#dialog-author-remove-0', Button).press()
             await pilot.pause()
             assert app.screen.query_one('#dialog-author-0', Input).value == 'Robert Jones'
-            await pilot.click('#dialog-author-save')
-            assert isinstance(app.screen, browser.RecordEditorScreen)
-            await pilot.click('#record-confirm-save')
+            await click_button(pilot, '#dialog-author-save')
+            await _wait_for_screen(app, browser.RecordEditorScreen, ready='#record-confirm-save')
+            await click_button(pilot, '#record-confirm-save')
 
     asyncio.run(check())
     record = local_data.records.load(1)
@@ -3031,7 +3106,7 @@ def test_page_keys_do_not_switch_save_slots(tmp_path: Path) -> None:
     app = browser.MapBrowserApp(
         make_campaign_catalog(mods=[], game_dir=tmp_path),
         data_stores=DataStores(tmp_path / 'local-data.sqlite3'),
-        save_reader=SaveProgressReader.from_game_dir(tmp_path),
+        save_reader=SaveProgressReader(saves_dir),
         save_slot=save_slot,
     )
 
@@ -3124,11 +3199,9 @@ def test_collab_map_list_orders_maps_and_reuses_cached_icons(
     async def map_order(app: browser.MapBrowserApp) -> list[str]:
         async with app.run_test(size=(100, 40)) as pilot:
             collab_list = app.query_one(browser.CollabMapList)
-            for _ in range(20):
-                await pilot.pause(0.05)
-                if not collab_list.has_class('is-loading'):
-                    break
-            assert not collab_list.has_class('is-loading')
+            async with asyncio.timeout(5):
+                while collab_list.has_class('is-loading') or collab_list.size.height <= 1:
+                    await pilot.pause()
             map_list = collab_list.query_one(browser.MapList)
             assert collab_list.size.height > 1
             return [item.file_path.as_posix() for item in map_list.query(browser.MapItem)]
@@ -3420,7 +3493,9 @@ def test_campaign_switch_replaces_the_detail_map_list() -> None:
         async with app.run_test(size=(100, 40)) as pilot:
             campaign_list = app.query_one(browser.CampaignList)
             campaign_list.index = 1
-            await pilot.pause()
+            async with asyncio.timeout(5):
+                while not any(item.file_path == maps[0] for item in app.query(browser.MapItem)):
+                    await pilot.pause()
             assert [item.file_path for item in app.query(browser.MapItem)] == [maps[0]]
 
     asyncio.run(check())

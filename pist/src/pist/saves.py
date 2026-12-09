@@ -142,8 +142,6 @@ class SaveProgressReader:
             for levels in (main.flat_levels, main.recycled_flat_levels):
                 for level in levels.values():
                     for side, progress in zip(LevelSide, level.maps, strict=False):
-                        if progress is None:
-                            continue
                         key = level.sid, side
                         if key not in stats:
                             stats[key] = MapStats.from_progress(progress, cassette=level.cassette)

@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
+from audit_factory import save_observation
 from pydantic import ValidationError
 
 from berries.entities.config import (
@@ -15,7 +16,7 @@ from berries.entities.rules import (
     EntityRules,
 )
 from berries.entities.serialization import entity_rules_toml
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 from pist.entities.audit import (
     AttrAuditStatus,
     AuditMapOccurrences,
@@ -69,7 +70,8 @@ def test_classification_evidence_preserves_scalar_types(
     store.save_attr_knowledge(
         'Example/Berry', '@meta.flag' if metadata else 'flag', AttrAuditStatus.AFFECTS_KIND
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         occurrences[0].attrs,
         ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -85,7 +87,8 @@ def test_classification_evidence_preserves_scalar_types(
     )
     assert store.rule_generation_result().incomplete_entities == ('Example/Berry',)
     for occurrence, kind in zip(occurrences, ('strawberry', 'moonberry'), strict=True):
-        store.save_observation(
+        save_observation(
+            store,
             'Example/Berry',
             occurrence.attrs,
             ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -132,7 +135,8 @@ def test_encountered_variants_accumulate_without_resetting_reviews(tmp_path: Pat
     assert not store.needs_variant_review('Example/Berry', old.attrs, {})
     assert store.collect_entities(additions.entities) == 0
     assert len(store.occurrences('Example/Berry')) == 2
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         new.attrs,
         ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -167,7 +171,8 @@ def test_classification_coverage_survives_equivalent_variants_and_rejects_confli
     store.collect_entities((AuditGroup(entity_name='Example/Berry', occurrences=(old, old_false)),))
     store.save_entity_knowledge('Example/Berry', EntityAuditStatus.ENTITY_CANDIDATE)
     for occurrence in (old, old_false):
-        store.save_observation(
+        save_observation(
+            store,
             'Example/Berry',
             occurrence.attrs,
             ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -206,7 +211,8 @@ def test_classification_coverage_survives_equivalent_variants_and_rejects_confli
     assert store.unreviewed_variant_count('Example/Berry') == 1
     assert store.needs_variant_review('Example/Berry', new_moon.attrs, new_source.meta)
     assert store.rule_candidates('Example/Berry') == ()
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         added_false.attrs,
         ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -328,7 +334,8 @@ def test_audit_store_preserves_raw_attributes_and_attribute_missingness(tmp_path
         ('moon', ((False, 1), (True, 1))),
         ('tempo', ((None, 1), (1, 1))),
     ]
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         {'moon': True},
         ObservationQuestion.PAUSE_MENU_COUNT,
@@ -336,7 +343,8 @@ def test_audit_store_preserves_raw_attributes_and_attribute_missingness(tmp_path
         kind='moonberry',
         evidence='游戏内测试',
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         {'moon': False, 'tempo': 1},
         ObservationQuestion.PAUSE_MENU_COUNT,
@@ -471,14 +479,16 @@ def test_generated_rule_layer_contains_only_complete_candidate_entities(
     store.save_entity_knowledge('Example/Berry', EntityAuditStatus.ENTITY_CANDIDATE)
     store.save_entity_knowledge('Example/Incomplete', EntityAuditStatus.ENTITY_CANDIDATE)
     store.save_attr_knowledge('Example/Berry', 'moon', AttrAuditStatus.AFFECTS_KIND)
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         {'moon': True},
         ObservationQuestion.ENTITY_CLASSIFICATION,
         ObservationStatus.CONFIRMED,
         kind='moonberry',
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         {'moon': False},
         ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -491,7 +501,7 @@ def test_generated_rule_layer_contains_only_complete_candidate_entities(
         lambda _: pytest.fail('Rule refresh must not aggregate navigation summaries.'),
     )
 
-    layer = store.generated_rule_layer()
+    layer = store.rule_generation_result().layer
 
     assert [rule.model_dump() for rule in layer.entities['Example/Berry'].rules] == [
         {
@@ -907,14 +917,16 @@ def test_non_collectible_variant_is_a_negative_rule_candidate_example(tmp_path: 
     store = EntityAuditStore(tmp_path / 'audit.sqlite3')
     store.import_report(report_path)
     store.save_attr_knowledge('Example/Heart', 'fake', AttrAuditStatus.AFFECTS_KIND)
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Heart',
         {'fake': False},
         ObservationQuestion.ENTITY_CLASSIFICATION,
         ObservationStatus.CONFIRMED,
         kind='end_level_heart',
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Heart',
         {'fake': True},
         ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -926,7 +938,7 @@ def test_non_collectible_variant_is_a_negative_rule_candidate_example(tmp_path: 
         RuleCandidate(EntityRule(kind=None, when={'fake': True}), 1),
     )
     store.save_entity_knowledge('Example/Heart', EntityAuditStatus.ENTITY_CANDIDATE)
-    generated = store.generated_rule_layer()
+    generated = store.rule_generation_result().layer
     assert generated.entities['Example/Heart'].rules[1].kind is None
     assert 'exclude' not in entity_rules_toml(generated)
     store.save_attr_knowledge(
@@ -980,14 +992,16 @@ def test_rule_candidates_keep_affecting_attributes_without_competing_kinds(tmp_p
     store = EntityAuditStore(tmp_path / 'audit.sqlite3')
     store.import_report(report_path)
     store.save_attr_knowledge('Example/Berry', 'moon', AttrAuditStatus.AFFECTS_KIND)
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         {'moon': False},
         ObservationQuestion.ENTITY_CLASSIFICATION,
         ObservationStatus.CONFIRMED,
         kind='strawberry',
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         {},
         ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -1069,7 +1083,8 @@ def test_rule_candidates_do_not_broaden_default_when_missing_is_confirmed(tmp_pa
         ({}, 'strawberry'),
     )
     for attrs, kind in observations:
-        store.save_observation(
+        save_observation(
+            store,
             'Example/Berry',
             attrs,
             ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -1123,7 +1138,8 @@ def test_map_metadata_is_preserved_and_can_distinguish_rule_candidates(tmp_path:
     store = EntityAuditStore(tmp_path / 'audit.sqlite3')
     store.import_report(report_path)
     store.save_attr_knowledge('Example/Heart', '@meta.HeartIsEnd', AttrAuditStatus.AFFECTS_KIND)
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Heart',
         {},
         ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -1131,7 +1147,8 @@ def test_map_metadata_is_preserved_and_can_distinguish_rule_candidates(tmp_path:
         kind='end_level_heart',
         meta={'HeartIsEnd': True},
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Heart',
         {},
         ObservationQuestion.ENTITY_CLASSIFICATION,

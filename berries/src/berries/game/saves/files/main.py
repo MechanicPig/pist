@@ -3,20 +3,18 @@
 from copy import deepcopy
 from typing import Self
 
-from lxml import etree
 from pydantic import ConfigDict
 
-from berries.game.saves.codecs.xml import tree as xml_tree
 from berries.game.saves.conflicts import CampaignConflictResolver, LevelConflictResolver
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.unknown import UnknownFieldPolicy
 from berries.model_behavior import PrivateAttr
 
-from .save import Save
+from .xml_file import XmlFile
 
 
-class MainSave(MainSaveData, Save):
+class MainSave(XmlFile, MainSaveData):
     """A complete main-save model with explicit, one-shot text/file I/O."""
 
     model_config = ConfigDict(extra='forbid', validate_by_name=True)
@@ -33,7 +31,7 @@ class MainSave(MainSaveData, Save):
     @classmethod
     def fromstring(
         cls,
-        data: str | bytes,
+        data: str,
         /,
         *,
         strict: bool = True,
@@ -41,11 +39,28 @@ class MainSave(MainSaveData, Save):
         on_level_conflict: LevelConflictResolver | None = None,
         unknown: UnknownFieldPolicy = 'error',
     ) -> Self:
-        root = xml_tree.parse(data).getroot()
-        if root.tag != 'SaveData':
-            raise ValueError('Expected SaveData XML root.')
         return cls.from_xml(
-            root,
+            cls._parse_root(data, 'SaveData'),
+            strict=strict,
+            on_campaign_conflict=on_campaign_conflict,
+            on_level_conflict=on_level_conflict,
+            unknown=unknown,
+        )
+
+    @classmethod
+    def frombytes(
+        cls,
+        data: bytes,
+        /,
+        *,
+        encoding: str | None = None,
+        strict: bool = True,
+        on_campaign_conflict: CampaignConflictResolver | None = None,
+        on_level_conflict: LevelConflictResolver | None = None,
+        unknown: UnknownFieldPolicy = 'error',
+    ) -> Self:
+        return cls.from_xml(
+            cls._parse_root(data, 'SaveData', encoding=encoding),
             strict=strict,
             on_campaign_conflict=on_campaign_conflict,
             on_level_conflict=on_level_conflict,
@@ -56,7 +71,3 @@ class MainSave(MainSaveData, Save):
         return super()._modded_save_data_for_output() or (
             self._mods_baseline is not None and self._mod_state() != self._mods_baseline
         )
-
-    def tostring(self) -> str:
-        """Serialize complete values without committing to a file or stream."""
-        return etree.tostring(self.to_xml(), encoding='unicode')

@@ -5,9 +5,9 @@ from copy import copy
 from operator import attrgetter
 from typing import TYPE_CHECKING, TypedDict
 
+from collex import KeyedDict
 from lxml import etree
 
-from berries.containers import KeyedDict
 from berries.game.saves.conflicts import (
     CampaignConflictResolver,
     LevelConflictContext,

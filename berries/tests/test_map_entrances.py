@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 from berries.map_entrances import (
     EntranceValue,
     MapEntranceRegion,

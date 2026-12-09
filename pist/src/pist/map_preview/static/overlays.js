@@ -91,7 +91,9 @@ export class MapOverlays {
     }
     const order = new Map();
     if (showRoute) {
-      state.firstClearRooms.forEach((name, index) => { if (!order.has(name)) order.set(name, index + 1); });
+      state.firstClearRooms.forEach((name, index) => {
+        if (name !== null && !order.has(name)) order.set(name, index + 1);
+      });
       ctx.strokeStyle = '#58d8ef';
       ctx.lineWidth = 2 / scale;
       ctx.setLineDash([5 / scale, 4 / scale]);

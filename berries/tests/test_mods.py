@@ -5,10 +5,10 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
+from collex import FrozenCaseFoldDict
 from pydantic import TypeAdapter, ValidationError
 
 from berries import GameInstallation
-from berries.containers import CaseFoldDict
 from berries.game.content import BadContentEntry, ContentEntry, ContentPath
 from berries.game.everest import ModMetadata, Version
 from berries.game.maps import MapFilePath, VanillaMap
@@ -25,7 +25,9 @@ from berries.game.mods import (
 MOD_SCAN_GAME_DATA_DIR = Path(__file__).parent / 'data' / 'mod_scan_game'
 
 
-def test_scanner_retains_valid_dialogs_after_decode_and_parse_failures(tmp_path: Path) -> None:
+def test_scan_keeps_raw_references_and_reports_decode_errors(
+    tmp_path: Path,
+) -> None:
     mods_dir = tmp_path / 'Mods'
     mods_dir.mkdir()
     with ZipFile(mods_dir / 'example.zip', 'w') as archive:
@@ -35,10 +37,12 @@ def test_scanner_retains_valid_dialogs_after_decode_and_parse_failures(tmp_path:
         archive.writestr('Dialog/Japanese.txt', 'TITLE=Kept')
     failures: list[ModScanError] = []
     report = ModScanner(tmp_path, on_error=failures.append).scan()
-    assert report.mods[0].dialogs == {'ja': {'title': 'Kept'}}
+    assert {lang: entries.casefolded for lang, entries in report.mods[0].dialogs.items()} == {
+        'fr': {'title': '{+TITLE}'},
+        'ja': {'title': 'Kept'},
+    }
     assert {error.file_path for error in failures} == {
         'Dialog/English.txt',
-        'Dialog/French.txt',
     }
     assert all(error.path.name == 'example.zip' for error in failures)
     assert all(error.stage == ModScanStage.DIALOG for error in failures)
@@ -130,13 +134,17 @@ def test_scanner_reads_enabled_zip_and_directory_mods(tmp_path: Path) -> None:
     assert [mod.metadata_name for mod in report.mods] == ['EnabledZip', 'DirectoryMod']
     assert isinstance(report.mods[0], ZipMod)
     assert isinstance(report.mods[1], DirMod)
-    assert report.disabled_filenames == ['disabled.zip']
-    assert report.disabled_mod_names == ['DisabledZip']
+    assert report.disabled_filenames == ('disabled.zip',)
+    assert report.disabled_mod_names == ('DisabledZip',)
     assert tuple(report.mods[0].map_files) == _paths('Maps/Test/0_Map.bin')
     assert tuple(report.mods[1].map_files) == _paths('Maps/Directory/0-Map.bin')
     assert report.mods[0].collab_id == 'TestCollab'
-    assert isinstance(report.mods[0].dialogs['en'], CaseFoldDict)
-    assert report.mods[0].dialogs == {
+    assert isinstance(report.mods[0].dialogs, frozendict)
+    assert isinstance(report.mods[0].dialogs['en'], FrozenCaseFoldDict)
+    assert report.mods[0].dialogs['en']['TEST_0_MAP'] == 'English Map'
+    with pytest.raises(ValidationError, match='frozen_instance'):
+        report.mods[0].map_files = ()  # pyright: ignore[reportAttributeAccessIssue]
+    assert {lang: entries.casefolded for lang, entries in report.mods[0].dialogs.items()} == {
         'en': {
             'test_0_map': 'English Map',
             'test_0_map_author': 'by Alice',
@@ -177,7 +185,7 @@ def test_scanner_all_packages_controls_dialog_reads_independently(
         'enabled.zip',
         'DirectoryMod',
     ]
-    assert all_mods.disabled_mod_names == enabled.disabled_mod_names == ['DisabledZip']
+    assert all_mods.disabled_mod_names == enabled.disabled_mod_names == ('DisabledZip',)
     assert [mod.filename for mod in all_mods.enabled_mods] == [mod.filename for mod in enabled.mods]
     assert bool(all_mods.mods[0].dialogs) == read_dialogs
     assert bool(all_mods.mods[1].dialogs) == read_dialogs
@@ -288,7 +296,9 @@ def test_scanner_silently_ignores_hidden_resources_but_not_hidden_mod_roots(
     mod = ModScanner(tmp_path).read_mod(path)
     assert mod is not None
     assert set(mod.map_files) == set(_paths('Maps/Visible/A.bin', 'Maps/Visible/A.extra.bin'))
-    assert mod.dialogs == {'en': {'title': 'Kept'}}
+    assert {lang: entries.casefolded for lang, entries in mod.dialogs.items()} == {
+        'en': {'title': 'Kept'}
+    }
     assert caplog.records == []
     # The generic content tree still exposes hidden entries; only loading filters them.
     with mod.open() as root:
@@ -340,7 +350,7 @@ def test_default_path_notices_use_logging_levels_without_aborting_scan(
         archive.writestr('Maps/Pack//Ignored.bin', b'ignored')
     caplog.set_level(logging.INFO, logger='berries.game.mods')
     mod = ModScanner(tmp_path).read_mod(archive_path)
-    assert mod is not None and mod.map_files == []
+    assert mod is not None and mod.map_files == ()
     assert [record.levelno for record in caplog.records] == [logging.INFO, logging.WARNING]
 
 
@@ -390,7 +400,7 @@ def test_scanner_preserves_all_metadata_entries_for_one_pkg(tmp_path: Path) -> N
         'PrimaryDependency',
         'SecondaryDependency',
     ]
-    assert report.disabled_mod_names == ['DisabledPrimary', 'DisabledSecondary']
+    assert report.disabled_mod_names == ('DisabledPrimary', 'DisabledSecondary')
 
 
 def test_scanner_matches_everest_whitelist_and_temporary_blacklist(tmp_path: Path) -> None:
@@ -414,7 +424,7 @@ def test_scanner_matches_everest_whitelist_and_temporary_blacklist(tmp_path: Pat
         'blacklisted.zip',
         'other.zip',
     ]
-    assert report.disabled_filenames == ['enabled.zip']
+    assert report.disabled_filenames == ('enabled.zip',)
 
     full_override = ModScanner(
         tmp_path / 'Celeste',
@@ -424,10 +434,10 @@ def test_scanner_matches_everest_whitelist_and_temporary_blacklist(tmp_path: Pat
     ).scan()
 
     assert [mod.filename for mod in full_override.mods] == ['blacklisted.zip']
-    assert full_override.disabled_filenames == [
+    assert full_override.disabled_filenames == (
         'enabled.zip',
         'other.zip',
-    ]
+    )
 
 
 def test_scanner_matches_everest_platform_and_archive_case_rules(tmp_path: Path) -> None:
@@ -551,8 +561,8 @@ def test_scanner_warns_but_keeps_a_disabled_mod_with_invalid_metadata(tmp_path: 
     report = ModScanner(tmp_path / 'Celeste', on_error=failures.append).scan()
 
     assert [mod.metadata_name for mod in report.mods] == ['Working']
-    assert report.disabled_filenames == ['broken.zip']
-    assert report.disabled_mod_names == []
+    assert report.disabled_filenames == ('broken.zip',)
+    assert report.disabled_mod_names == ()
     assert len(failures) == 1
     assert failures[0].path.name == 'broken.zip'
     assert failures[0].file_path == 'everest.yaml'
@@ -597,7 +607,7 @@ def test_scanner_warns_and_ignores_an_undecodable_dialog(tmp_path: Path) -> None
     failures: list[ModScanError] = []
     report = ModScanner(tmp_path / 'Celeste', on_error=failures.append).scan()
 
-    assert report.mods[0].dialogs == {}
+    assert {lang: entries.casefolded for lang, entries in report.mods[0].dialogs.items()} == {}
     assert failures[0].path.name == 'dialog.zip'
     assert failures[0].file_path == 'Dialog/English.txt'
 
@@ -804,7 +814,7 @@ def test_scanner_retains_collab_lobby_levelset_dialog_entries(tmp_path: Path) ->
 
     mod = ModScanner(tmp_path / 'Celeste').scan().mods[0]
 
-    assert mod.dialogs['en'] == {
+    assert mod.dialogs['en'].casefolded == {
         'modname_testcollab': 'Updater Name',
         'levelset_testcollab_0_lobbies': 'LevelSet Name',
         'testcollab_0_lobbies': 'Fallback Name',

@@ -153,8 +153,8 @@ class MapProgress:
         fields = self._output_fields()
         return fields.to_xml('AreaModeStats')
 
-    def tostring(self) -> bytes:
-        return etree.tostring(self.to_xml(), encoding='utf-8')
+    def tostring(self) -> str:
+        return etree.tostring(self.to_xml(), encoding='unicode')
 
     def berry_offset(self) -> int:
         return self._berry_offset

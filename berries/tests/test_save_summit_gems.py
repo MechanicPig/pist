@@ -52,8 +52,8 @@ def test_malformed_lengths_allow_lenient_inspection_but_not_writing(values: list
         etree.SubElement(node, 'boolean').text = str(value).lower()
     data = etree.tostring(root)
     with pytest.raises(BadProgressSave):
-        MainSave.fromstring(data)
-    save = MainSave.fromstring(data, strict=False)
+        MainSave.frombytes(data)
+    save = MainSave.frombytes(data, strict=False)
     assert save.summit_gems == values
     with pytest.raises(ValueError):
         save.tostring()
@@ -279,10 +279,11 @@ def test_whole_campaign_overwrite_removes_only_selected_target_only_gem_keys() -
     donor.summit_gems = {_GEM}
     extra = 'Pack/Extra/r/1'
     previous.summit_gems = {extra, _UNRELATED}
-    ops.overwrite_campaign_progress(
+    ops.copy_campaign_progress(
         source,
         target,
         'Pack',
+        mode='overwrite',
         goldenberry_ids={},
         custom_summit_gem_ids={**_IDS, ('Pack/Extra', LevelSide.A): {extra}},
         source_communal=donor,

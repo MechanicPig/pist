@@ -34,19 +34,22 @@ def test_public_modules_do_not_import_application_or_audit_modules() -> None:
 
 
 def test_raw_map_reader_does_not_depend_on_map_interpretation() -> None:
-    path = Path('berries/src/berries/game/map_data.py')
-    tree = ast.parse(path.read_text(encoding='utf-8'))
+    paths = sorted(Path('berries/src/berries/game/map_data').rglob('*.py'))
+    assert paths
     forbidden = ('berries.entities', 'berries.map_layout', 'berries.map_preview', 'pist')
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            module = _import_target(path, node)
-            assert not module.startswith(forbidden)
-            if module == 'berries':
-                assert not any(
-                    alias.name in {'entities', 'map_layout', 'map_preview'} for alias in node.names
-                )
-        elif isinstance(node, ast.Import):
-            assert not any(alias.name.startswith(forbidden) for alias in node.names)
+    for path in paths:
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                module = _import_target(path, node)
+                assert not module.startswith(forbidden)
+                if module == 'berries':
+                    assert not any(
+                        alias.name in {'entities', 'map_layout', 'map_preview'}
+                        for alias in node.names
+                    )
+            elif isinstance(node, ast.Import):
+                assert not any(alias.name.startswith(forbidden) for alias in node.names)
 
 
 def test_sheet_protocol_does_not_depend_on_personal_records_or_ui() -> None:

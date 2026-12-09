@@ -89,12 +89,12 @@ def test_legacy_session_is_compared_even_when_safe_session_is_selected() -> None
     safe = etree.fromstring(parsed_session('Pack/Map', LevelSide.A).tostring())
     safe.tag = 'CurrentSession_Safe'
     root.append(safe)
-    value = MainSave.fromstring(etree.tostring(root))
+    value = MainSave.frombytes(etree.tostring(root))
     other = deepcopy(value)
     assert value == other
     # Different legacy data must remain visible even behind identical safe data.
     node.set('Deaths', '1')
-    changed = MainSave.fromstring(etree.tostring(root))
+    changed = MainSave.frombytes(etree.tostring(root))
     assert changed != other
 
 

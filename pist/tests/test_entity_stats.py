@@ -14,8 +14,8 @@ from berries.entities.rules import (
     EntityRules,
     EntityRulesForId,
 )
-from berries.game.binmap import BinElement, BinMap
 from berries.game.duration import Duration
+from berries.game.map_data import MapData, MapElement
 from berries.map_entity_id import MapEntityID
 from pist.entity_stats import (
     EntityStatAggregation,
@@ -37,30 +37,30 @@ STAT_RULES = load_entity_stat_rules(SHARED_RULES)
 @pytest.mark.parametrize(
     ('other_entities', 'all_collected'),
     (
-        ((BinElement('strawberry', {'id': 1, 'moon': True}, ()),), False),
-        ((BinElement('goldenBerry', {'id': 1}, ()),), False),
-        ((BinElement('unknownEntity', {'id': 1}, ()),), False),
-        ((BinElement('cassette', {'id': 1}, ()),), False),
-        ((BinElement('strawberry', {'id': 1}, ()),), False),
-        ((BinElement('strawberry', {'id': 2, 'moon': True}, ()),), True),
-        ((BinElement('strawberry', {'id': 2}, ()),), True),
+        ((MapElement('strawberry', {'id': 1, 'moon': True}, ()),), False),
+        ((MapElement('goldenBerry', {'id': 1}, ()),), False),
+        ((MapElement('unknownEntity', {'id': 1}, ()),), False),
+        ((MapElement('cassette', {'id': 1}, ()),), False),
+        ((MapElement('strawberry', {'id': 1}, ()),), False),
+        ((MapElement('strawberry', {'id': 2, 'moon': True}, ()),), True),
+        ((MapElement('strawberry', {'id': 2}, ()),), True),
         (
             (
-                BinElement('unknownEntity', {'id': 99}, ()),
-                BinElement('unknownEntity', {'id': 99}, ()),
+                MapElement('unknownEntity', {'id': 99}, ()),
+                MapElement('unknownEntity', {'id': 99}, ()),
             ),
             True,
         ),
     ),
 )
 def test_completion_rejects_actual_instance_identity_collisions(
-    other_entities: tuple[BinElement, ...], all_collected: bool
+    other_entities: tuple[MapElement, ...], all_collected: bool
 ) -> None:
-    entities = BinElement(
-        'entities', {}, (BinElement('strawberry', {'id': 1}, ()), *other_entities)
+    entities = MapElement(
+        'entities', {}, (MapElement('strawberry', {'id': 1}, ()), *other_entities)
     )
-    room = BinElement('level', {'name': 'room'}, (entities,))
-    map_data = BinMap('Test', BinElement('Map', {}, (BinElement('levels', {}, (room,)),)))
+    room = MapElement('level', {'name': 'room'}, (entities,))
+    map_data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
     stats = map_entity_stats(map_data, entity_rules=SHARED_RULES, stat_rules=STAT_RULES)
     save = MapStats(
         Duration.from_dotnet_ticks(1 * 10_000),
@@ -78,9 +78,9 @@ def test_completion_rejects_actual_instance_identity_collisions(
 
 
 def test_one_instance_projected_into_multiple_statistics_is_not_a_collision() -> None:
-    entities = BinElement('entities', {}, (BinElement('strawberry', {'id': 1}, ()),))
-    room = BinElement('level', {'name': 'room'}, (entities,))
-    map_data = BinMap('Test', BinElement('Map', {}, (BinElement('levels', {}, (room,)),)))
+    entities = MapElement('entities', {}, (MapElement('strawberry', {'id': 1}, ()),))
+    room = MapElement('level', {'name': 'room'}, (entities,))
+    map_data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
     rules = EntityStatRules(
         stats={
             **STAT_RULES.stats,
@@ -110,9 +110,9 @@ def test_one_instance_projected_into_multiple_statistics_is_not_a_collision() ->
 
 
 def test_same_editor_id_in_different_rooms_is_not_a_collision() -> None:
-    entities = BinElement('entities', {}, (BinElement('strawberry', {'id': 1}, ()),))
-    rooms = tuple(BinElement('level', {'name': name}, (entities,)) for name in ('first', 'second'))
-    map_data = BinMap('Test', BinElement('Map', {}, (BinElement('levels', {}, rooms),)))
+    entities = MapElement('entities', {}, (MapElement('strawberry', {'id': 1}, ()),))
+    rooms = tuple(MapElement('level', {'name': name}, (entities,)) for name in ('first', 'second'))
+    map_data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, rooms),)))
     stats = map_entity_stats(map_data, entity_rules=SHARED_RULES, stat_rules=STAT_RULES)
     collected = frozenset({MapEntityID('first', 1), MapEntityID('second', 1)})
     assert stats.count('strawberry') == 2
@@ -157,15 +157,15 @@ def test_heart_absence_is_distinct_from_unresolved_or_conflicting_values(case: s
     )
     entities = {
         'absent': (),
-        'known': (BinElement('testEndHeart', {}, ()),),
-        'unmapped': (BinElement('testEndHeart', {}, ()),),
+        'known': (MapElement('testEndHeart', {}, ()),),
+        'unmapped': (MapElement('testEndHeart', {}, ()),),
         'conflict': (
-            BinElement('testEndHeart', {}, ()),
-            BinElement('testExtraHeart', {}, ()),
+            MapElement('testEndHeart', {}, ()),
+            MapElement('testExtraHeart', {}, ()),
         ),
     }[case]
-    room = BinElement('level', {'name': 'room'}, (BinElement('entities', {}, entities),))
-    map_data = BinMap('Test', BinElement('Map', {}, (BinElement('levels', {}, (room,)),)))
+    room = MapElement('level', {'name': 'room'}, (MapElement('entities', {}, entities),))
+    map_data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
     stat_rules = STAT_RULES
     if case == 'unmapped':
         heart = STAT_RULES.stats['heart'].model_copy(
@@ -191,8 +191,17 @@ def test_select_statistic_without_absent_value_keeps_missing_field() -> None:
     assert stats.record_values == {}
 
 
+def test_map_entity_stats_reads_supplied_mapping_and_defaults_to_empty() -> None:
+    counts = {'berries': 1}
+    stats = MapEntityStats(counts=counts)
+    assert stats.count('berries') == 1
+    counts['berries'] = 2
+    assert stats.count('berries') == 2
+    assert MapEntityStats().count('berries') == 0
+
+
 def test_absent_heart_survives_local_save_and_sheet_encoding(tmp_path: Path) -> None:
-    map_data = BinMap('Test', BinElement('Map', {}, ()))
+    map_data = MapData('Test', MapElement('Map', {}, ()))
     stats = map_entity_stats(map_data, entity_rules=SHARED_RULES, stat_rules=STAT_RULES)
     record = MapRecord.model_validate(
         {'created_at': datetime.now(UTC), 'map_name': 'Map', **stats.record_fields}
@@ -260,50 +269,50 @@ def test_personal_select_values_must_remain_inside_stat_kind_subtree() -> None:
 
 
 def test_map_entities_classifies_configured_entities_with_sources() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Test/Map',
-        root=BinElement(
+        root=MapElement(
             name='Map',
             attrs={},
             children=(
-                BinElement(
+                MapElement(
                     name='levels',
                     attrs={},
                     children=(
-                        BinElement(
+                        MapElement(
                             name='level',
                             attrs={'name': 'first_room'},
                             children=(
-                                BinElement(
+                                MapElement(
                                     name='entities',
                                     attrs={},
                                     children=(
-                                        BinElement(
+                                        MapElement(
                                             name='strawberry',
                                             attrs={'id': 1, 'x': 8, 'y': 16},
                                             children=(),
                                         ),
-                                        BinElement(
+                                        MapElement(
                                             name='strawberry',
                                             attrs={'id': 2, 'x': 16, 'y': 24, 'moon': True},
                                             children=(),
                                         ),
-                                        BinElement(
+                                        MapElement(
                                             name='goldenBerry',
                                             attrs={'id': 3, 'x': 24, 'y': 32},
                                             children=(),
                                         ),
-                                        BinElement(
+                                        MapElement(
                                             name='CollabUtils2/SilverBerry',
                                             attrs={'id': 4, 'x': 32, 'y': 40},
                                             children=(),
                                         ),
-                                        BinElement(
+                                        MapElement(
                                             name='cassette',
                                             attrs={'id': 5, 'x': 40, 'y': 48},
                                             children=(),
                                         ),
-                                        BinElement(
+                                        MapElement(
                                             name='ArphimigonHelper/HeartGem',
                                             attrs={'id': 6, 'x': 48, 'y': 56, 'endLevel': True},
                                             children=(),
@@ -341,30 +350,30 @@ def test_map_entities_classifies_configured_entities_with_sources() -> None:
 
 
 def test_map_entities_marks_ambiguous_heart_outcomes_for_review() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Test/Map',
-        root=BinElement(
+        root=MapElement(
             name='Map',
             attrs={},
             children=(
-                BinElement(
+                MapElement(
                     name='levels',
                     attrs={},
                     children=(
-                        BinElement(
+                        MapElement(
                             name='level',
                             attrs={'name': 'room'},
                             children=(
-                                BinElement(
+                                MapElement(
                                     name='entities',
                                     attrs={},
                                     children=(
-                                        BinElement(
+                                        MapElement(
                                             name='heartGem',
                                             attrs={'endLevel': True},
                                             children=(),
                                         ),
-                                        BinElement(
+                                        MapElement(
                                             name='heartGem',
                                             attrs={'endLevel': False},
                                             children=(),
@@ -395,25 +404,25 @@ def test_unstatistical_entity_remains_available_to_map_preview() -> None:
         kinds={'strawberry_seed': EntityKind(label='草莓籽', sprite='strawberry-seed.png')},
         entities={'strawberrySeed': EntityRulesForId(rules=(EntityRule(kind='strawberry_seed'),))},
     )
-    map_data = BinMap(
+    map_data = MapData(
         package='Test/Map',
-        root=BinElement(
+        root=MapElement(
             name='Map',
             attrs={},
             children=(
-                BinElement(
+                MapElement(
                     name='levels',
                     attrs={},
                     children=(
-                        BinElement(
+                        MapElement(
                             name='level',
                             attrs={'name': 'room'},
                             children=(
-                                BinElement(
+                                MapElement(
                                     name='entities',
                                     attrs={},
                                     children=(
-                                        BinElement(
+                                        MapElement(
                                             name='strawberrySeed',
                                             attrs={'x': 8, 'y': 16},
                                             children=(),

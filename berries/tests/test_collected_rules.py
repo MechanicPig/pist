@@ -9,32 +9,32 @@ from berries.entities.classification import (
     collected_entity_rule_issues,
 )
 from berries.entities.rules import EntityKind, EntityRule, EntityRules, EntityRulesForId
-from berries.game.binmap import AttrValue, BinElement, BinMap
+from berries.game.map_data import AttrValue, MapData, MapElement
 from berries.map_entity_id import MapEntityID
 
 
 def test_collected_entity_rule_issues_distinguish_unmatched_excluded_and_missing() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Test/Map',
-        root=BinElement(
+        root=MapElement(
             name='Map',
             attrs={},
             children=(
-                BinElement(
+                MapElement(
                     name='levels',
                     attrs={},
                     children=(
-                        BinElement(
+                        MapElement(
                             name='level',
                             attrs={'name': 'room'},
                             children=(
-                                BinElement(
+                                MapElement(
                                     name='entities',
                                     attrs={},
                                     children=(
-                                        BinElement(name='Known', attrs={'id': 1}, children=()),
-                                        BinElement(name='Excluded', attrs={'id': 2}, children=()),
-                                        BinElement(
+                                        MapElement(name='Known', attrs={'id': 1}, children=()),
+                                        MapElement(name='Excluded', attrs={'id': 2}, children=()),
+                                        MapElement(
                                             name='Unknown',
                                             attrs={'id': 3, 'moon': True},
                                             children=(),
@@ -79,17 +79,17 @@ def test_collected_entity_rule_issues_distinguish_unmatched_excluded_and_missing
 
 @pytest.mark.parametrize('outcome', ('matched', 'excluded', 'unmatched'))
 def test_collected_checks_keep_facts_and_return_detached_issues(outcome: str) -> None:
-    entity = BinElement('Berry', {'id': 1, 'moon': True}, ())
-    room = BinElement('level', {'name': 'room'}, (BinElement('entities', {}, (entity,)),))
+    entity = MapElement('Berry', {'id': 1, 'moon': True}, ())
+    room = MapElement('level', {'name': 'room'}, (MapElement('entities', {}, (entity,)),))
     metadata: dict[str, AttrValue] = {'HeartIsEnd': True}
-    map_data = BinMap(
+    map_data = MapData(
         'Test',
-        BinElement(
+        MapElement(
             'Map',
             {},
             (
-                BinElement('levels', {}, (room,)),
-                BinElement('meta', {}, (BinElement('mode', metadata, ()),)),
+                MapElement('levels', {}, (room,)),
+                MapElement('meta', {}, (MapElement('mode', metadata, ()),)),
             ),
         ),
     )

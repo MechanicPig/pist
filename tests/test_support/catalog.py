@@ -16,16 +16,16 @@ def make_catalog(
     mods: Sequence[InstalledMod],
     *,
     vanilla_maps: Iterable[Map] = (),
-    base_dialogs: Mapping[str, Mapping[str, str]] | None = None,
+    base: Mapping[str, Mapping[str, str]] | None = None,
     map_hider_rules: MapHiderRules | None = None,
 ) -> CampaignCatalog:
     """Bypass physical scanning, not the public loading or assembly workflow."""
     game_dir = Path('SyntheticCeleste')
-    report = ModScanReport(mods_dir=str(game_dir / 'Mods'), disabled_filenames=[], mods=list(mods))
+    report = ModScanReport(mods_dir=str(game_dir / 'Mods'), disabled_filenames=(), mods=tuple(mods))
     maps = tuple(vanilla_maps)
     with MonkeyPatch.context() as patch:
         patch.setattr(vanilla, 'load_maps', lambda _: maps)
-        patch.setattr(vanilla, 'load_dialogs', lambda *args, **kwargs: base_dialogs or {})
+        patch.setattr(vanilla, 'load_dialogs', lambda *args, **kwargs: base or {})
         return CampaignCatalog.from_game_dir(
             game_dir, scan_report=report, map_hider_rules=map_hider_rules
         )

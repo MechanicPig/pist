@@ -6,18 +6,19 @@ from operator import attrgetter
 from typing import TYPE_CHECKING, Self, overload
 from weakref import WeakSet
 
-from typing_extensions import Sentinel as sentinel
+from collex import KeyedOrderedDict
 
-from berries.containers import KeyedOrderedDict
 from berries.game.saves.errors import BadProgressSave
-from berries.game.saves.progress.level import campaign_name
+from berries.game.saves.progress.level import LevelProgress, campaign_name
+from berries.game.vanilla import VANILLA_SIDS
 
 from ._level_index_state import LevelIndexState
 
 if TYPE_CHECKING:
-    from berries.game.saves.progress.level import LevelProgress
+    from berries.game.saves.progress.campaign import CampaignProgress
+    from berries.game.saves.progress.views import VanillaProgressView
 
-    from ._level_index_state import CampaignOwner, IndexDelta
+    from ._level_index_state import IndexDelta
 
 type _Member = LevelProgress
 
@@ -51,6 +52,10 @@ class LevelMembers(Mapping[str, _Member]):
             self.validate_ownership()
 
     @classmethod
+    def vanilla(cls) -> Self:
+        return cls((LevelProgress(sid, id=i) for i, sid in enumerate(VANILLA_SIDS)), name='Celeste')
+
+    @classmethod
     def _from_decoded(cls, name: str, values: Iterable[_Member]) -> Self:
         """Assemble checked decoder input, retaining lenient ownership errors.
 
@@ -72,7 +77,7 @@ class LevelMembers(Mapping[str, _Member]):
             self.validate_member(value)
 
     def _prepare_replacement(
-        self, owner: CampaignOwner, replacement: LevelMembers
+        self, owner: CampaignProgress | VanillaProgressView, replacement: LevelMembers
     ) -> list[tuple[LevelIndexState, IndexDelta]]:
         """Validate replacement membership and preflight all related indexes."""
         if replacement.name != owner.name:

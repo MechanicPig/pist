@@ -11,6 +11,20 @@ from pist.__main__ import (
 from pist.settings import PistSettings, RecordListMaxWidths, SettingsStore
 
 
+def test_game_dir_setting_is_stable_across_working_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    game = tmp_path / 'game'
+    game.mkdir()
+    other = tmp_path / 'other'
+    other.mkdir()
+    store = SettingsStore(tmp_path / 'settings.json')
+    monkeypatch.chdir(tmp_path)
+    set_default_setting(store, 'game_dir', Path('game'))
+    monkeypatch.chdir(other)
+    assert default_game_dir(None, store.load()) == game
+
+
 @pytest.mark.parametrize('width', (0, -1, True, '20', 1.5))
 def test_record_list_widths_require_positive_integers(width: object) -> None:
     with pytest.raises(ValueError):

@@ -12,16 +12,16 @@ from pist.saves import SaveProgress
 
 
 def _add_line(text: Text, label: str, value: object) -> None:
-    text.append(f'{label}: ', style='bold')  # pyright: ignore[reportUnusedCallResult]
-    text.append(str(value))  # pyright: ignore[reportUnusedCallResult]
-    text.append('\n')  # pyright: ignore[reportUnusedCallResult]
+    text.append(f'{label}: ', style='bold')
+    text.append(str(value))
+    text.append('\n')
 
 
 def _alternate_name_lines(names: dict[str, str], lang: str, *, indent: str) -> Text:
     text = Text()
     display = localization.select_translation(names, lang)
     if lang != 'en' and (name := names.get('en')) is not None and name != display:
-        text.append(f'{indent}英文: {name}\n', style='dim')  # pyright: ignore[reportUnusedCallResult]
+        text.append(f'{indent}英文: {name}\n', style='dim')
     return text
 
 
@@ -48,11 +48,11 @@ def map_detail_lines(
     text = Text()
     loaded_map = level[side]
     map_info = loaded_map
-    text.append_text(  # pyright: ignore[reportUnusedCallResult]
+    text.append_text(
         _alternate_name_lines(map_names.localized_names(level, side, dialogs), lang, indent='  ')
     )
-    text.append(f'  来源: {source_name}\n', style='dim')  # pyright: ignore[reportUnusedCallResult]
-    text.append(f'  文件: {map_info.file_path}\n', style='dim')  # pyright: ignore[reportUnusedCallResult]
+    text.append(f'  来源: {source_name}\n', style='dim')
+    text.append(f'  文件: {map_info.file_path}\n', style='dim')
     text.rstrip()
     return text
 
@@ -63,11 +63,11 @@ def map_save_stats(sid: str, side: levels.LevelSide, save_slot: SaveProgress | N
     if save_slot is not None:
         stats = save_slot.get_map_stats(sid, side)
         if stats is None or not is_recorded(stats):
-            text.append(f'  存档 {save_slot.number}: 无记录', style='dim')  # pyright: ignore[reportUnusedCallResult]
+            text.append(f'  存档 {save_slot.number}: 无记录', style='dim')
         else:
             time_played = format(stats.time_played, GAME_TIMER_SECONDS_FORMAT)
             completed = '，已通关' if stats.completed else ''
-            text.append(  # pyright: ignore[reportUnusedCallResult]
+            text.append(
                 f'  存档 {save_slot.number}: 用时 {time_played}，死亡 {stats.deaths}{completed}',
                 style='green',
             )
@@ -90,7 +90,7 @@ def map_title(
     if name.casefold().endswith(suffix.casefold()):
         name = name[: -len(suffix)]
     text = Text(f'{marker}{name} ')
-    text.append(f'[{side.name}面]', style='bright_black')  # pyright: ignore[reportUnusedCallResult]
+    text.append(f'[{side.name}面]', style='bright_black')
     return text
 
 

@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from berries.entities import config, serialization
 from berries.entities import rules as entity_rules
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 
 SHARED_RULES = config.load_default_entity_rules()
 

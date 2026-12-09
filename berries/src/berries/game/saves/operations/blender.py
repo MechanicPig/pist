@@ -1,5 +1,6 @@
 """Validate and detach the exact Blender subset participating in a transfer."""
 
+from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass
 
@@ -14,10 +15,10 @@ from berries.game.saves.rooms import RoomStats
 class TransferData:
     keys: frozenset[str]
     overwrite: bool
-    first_clear: dict[str, RoomStats]
-    last_saved: dict[str, RoomStats]
-    room_names: dict[str, dict[str, str]]
-    room_colors: dict[str, dict[str, int]]
+    first_clear: Mapping[str, RoomStats]
+    last_saved: Mapping[str, RoomStats]
+    room_names: Mapping[str, dict[str, str]]
+    room_colors: Mapping[str, dict[str, int]]
 
 
 def _prepare_stats(stats: RoomStats) -> RoomStats:
@@ -125,8 +126,8 @@ def apply(
             for records in (target.first_clear, target.last_saved):
                 if key in records:
                     del records[key]
-            target.room_names.pop(key, None)  # pyright: ignore[reportUnusedCallResult]
-            target.room_colors.pop(key, None)  # pyright: ignore[reportUnusedCallResult]
+            target.room_names.pop(key, None)
+            target.room_colors.pop(key, None)
     for origin, destination, records in (
         (source.first_clear, target.first_clear, data.first_clear),
         (source.last_saved, target.last_saved, data.last_saved),
@@ -141,10 +142,10 @@ def apply(
     )
 
 
-def _copy_dict[T](
-    source: dict[str, dict[str, T]],
-    target: dict[str, dict[str, T]],
-    values: dict[str, dict[str, T]],
+def _copy_dict[VT](
+    source: dict[str, dict[str, VT]],
+    target: dict[str, dict[str, VT]],
+    values: Mapping[str, dict[str, VT]],
     *,
     remove_source: bool,
 ) -> None:

@@ -3,6 +3,7 @@
 import errno
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Never
 
@@ -187,14 +188,18 @@ def test_native_error_keeps_completed_operations_and_does_not_retry_or_roll_back
     source, target = SaveSlot(tmp_path / 'source', 0), SaveSlot(tmp_path / 'target', 6)
     _group(source, {'A': b'new A', 'B': b'new B'})
     _group(target, {'A': b'old A', 'B': b'old B', 'Stale': b'old leftover'})
-    original = shutil.move if move else shutil.copyfile
+    original_move = shutil.move
+    original_copy = shutil.copyfile
     attempts: list[str] = []
 
-    def fail_second(source: Path, destination: Path) -> None:
+    def fail_second(source: Path, destination: Path, **kwargs: Callable[..., object]) -> None:
         attempts.append(source.name)
         if source.name == '0-modsession-B.celeste':
             raise PermissionError('synthetic I/O failure')
-        original(source, destination)
+        if move:
+            original_move(source, destination, copy_function=kwargs['copy_function'])
+        else:
+            original_copy(source, destination)
 
     monkeypatch.setattr(shutil, 'move' if move else 'copyfile', fail_second)
     action = move_mod_sessions if move else copy_mod_sessions
@@ -203,6 +208,26 @@ def test_native_error_keeps_completed_operations_and_does_not_retry_or_roll_back
     assert attempts == ['0-modsession-A.celeste', '0-modsession-B.celeste']
     assert _read(target) == {'A': b'new A', 'B': b'old B', 'Stale': b'old leftover'}
     assert _read(source) == ({'B': b'new B'} if move else {'A': b'new A', 'B': b'new B'})
+
+
+@pytest.mark.parametrize('move', (False, True))
+def test_group_replacement_does_not_write_through_target_hard_link(
+    tmp_path: Path, move: bool
+) -> None:
+    source, target = SaveSlot(tmp_path, 0), SaveSlot(tmp_path, 6)
+    _group(source, {'Mod': b'incoming'})
+    unrelated = save_slot_path(target.saves_dir, target.number)
+    unrelated.write_bytes(b'unrelated data')
+    destination = mod_session_path(target.saves_dir, target.number, 'Mod')
+    os.link(unrelated, destination)
+
+    action = move_mod_sessions if move else copy_mod_sessions
+    action(source, target)
+
+    assert unrelated.read_bytes() == b'unrelated data'
+    assert destination.read_bytes() == b'incoming'
+    assert not destination.samefile(unrelated)
+    assert _read(source) == ({} if move else {'Mod': b'incoming'})
 
 
 @pytest.mark.parametrize('move', (False, True))
@@ -254,6 +279,9 @@ def test_native_move_cross_device_fallback_preserves_bytes(
     source, target = SaveSlot(tmp_path / 'source', 0), SaveSlot(tmp_path / 'target', 6)
     _group(source, {'M': b'\xff\x00no decoding'})
     _group(target, {'Stale': b'old'})
+    unrelated = save_slot_path(target.saves_dir, target.number)
+    unrelated.write_bytes(b'unrelated data')
+    os.link(unrelated, mod_session_path(target.saves_dir, target.number, 'M'))
 
     def cross_device(_source: Path, _destination: Path) -> Never:
         raise OSError(errno.EXDEV, 'synthetic cross-device rename')
@@ -262,6 +290,7 @@ def test_native_move_cross_device_fallback_preserves_bytes(
     move_mod_sessions(source, target)
     assert _read(source) == {}
     assert _read(target) == {'M': b'\xff\x00no decoding'}
+    assert unrelated.read_bytes() == b'unrelated data'
 
 
 def test_directory_symlink_alias_cannot_move_a_group_to_itself(tmp_path: Path) -> None:

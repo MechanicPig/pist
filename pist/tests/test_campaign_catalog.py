@@ -65,8 +65,9 @@ def test_application_catalog_formats_reserved_levelset_collision() -> None:
     ('content', 'stage'), [('[', 'parse'), ('HelperMapsToHide: 3', 'validate')]
 )
 def test_application_catalog_formats_hider_settings_failure(
-    tmp_path: Path, content: str, stage: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str, stage: str
 ) -> None:
+    monkeypatch.setenv('EVEREST_SAVEPATH', str(tmp_path))
     path = tmp_path / 'Saves' / 'ChroniaHelper' / 'MapHider.yaml'
     path.parent.mkdir(parents=True)
     path.write_text(content, encoding='utf-8')

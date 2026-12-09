@@ -39,10 +39,10 @@ class AuditSelect(Select[str]):
     """A string Select whose option overlay never scrolls its parent container."""
 
     def on_mouse_scroll_down(self, event: events.MouseScrollDown) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
 
     def on_mouse_scroll_up(self, event: events.MouseScrollUp) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
 
 
 class KindDeleteScreen(ModalScreen[bool]):
@@ -64,12 +64,10 @@ class KindDeleteScreen(ModalScreen[bool]):
         with Vertical(id='kind-delete-dialog'):
             yield Static('删除类别', classes='audit-section-title')
             text = Text()
-            text.append(f'删除 {self._label} ({self._kind})？\n\n')  # pyright: ignore[reportUnusedCallResult]
-            text.append(  # pyright: ignore[reportUnusedCallResult]
-                f'直接命中的 {self._rule_count} 条规则将改为父类别 {self._fallback}。\n'
-            )
-            text.append(f'{self._child_count} 个子类别也会提升到该父类别。\n')  # pyright: ignore[reportUnusedCallResult]
-            text.append('审计中的已确认类别会同步降级。', style='yellow')  # pyright: ignore[reportUnusedCallResult]
+            text.append(f'删除 {self._label} ({self._kind})？\n\n')
+            text.append(f'直接命中的 {self._rule_count} 条规则将改为父类别 {self._fallback}。\n')
+            text.append(f'{self._child_count} 个子类别也会提升到该父类别。\n')
+            text.append('审计中的已确认类别会同步降级。', style='yellow')
             yield Static(text)
             with Horizontal():
                 yield Button('取消', id='kind-delete-cancel')
@@ -77,11 +75,11 @@ class KindDeleteScreen(ModalScreen[bool]):
 
     @on(Button.Pressed, '#kind-delete-cancel')
     def cancel(self) -> None:
-        self.dismiss(False)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(False)
 
     @on(Button.Pressed, '#kind-delete-confirm')
     def confirm(self) -> None:
-        self.dismiss(True)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(True)
 
 
 class KindEditorScreen(ModalScreen[KindEdit | None]):
@@ -138,11 +136,11 @@ class KindEditorScreen(ModalScreen[KindEdit | None]):
 
     @on(Button.Pressed, '#new-kind-cancel')
     def cancel(self) -> None:
-        self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(None)
 
     @on(Button.Pressed, f'#{NEW_KIND_PARENT_ID}')
     def select_parent(self) -> None:
-        self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        self.app.push_screen(
             KindPickerScreen(
                 self._rules,
                 title='选择父类别',
@@ -175,7 +173,7 @@ class KindEditorScreen(ModalScreen[KindEdit | None]):
         except ValidationError as error:
             self.notify(str(error), severity='warning', markup=False)
             return
-        self.dismiss(KindEdit(name, definition))  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(KindEdit(name, definition))
 
 
 class KindContextScreen(ModalScreen[Literal['add', 'edit', 'delete'] | None]):
@@ -222,7 +220,7 @@ class KindContextScreen(ModalScreen[Literal['add', 'edit', 'delete'] | None]):
                 action = 'delete'
             case _:
                 action = None
-        self.dismiss(action)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(action)
 
 
 class KindPickerScreen(ModalScreen[str | None]):
@@ -253,7 +251,7 @@ class KindPickerScreen(ModalScreen[str | None]):
             tree.show_root = False
             tree.auto_expand = False
             add_kind_nodes(tree.root, self._rules)
-            tree.root.expand_all()  # pyright: ignore[reportUnusedCallResult]
+            tree.root.expand_all()
             yield tree
             if self._allow_blank:
                 yield Button('不设父类别', id='kind-picker-clear')
@@ -262,15 +260,15 @@ class KindPickerScreen(ModalScreen[str | None]):
     def select_kind(self, event: KindTree.KindConfirmed) -> None:
         if self.app.screen is not self:
             return
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
-        self.dismiss(event.kind)  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
+        self.dismiss(event.kind)
 
     @on(KindTree.ContextRequested)
     def open_context_menu(self, event: KindTree.ContextRequested) -> None:
         if self._save_kind is None:
             self.notify('当前类别仅供选择，不支持编辑。', severity='warning')
             return
-        self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        self.app.push_screen(
             KindContextScreen(self._rules, event.kind, allow_delete=self._delete_kind is not None),
             lambda action, kind=event.kind: self._run_context_action(kind, action),
         )
@@ -288,12 +286,12 @@ class KindPickerScreen(ModalScreen[str | None]):
             if self._rules.kinds[kind].parent is None:
                 self.notify('根类别没有可降级的父类别，不能删除。', severity='warning')
                 return
-            self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+            self.app.push_screen(
                 KindDeleteScreen(self._rules, kind),
                 lambda confirmed: self._delete_kind_result(kind, confirmed),
             )
             return
-        self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        self.app.push_screen(
             KindEditorScreen(
                 self._rules,
                 kind=kind if action == 'edit' else None,
@@ -315,7 +313,7 @@ class KindPickerScreen(ModalScreen[str | None]):
         parent = self._rules.kinds[kind].parent
         assert parent is not None
         self._rules = rules
-        self.dismiss(parent)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(parent)
 
     def _save_kind_result(self, result: KindEdit | None, previous_name: str | None) -> None:
         if result is None:
@@ -327,10 +325,10 @@ class KindPickerScreen(ModalScreen[str | None]):
         if rules is None:
             return
         self._rules = rules
-        self.dismiss(result.name)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(result.name)
 
     @on(Button.Pressed, '#kind-picker-clear')
     def clear_kind(self) -> None:
         if self.app.screen is not self:
             return
-        self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(None)

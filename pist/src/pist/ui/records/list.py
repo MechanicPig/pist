@@ -98,7 +98,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
 
     @on(RecordTable.ColumnResized)
     def resize_column(self, event: RecordTable.ColumnResized) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
         previous = self._max_widths
         self._max_widths = RecordListMaxWidths.model_validate(
             {**self._max_widths.model_dump(), event.key: event.width}
@@ -141,13 +141,13 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
         pending = self.query_one('#record-pending', Checkbox).value
         table = self.query_one(RecordTable)
         scroll_x, scroll_y = table.scroll_x, table.scroll_y
-        table.clear(columns=True)  # pyright: ignore[reportUnusedCallResult]
+        table.clear(columns=True)
         widths = self._max_widths.model_dump()
         for key, title in RECORD_COLUMNS.items():
             label = Text(title)
             label.truncate(widths[key] - 1, pad=True, overflow='ellipsis')
-            label.append('│')  # pyright: ignore[reportUnusedCallResult]
-            table.add_column(label, key=key, width=widths[key])  # pyright: ignore[reportUnusedCallResult]
+            label.append('│')
+            table.add_column(label, key=key, width=widths[key])
         self._visible_ids = []
         table.reorder_keys = frozenset(
             str(entry.record.local_id)
@@ -173,7 +173,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
             searchable = (*values, record.mod_metadata_name or '')
             if query and not any(query in value.casefold() for value in searchable):
                 continue
-            table.add_row(  # pyright: ignore[reportUnusedCallResult]
+            table.add_row(
                 *(display_cell(value, widths[key]) for key, value in zip(RECORD_COLUMNS, values)),
                 key=str(record.local_id),
             )
@@ -211,19 +211,19 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
 
     @on(DataTable.RowSelected)
     def select_record(self) -> None:
-        self.act_on_record(sync=False)  # pyright: ignore[reportUnusedCallResult]
+        self.act_on_record(sync=False)
 
     @on(Button.Pressed)
     def choose_action(self, event: Button.Pressed) -> None:
         match event.button.id:
             case 'record-list-edit':
-                self.act_on_record(sync=False)  # pyright: ignore[reportUnusedCallResult]
+                self.act_on_record(sync=False)
             case 'record-list-order':
-                self.adjust_order()  # pyright: ignore[reportUnusedCallResult]
+                self.adjust_order()
             case 'record-list-sync':
-                self.act_on_record(sync=True)  # pyright: ignore[reportUnusedCallResult]
+                self.act_on_record(sync=True)
             case 'record-list-sync-all':
-                self.sync_all()  # pyright: ignore[reportUnusedCallResult]
+                self.sync_all()
             case 'record-list-refresh':
                 self.reload_records()
             case 'record-list-back':
@@ -240,7 +240,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
         try:
             record = self.controller.store.load(local_id)
             if sync:
-                await self.controller.sync_record(record)  # pyright: ignore[reportUnusedCallResult]
+                await self.controller.sync_record(record)
             else:
                 await self.controller.edit_record(record, record_editor)
         except (RecordStorageError, ValueError) as error:
@@ -304,7 +304,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
                     await batch.abort()
                 else:
                     self.query_one('#record-list-summary', Static).update('正在提交编号并校验响应…')
-                    await batch.finish(self.controller.resolve_batch_conflict)  # pyright: ignore[reportUnusedCallResult]
+                    await batch.finish(self.controller.resolve_batch_conflict)
             confirmed = sum(
                 self.controller.store.sync_state(change.local_id) is RecordSyncState.SYNCED
                 for change in plan.changes
@@ -327,8 +327,8 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
     @on(RecordTable.RowMoveRequested)
     def move_row(self, event: RecordTable.RowMoveRequested) -> None:
         """Use stable row identities to open the same confirmation and sync workflow."""
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
-        self.adjust_order(  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
+        self.adjust_order(
             local_id=int(event.source_key), target_id=int(event.target_key), before=event.before
         )
 
@@ -337,7 +337,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
             self.notify('后台同步尚未结束，请完成后再返回。', severity='warning')
             return
         if not self._busy:
-            self.dismiss(self._saved_widths)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(self._saved_widths)
 
     @work(group='record-list-operation')
     async def sync_all(self) -> None:
@@ -376,7 +376,7 @@ class RecordListScreen(Screen[RecordListMaxWidths]):
                     await batch.abort()
                 else:
                     self.query_one('#record-list-summary', Static).update('正在批量提交并校验响应…')
-                    await batch.finish(self.controller.resolve_batch_conflict)  # pyright: ignore[reportUnusedCallResult]
+                    await batch.finish(self.controller.resolve_batch_conflict)
                 completed = sum(
                     self.controller.store.sync_state(id_) is RecordSyncState.SYNCED
                     for id_ in checked_ids

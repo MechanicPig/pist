@@ -111,7 +111,7 @@ class MapItem(ListItem):
         )
 
     def on_mount(self) -> None:
-        self.post_message(self.Mounted(self))  # pyright: ignore[reportUnusedCallResult]
+        self.post_message(self.Mounted(self))
 
     def set_save_loading_number(self, number: int | None) -> None:
         """Update the loading placeholder without exposing the previous slot's data."""
@@ -140,7 +140,7 @@ class MapItem(ListItem):
 
     def _update_save_stats(self, save_slot: SaveProgress | None) -> None:
         self._save_stats.update(map_save_stats(self.level.sid, self.side, save_slot))
-        self._save_stats.set_class(save_slot is None, 'no-save-slot')  # pyright: ignore[reportUnusedCallResult]
+        self._save_stats.set_class(save_slot is None, 'no-save-slot')
 
     def set_side(self, side: LevelSide, save_slot: SaveProgress | None) -> None:
         """Switch this row to another available side of the same map."""
@@ -160,7 +160,7 @@ class MapItem(ListItem):
         """Expose map-specific mouse gestures after ListItem handles selection."""
         screen_x = event.x if event.screen_x is None else event.screen_x
         screen_y = event.y if event.screen_y is None else event.screen_y
-        self.post_message(self.Clicked(self, event.button, event.chain, screen_x, screen_y))  # pyright: ignore[reportUnusedCallResult]
+        self.post_message(self.Clicked(self, event.button, event.chain, screen_x, screen_y))
 
 
 class MapSideButton(Static):
@@ -177,9 +177,9 @@ class MapSideButton(Static):
 
     @on(events.Click)
     def click(self, event: events.Click) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
         if event.button == LEFT_MOUSE_BUTTON:
-            self.post_message(self.Clicked(self.direction))  # pyright: ignore[reportUnusedCallResult]
+            self.post_message(self.Clicked(self.direction))
 
 
 class SideMapItem(MapItem):
@@ -209,7 +209,7 @@ class SideMapItem(MapItem):
             source_name_for,
             self._controls,
         )
-        self.add_class('side-map-item')  # pyright: ignore[reportUnusedCallResult]
+        self.add_class('side-map-item')
         self._update_buttons()
 
     @on(MapSideButton.Clicked)
@@ -221,8 +221,8 @@ class SideMapItem(MapItem):
             self._update_buttons()
 
     def _update_buttons(self) -> None:
-        self._previous.set_class(self._index == 0, '-hidden')  # pyright: ignore[reportUnusedCallResult]
-        self._next.set_class(self._index == len(self._sides) - 1, '-hidden')  # pyright: ignore[reportUnusedCallResult]
+        self._previous.set_class(self._index == 0, '-hidden')
+        self._next.set_class(self._index == len(self._sides) - 1, '-hidden')
 
     def refresh_stats(self, save_slot: SaveProgress | None) -> None:
         """Refresh the current side and retain its save slot for later side switches."""

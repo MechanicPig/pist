@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from sheet_factory import FakeSheet
+from sheet_factory import FakeSheet, observed_sheet_rows
 from sheet_factory import make_sheet_fields as fields
 
 from berries.game.duration import Duration
@@ -314,11 +314,11 @@ def test_partial_observation_preserves_other_rows(tmp_path: Path, record: MapRec
     )
     service = RecordSyncService(store, client, 'source')
     asyncio.run(service.read_snapshot())
-    before = store.sheet_snapshots(other.local_id)
+    before = observed_sheet_rows(store, other.local_id)
     client.rows['other']['备注'] = [{'text': 'Not queried'}]
     asyncio.run(service.check(saved))
     assert client.read_selections == [None, ('target',)]
-    assert store.sheet_snapshots(other.local_id) == before
+    assert observed_sheet_rows(store, other.local_id) == before
 
 
 def test_remote_change_during_editing_requires_renewed_consent_before_saving(

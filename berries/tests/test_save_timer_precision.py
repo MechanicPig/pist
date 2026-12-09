@@ -1,7 +1,5 @@
 """Game timers use 17 ms steps; wall-clock RTA retains independent precision."""
 
-from io import BytesIO
-
 import pytest
 from lxml import etree
 
@@ -32,10 +30,10 @@ def test_main_timer_precision_is_checked_only_on_strict_read(ticks: int, field: 
     xml = etree.tostring(root)
     if ticks % 170000:
         with pytest.raises(ValueError, match='17 ms'):
-            MainSave.fromstring(xml)
+            MainSave.frombytes(xml)
     else:
-        MainSave.fromstring(xml)
-    loose = MainSave.fromstring(xml, strict=False)
+        MainSave.frombytes(xml)
+    loose = MainSave.frombytes(xml, strict=False)
     restored = MainSave.fromstring(loose.tostring(), strict=False)
     assert restored.tostring() == loose.tostring()
 
@@ -50,8 +48,8 @@ def test_backup_nested_timers_receive_strict_policy(field: str) -> None:
     node.set(field, '1')
     xml = etree.tostring(root)
     with pytest.raises(ValueError, match=field):
-        ModBackupSave.fromstring(xml)
-    loose = ModBackupSave.fromstring(xml, strict=False)
+        ModBackupSave.frombytes(xml)
+    loose = ModBackupSave.frombytes(xml, strict=False)
     assert ModBackupSave.fromstring(loose.tostring(), strict=False).tostring() == loose.tostring()
 
 
@@ -103,7 +101,7 @@ def test_blender_checks_game_timer_but_never_rta(prefix: str, ticks: int) -> Non
             EndersBlenderSave.fromstring(data)
     else:
         EndersBlenderSave.fromstring(data)
-    loose = EndersBlenderSave.read(BytesIO(data.encode()), strict=False)
+    loose = EndersBlenderSave.frombytes(data.encode(), strict=False)
     records = loose.first_clear if prefix == 'firstClear' else loose.last_saved
     assert records['Pack/Map'].room_times['room'] == Duration.from_dotnet_ticks(ticks)
     assert records['Pack/Map'].room_rta_times['room'] == Duration.from_dotnet_ticks(13)

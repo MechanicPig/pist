@@ -110,7 +110,7 @@ class RecordSyncBatch:
                     break
                 assert latest.remote is not None and latest.remote.record_id is not None
                 if self.service.matches_remote(item.record, latest):
-                    await self.service.submit_checked(item.record, latest)  # pyright: ignore[reportUnusedCallResult]
+                    await self.service.submit_checked(item.record, latest)
                     assert item.record.local_id is not None
                     del self._updates[item.record.local_id]
                     continue

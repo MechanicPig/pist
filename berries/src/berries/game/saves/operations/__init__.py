@@ -18,15 +18,9 @@ from .transfer import TransferMode as TransferMode
 from .transfer import copy_campaign_progress as copy_campaign_progress
 from .transfer import copy_level_progress as copy_level_progress
 from .transfer import copy_map_progress as copy_map_progress
-from .transfer import merge_campaign_progress as merge_campaign_progress
-from .transfer import merge_level_progress as merge_level_progress
-from .transfer import merge_map_progress as merge_map_progress
 from .transfer import move_campaign_progress as move_campaign_progress
 from .transfer import move_level_progress as move_level_progress
 from .transfer import move_map_progress as move_map_progress
-from .transfer import overwrite_campaign_progress as overwrite_campaign_progress
-from .transfer import overwrite_level_progress as overwrite_level_progress
-from .transfer import overwrite_map_progress as overwrite_map_progress
 
 __all__ = [
     'DEFAULT_POEM_ID',
@@ -46,14 +40,8 @@ __all__ = [
     'is_empty_level_progress',
     'is_empty_map_progress',
     'is_in_progress',
-    'merge_campaign_progress',
-    'merge_level_progress',
-    'merge_map_progress',
     'move_campaign_progress',
     'move_level_progress',
     'move_map_progress',
-    'overwrite_campaign_progress',
-    'overwrite_level_progress',
-    'overwrite_map_progress',
     'restore_mod_progress',
 ]

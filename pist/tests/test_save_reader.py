@@ -1,8 +1,8 @@
 """Application save policy composes independent files and keeps deferred failures visible."""
 
 from collections.abc import Iterator
-from io import BytesIO
 from pathlib import Path
+from typing import Never
 
 import pytest
 from lxml import etree
@@ -45,10 +45,12 @@ def test_directory_io_failure_reaches_application_error_boundary(
 def test_file_io_failure_reaches_application_error_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first_clear: bool
 ) -> None:
-    def denied(file: str | Path, mode: str) -> BytesIO:
+    def denied(
+        file: str | Path, mode: str, *, encoding: str | None = None, newline: str | None = None
+    ) -> Never:
         raise PermissionError('Denied')
 
-    monkeypatch.setattr('berries.text_doc.open', denied, raising=False)
+    monkeypatch.setattr('berries.file_io.open', denied, raising=False)
     reader = SaveProgressReader(tmp_path)
     load = reader.load_first_clear if first_clear else reader.load
     with pytest.raises(ValueError, match='无法读取') as caught:

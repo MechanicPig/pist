@@ -104,6 +104,7 @@ test('canvas labels switch between room and cumulative time without changing lis
     tileRows() {}, respawn() {}, drawSprite: () => true };
   const viewport = { scale: 1, beginFrame() {} };
   const next = state();
+  next.firstClearRooms = ['start', null, 'end'];
   next.entrances = [{ room: 'end', x: 10, y: 20, width: 30, height: 40, targetTitle: 'target', available: true }];
   const geometry = new MapGeometry();
   geometry.load(next.rooms, next.entrances);
@@ -112,6 +113,7 @@ test('canvas labels switch between room and cumulative time without changing lis
   edit.load(next);
   overlays.draw({ state: next, mode: 'preview', edit, showRoute: true, showTime: true, timeMode: 'room' });
   assert.ok(texts.includes('00:02'));
+  assert.deepEqual(texts.filter(text => /^\d+$/.test(text)), ['1', '3']);
   assert.ok(texts.includes('target'));
   assert.ok(boxes.some(box => box.join(',') === '110,20,30,40'));
   texts.length = 0;

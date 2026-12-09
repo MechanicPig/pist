@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from typing import Final, TypeIs, overload
 
 from luaparser import ast
-from typing_extensions import Sentinel as sentinel
 
 UNKNOWN: Final = sentinel('UNKNOWN')
 
@@ -131,7 +130,7 @@ class _Evaluator:
             case ast.Return():
                 self._returns.extend(self.value(value) for value in stat.values)
             case ast.Call():
-                self.value(stat)  # pyright: ignore[reportUnusedCallResult]
+                self.value(stat)
 
     def _local_function(self, stat: ast.LocalFunction) -> None:
         if not isinstance(stat.name, ast.Name):
@@ -312,7 +311,7 @@ class _Evaluator:
                 self._statement(stat)
         for target in targets:
             if target not in saved:
-                self._values.pop(target, None)  # pyright: ignore[reportUnusedCallResult]
+                self._values.pop(target, None)
             else:
                 self._values[target] = saved[target]
 

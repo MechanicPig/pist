@@ -3,8 +3,6 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from berries.containers import CaseFoldDict
-
 from . import dialog
 from .content import (
     CONTENT_DIRNAME,
@@ -46,12 +44,16 @@ def load_maps(game_dir: Path) -> tuple[VanillaMap, ...]:
 
 
 def load_dialogs(
-    game_dir: Path, *, on_error: Callable[[dialog.DialogReadError], None] | None = None
-) -> dict[str, CaseFoldDict[str]]:
+    game_dir: Path,
+    *,
+    mode: dialog.LoadMode = 'cleaned',
+    on_error: Callable[[dialog.DialogReadError], None] | None = None,
+) -> dialog.Catalog:
     """Read original Dialog defaults; on_error may handle failures and allow partial results."""
     with DirContentEntry(game_dir / CONTENT_DIRNAME) as root:
-        return dialog.read_dialogs(
+        return dialog.load_dir(
             root / DIALOG_DIR,
+            mode=mode,
             encoding='utf-8',
             strict=True,
             on_error=on_error,

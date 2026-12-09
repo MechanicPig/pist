@@ -78,13 +78,13 @@ class RecordAddRecoveryScreen(ModalScreen[str | RecordAddRecoveryChoice | None])
             case 'record-add-bind':
                 target = self.query_one('#record-add-target', Select).value
                 if isinstance(target, str):
-                    self.dismiss(target)  # pyright: ignore[reportUnusedCallResult]
+                    self.dismiss(target)
             case 'record-add-retry':
-                self.dismiss(RecordAddRecoveryChoice.RETRY)  # pyright: ignore[reportUnusedCallResult]
+                self.dismiss(RecordAddRecoveryChoice.RETRY)
             case 'record-add-local':
-                self.dismiss(RecordAddRecoveryChoice.ONLY_LOCAL)  # pyright: ignore[reportUnusedCallResult]
+                self.dismiss(RecordAddRecoveryChoice.ONLY_LOCAL)
             case _:
-                self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+                self.dismiss(None)
 
 
 class RecordAddRetryScreen(ModalScreen[bool]):
@@ -108,4 +108,4 @@ class RecordAddRetryScreen(ModalScreen[bool]):
 
     @on(Button.Pressed)
     def choose(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == 'record-add-retry-confirmed')  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(event.button.id == 'record-add-retry-confirmed')

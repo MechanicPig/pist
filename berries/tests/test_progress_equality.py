@@ -42,13 +42,13 @@ def test_progress_values_compare_independently_and_are_unhashable(
 
 
 def test_ordered_level_maps_use_value_comparison_including_missing_entries() -> None:
-    value = LevelProgress('Pack/Map', [MapProgress(deaths=1), None])
+    value = LevelProgress('Pack/Map', [MapProgress(deaths=1), MapProgress()])
     other = deepcopy(value)
     assert value == other
     other.maps.reverse()
     assert value != other
     other.maps.reverse()
-    other.maps.append(None)
+    other.maps.append(MapProgress())
     assert value != other
     other.maps.pop()
     assert value == other

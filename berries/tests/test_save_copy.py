@@ -9,12 +9,12 @@ from berries.game.saves.files.communal_helper import CommunalHelperSave
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
-from berries.game.saves.files.save import Save
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.members.campaign_members import CampaignMembers
+from berries.text_doc_io import SupportsToString
 
 
 def test_domain_state_copies_without_file_api_and_keeps_live_indexes() -> None:
@@ -26,7 +26,7 @@ def test_domain_state_copies_without_file_api_and_keeps_live_indexes() -> None:
     assert shallow.mods.campaigns is data.mods.campaigns
     assert deep == data
     assert deep.mods is not data.mods
-    for name in ('read', 'fromstring', 'tostring', 'write'):
+    for name in ('read', 'fromstring', 'write'):
         assert not hasattr(data, name)
     assert shallow.flat_levels['Pack/Map'] is data.flat_levels['Pack/Map']
     assert deep.flat_levels['Pack/Map'] is deep.mods.campaigns['Pack'].levels['Pack/Map']
@@ -122,7 +122,7 @@ def test_deep_copy_rebuilds_active_and_recycled_indexes(
 
 
 @pytest.mark.parametrize('save_type', (CollabUtils2Save, EndersBlenderSave, CommunalHelperSave))
-def test_mod_saves_allow_standard_copy(save_type: type[Save]) -> None:
+def test_mod_saves_allow_standard_copy(save_type: type[SupportsToString]) -> None:
     save = save_type()
     for clone in (copy(save), deepcopy(save)):
         assert clone is not save

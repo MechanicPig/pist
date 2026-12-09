@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Self
 
-from .binmap import (
+from .content import ContentPath
+from .map_data import load_map_data
+from .map_data.binary import (
     MapStringDecodeWarning,
     map_string_warnings,
     parse_map_meta,
 )
-from .content import ContentPath
-from .map_data import load_map_data
 from .maps import Map, split_map_side_suffix
 from .mods import InstalledMod
 

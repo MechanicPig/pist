@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 
 type TypedAttrsKey = tuple[tuple[str, type[AttrValue | None], AttrValue | None], ...]
 

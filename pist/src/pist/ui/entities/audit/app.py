@@ -130,22 +130,20 @@ ATTR_STATUS_STYLES: Mapping[backend.AttrAuditStatus, str] = MappingProxyType(
 def _entity_option_label(summary: backend.EntityAuditSummary) -> Text:
     """Render one virtualized entity-navigation row."""
     text = Text(summary.entity_name, style='bold')
-    text.append(  # pyright: ignore[reportUnusedCallResult]
+    text.append(
         f' [{ENTITY_STATUS_LABELS[summary.status]}]',
         style=ENTITY_STATUS_STYLES[summary.status],
     )
-    text.append(f'\n{summary.occurrence_count} instances', style='dim')  # pyright: ignore[reportUnusedCallResult]
+    text.append(f'\n{summary.occurrence_count} instances', style='dim')
     if summary.variant_count is not None:
-        text.append(f' · {summary.variant_count} variants', style='dim')  # pyright: ignore[reportUnusedCallResult]
+        text.append(f' · {summary.variant_count} variants', style='dim')
     if summary.unreviewed_variant_count:
-        text.append(  # pyright: ignore[reportUnusedCallResult]
-            f' · {summary.unreviewed_variant_count} 个新变体待复核', style='dark_orange'
-        )
+        text.append(f' · {summary.unreviewed_variant_count} 个新变体待复核', style='dark_orange')
     if summary.status is backend.EntityAuditStatus.ENTITY_CANDIDATE:
         if summary.rules_complete is False:
-            text.append(' · 未完全覆盖', style='dark_orange')  # pyright: ignore[reportUnusedCallResult]
+            text.append(' · 未完全覆盖', style='dark_orange')
         elif summary.rules_complete is None:
-            text.append(' · 覆盖检查中', style='dim')  # pyright: ignore[reportUnusedCallResult]
+            text.append(' · 覆盖检查中', style='dim')
     return text
 
 
@@ -266,8 +264,8 @@ class EntityAuditApp(RefreshableCssApp[None]):
         )
 
     def on_mount(self) -> None:
-        self.query_one(f'#{ENTITY_FILTER_ID}', Input).focus()  # pyright: ignore[reportUnusedCallResult]
-        self.run_worker(self._load_rule_coverage(), group='audit-rule-coverage', exclusive=True)  # pyright: ignore[reportUnusedCallResult]
+        self.query_one(f'#{ENTITY_FILTER_ID}', Input).focus()
+        self.run_worker(self._load_rule_coverage(), group='audit-rule-coverage', exclusive=True)
 
     async def _load_rule_coverage(self) -> None:
         """Populate candidate coverage without blocking navigation or replacing newer edits."""
@@ -315,7 +313,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
         self.query_one(f'#{ENTITY_STATUS_ID}', Select).value = summary.status.value
         self._disable_attribute_controls()
         self._disable_observation_controls()
-        self.run_worker(  # pyright: ignore[reportUnusedCallResult]
+        self.run_worker(
             self._load_entity(entity_name),
             group='entity-audit-detail',
             exclusive=True,
@@ -419,7 +417,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
         """Open map and room counts without adding another main-page scroll area."""
         if self._selected_entity is not None:
             entity_name = self._selected_entity.entity_name
-            self.run_worker(  # pyright: ignore[reportUnusedCallResult]
+            self.run_worker(
                 self._load_occurrences(entity_name, label=entity_name),
                 group='entity-audit-occurrences',
                 exclusive=True,
@@ -435,7 +433,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
         label = _attrs_text(group.attrs)
         if group.meta:
             label = f'{label} · {_meta_text(group.meta)}'
-        self.run_worker(  # pyright: ignore[reportUnusedCallResult]
+        self.run_worker(
             self._load_occurrences(
                 entity_name,
                 group.variants,
@@ -456,7 +454,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
         preview = None
         if self._game_dir is not None:
             preview = lambda data: self._start_occurrence_preview(entity_name, data, variants)
-        self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        self.app.push_screen(
             OccurrenceScreen(
                 label,
                 maps,
@@ -472,7 +470,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
         variants: tuple[backend.EntityVariant, ...] | None,
     ) -> None:
         """Keep the audit TUI responsive while a read-only browser preview is open."""
-        self.run_worker(  # pyright: ignore[reportUnusedCallResult]
+        self.run_worker(
             self._preview_occurrences(entity_name, occurrences, variants),
             name='entity-audit-map-preview',
             group='entity-audit-map-preview',
@@ -545,7 +543,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
         control_id = event.button.id
         if not isinstance(control_id, str) or control_id not in self._kind_values:
             return
-        self.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        self.push_screen(
             KindPickerScreen(
                 self._rules,
                 save_kind=(
@@ -741,11 +739,11 @@ class EntityAuditApp(RefreshableCssApp[None]):
         scroll = entities.scroll_offset
         if highlight is None and entities.highlighted is not None:
             highlight = entities.get_option_at_index(entities.highlighted).id
-        entities.clear_options()  # pyright: ignore[reportUnusedCallResult]
-        entities.add_options(self._entity_options(query))  # pyright: ignore[reportUnusedCallResult]
+        entities.clear_options()
+        entities.add_options(self._entity_options(query))
         if highlight is not None and any(option.id == highlight for option in entities.options):
             entities.highlighted = entities.get_option_index(highlight)
-        self.call_after_refresh(  # pyright: ignore[reportUnusedCallResult]
+        self.call_after_refresh(
             entities.scroll_to, x=scroll.x, y=scroll.y, animate=False, immediate=True, force=True
         )
 
@@ -758,7 +756,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
             return
         prompt = _entity_option_label(summary)
         if option.prompt != prompt:
-            entities.replace_option_prompt(summary.entity_name, prompt)  # pyright: ignore[reportUnusedCallResult]
+            entities.replace_option_prompt(summary.entity_name, prompt)
 
     def _entity_sort_key(self, summary: backend.EntityAuditSummary) -> tuple[int, int, str]:
         """Return the immutable session-local sort key for one entity summary."""
@@ -867,13 +865,13 @@ class EntityAuditApp(RefreshableCssApp[None]):
     def _loading_detail(summary: backend.EntityAuditSummary) -> Text:
         """Render summary data already available before loading the entity detail."""
         text = Text()
-        text.append(f'{summary.entity_name}\n', style='bold cyan')  # pyright: ignore[reportUnusedCallResult]
-        text.append(  # pyright: ignore[reportUnusedCallResult]
+        text.append(f'{summary.entity_name}\n', style='bold cyan')
+        text.append(
             f'实体状态: {ENTITY_STATUS_LABELS[summary.status]}\n',
             style=ENTITY_STATUS_STYLES[summary.status],
         )
-        text.append(f'{summary.occurrence_count} 个实体\n', style='dim')  # pyright: ignore[reportUnusedCallResult]
-        text.append('正在加载属性与变体…', style='dim')  # pyright: ignore[reportUnusedCallResult]
+        text.append(f'{summary.occurrence_count} 个实体\n', style='dim')
+        text.append('正在加载属性与变体…', style='dim')
         return text
 
     @on(Button.Pressed, f'#{REFRESH_AUDIT_RULES_ID}')
@@ -901,9 +899,9 @@ class EntityAuditApp(RefreshableCssApp[None]):
 
         def save_if_confirmed(confirmed: bool | None) -> None:
             if confirmed:
-                self._save_audit_rules(layer)  # pyright: ignore[reportUnusedCallResult]
+                self._save_audit_rules(layer)
 
-        self.push_screen(AuditRulesRefreshScreen(diff), save_if_confirmed)  # pyright: ignore[reportUnusedCallResult]
+        self.push_screen(AuditRulesRefreshScreen(diff), save_if_confirmed)
 
     @work(group='audit-rule-save', exclusive=True)
     async def _save_audit_rules(self, layer: EntityRuleLayer) -> None:
@@ -1086,30 +1084,30 @@ class EntityAuditApp(RefreshableCssApp[None]):
         detail: backend.EntityAuditDetail, candidates: tuple[backend.RuleCandidate, ...]
     ) -> Text:
         text = Text()
-        text.append(f'{detail.entity_name}\n', style='bold cyan')  # pyright: ignore[reportUnusedCallResult]
-        text.append(  # pyright: ignore[reportUnusedCallResult]
+        text.append(f'{detail.entity_name}\n', style='bold cyan')
+        text.append(
             f'实体状态: {ENTITY_STATUS_LABELS[detail.status]}\n',
             style=ENTITY_STATUS_STYLES[detail.status],
         )
         if detail.reason:
-            text.append(f'备注: {detail.reason}\n')  # pyright: ignore[reportUnusedCallResult]
+            text.append(f'备注: {detail.reason}\n')
         if detail.kind_confirmation is not None:
-            text.append(f'整实体类别: {detail.kind_confirmation.kind}\n', style='green')  # pyright: ignore[reportUnusedCallResult]
+            text.append(f'整实体类别: {detail.kind_confirmation.kind}\n', style='green')
         likely_irrelevant = [
             attribute.name
             for attribute in detail.attr_summaries
             if attribute.status is backend.AttrAuditStatus.LIKELY_NOT_AFFECT_KIND
         ]
         if likely_irrelevant:
-            text.append(  # pyright: ignore[reportUnusedCallResult]
+            text.append(
                 f'暂定无关属性: {", ".join(map(_audit_attribute_name, likely_irrelevant))}\n',
                 style='dark_orange',
             )
-            text.append('它们已用于粗审聚合；生成的规则候选会标为暂定。\n', style='dim')  # pyright: ignore[reportUnusedCallResult]
+            text.append('它们已用于粗审聚合；生成的规则候选会标为暂定。\n', style='dim')
         if candidates:
-            text.append('规则候选（仍需人工确认）:\n', style='bold')  # pyright: ignore[reportUnusedCallResult]
+            text.append('规则候选（仍需人工确认）:\n', style='bold')
             for candidate in candidates:
-                text.append(  # pyright: ignore[reportUnusedCallResult]
+                text.append(
                     f'  {_rule_candidate_text(candidate)}: {_attrs_text(candidate.rule.when)} '
                     f'{_meta_text(candidate.rule.meta)}{_missing_text(candidate.rule)} '
                     f'({candidate.variant_count} 个已确认变体)\n',
@@ -1127,7 +1125,7 @@ async def review_entity_audit(
     """Optionally import raw data, then review the complete persisted knowledge base."""
     store = backend.EntityAuditStore()
     if report_path is not None:
-        await asyncio.to_thread(store.import_report, report_path)  # pyright: ignore[reportUnusedCallResult]
+        await asyncio.to_thread(store.import_report, report_path)
     await EntityAuditApp(store, save_reader, game_dir=game_dir).run_async()
 
 
@@ -1198,20 +1196,18 @@ def _classification_group_label(group: ClassificationGroup, rules: EntityRules) 
     classification = group.classification
     if classification is None:
         label = Text(_classification_conditions_text(group.attrs, group.meta))
-        label.append(  # pyright: ignore[reportUnusedCallResult]
-            f'（{group.occurrence_count}实体，{len(group.variants)}变体）', style='dim'
-        )
-        label.append(' [未确认]', style='dark_orange')  # pyright: ignore[reportUnusedCallResult]
+        label.append(f'（{group.occurrence_count}实体，{len(group.variants)}变体）', style='dim')
+        label.append(' [未确认]', style='dark_orange')
         return label
     label = Text(_classification_conditions_text(group.attrs, group.meta))
-    label.append(f'（{group.occurrence_count}实体，{len(group.variants)}变体）', style='dim')  # pyright: ignore[reportUnusedCallResult]
+    label.append(f'（{group.occurrence_count}实体，{len(group.variants)}变体）', style='dim')
     status, kind = classification
     if status is backend.ObservationStatus.NOT_COLLECTIBLE:
-        label.append(' [排除]', style='dim')  # pyright: ignore[reportUnusedCallResult]
+        label.append(' [排除]', style='dim')
     elif kind is not None:
         definition = rules.kinds.get(kind)
         kind_label = kind if definition is None else definition.label
-        label.append(f' [{kind_label}]', style='green')  # pyright: ignore[reportUnusedCallResult]
+        label.append(f' [{kind_label}]', style='green')
     return label
 
 

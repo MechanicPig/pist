@@ -1,7 +1,7 @@
 """The optional active Celeste entry is separate from the original-game view."""
 
 from copy import copy, deepcopy
-from io import BytesIO
+from io import StringIO
 
 import pytest
 from lxml import etree
@@ -105,10 +105,10 @@ def test_nonempty_entry_poem_rejects_write_before_modifying_destination(
     save = save_type()
     entry = CampaignProgress('Celeste', poem=['retained for repair'])
     save.vanilla_entry = entry
-    stream = BytesIO(b'unchanged')
+    stream = StringIO('unchanged')
     with pytest.raises(BadProgressSave, match='Poem'):
         save.write(stream)
-    assert stream.getvalue() == b'unchanged'
+    assert stream.getvalue() == 'unchanged'
     assert save.vanilla_entry is entry and entry.poem == ['retained for repair']
 
 

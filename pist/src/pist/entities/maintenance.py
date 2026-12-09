@@ -43,7 +43,7 @@ class EntityRuleLibrary:
         }
         for path, text in updates.items():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding='utf-8')  # pyright: ignore[reportUnusedCallResult]
+            path.write_text(text, encoding='utf-8')
 
     def rename_kind(self, old_name: str, new_name: str, rules: EntityRules) -> None:
         """Persist a kind-ID rename across every rule layer this store owns."""
@@ -68,4 +68,4 @@ class EntityRuleLibrary:
         rules = EntityRules.from_layers(load_entity_kinds(self.kinds_path), layer)
         text = entity_rules_toml(rules)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(text, encoding='utf-8')  # pyright: ignore[reportUnusedCallResult]
+        self.path.write_text(text, encoding='utf-8')

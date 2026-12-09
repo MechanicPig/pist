@@ -20,9 +20,9 @@ from textual.widget import Widget
 from textual.widgets import Button, Checkbox, Input, Select, Static, TextArea
 
 from berries.entities.classification import CollectedEntityRuleIssueStatus
-from berries.game.binmap import AttrValue
 from berries.game.content import ContentPath
 from berries.game.duration import GAME_TIMER_FORMAT, Duration
+from berries.game.map_data import AttrValue
 from berries.gamebanana import GameBananaSubmission
 from pist.entities.collected import (
     CollectedEntityReviewIssue,
@@ -145,19 +145,19 @@ class DatePickerScreen(ModalScreen[str | None]):
     def select_date(self, event: Button.Pressed) -> None:
         button_id = event.button.id
         if button_id == 'date-picker-cancel':
-            self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(None)
         elif button_id == 'date-picker-previous':
             self._year, self._month = (
                 (self._year - 1, 12) if self._month == 1 else (self._year, self._month - 1)
             )
-            self.refresh(recompose=True)  # pyright: ignore[reportUnusedCallResult]
+            self.refresh(recompose=True)
         elif button_id == 'date-picker-next':
             self._year, self._month = (
                 (self._year + 1, 1) if self._month == 12 else (self._year, self._month + 1)
             )
-            self.refresh(recompose=True)  # pyright: ignore[reportUnusedCallResult]
+            self.refresh(recompose=True)
         elif button_id is not None and button_id.startswith('date-picker-day-'):
-            self.dismiss(  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(
                 date(
                     self._year, self._month, int(button_id.removeprefix('date-picker-day-'))
                 ).isoformat()
@@ -203,8 +203,8 @@ class RecordRefSummary(Static):
 
     async def _on_click(self, event: events.Click) -> None:
         if event.button == LEFT_MOUSE_BUTTON and event.chain == DOUBLE_CLICK_COUNT:
-            event.stop()  # pyright: ignore[reportUnusedCallResult]
-            self.post_message(self.Opened(self._title, self._content))  # pyright: ignore[reportUnusedCallResult]
+            event.stop()
+            self.post_message(self.Opened(self._title, self._content))
 
 
 class RecordRefScreen(ModalScreen[None]):
@@ -229,7 +229,7 @@ class RecordRefScreen(ModalScreen[None]):
 
     @on(Button.Pressed, '#record-ref-close')
     def close(self) -> None:
-        self.dismiss()  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss()
 
 
 class CollectedEntityRulesResult(StrEnum):
@@ -283,11 +283,11 @@ class CollectedEntityRulesScreen(ModalScreen[CollectedEntityRulesResult]):
 
     @on(Button.Pressed, '#collected-entity-rules-close')
     def close(self) -> None:
-        self.dismiss(CollectedEntityRulesResult.CLOSE)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(CollectedEntityRulesResult.CLOSE)
 
     @on(Button.Pressed, '#collected-entity-rules-refresh')
     def refresh_rules(self) -> None:
-        self.dismiss(CollectedEntityRulesResult.REFRESH)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(CollectedEntityRulesResult.REFRESH)
 
 
 class RecordAuthorField(Static):
@@ -298,8 +298,8 @@ class RecordAuthorField(Static):
 
     async def _on_click(self, event: events.Click) -> None:
         if event.button == LEFT_MOUSE_BUTTON:
-            event.stop()  # pyright: ignore[reportUnusedCallResult]
-            self.post_message(self.Clicked())  # pyright: ignore[reportUnusedCallResult]
+            event.stop()
+            self.post_message(self.Clicked())
 
 
 class RecordRouteField(Static):
@@ -310,8 +310,8 @@ class RecordRouteField(Static):
 
     async def _on_click(self, event: events.Click) -> None:
         if event.button == LEFT_MOUSE_BUTTON:
-            event.stop()  # pyright: ignore[reportUnusedCallResult]
-            self.post_message(self.Clicked())  # pyright: ignore[reportUnusedCallResult]
+            event.stop()
+            self.post_message(self.Clicked())
 
 
 class RecordEditorScreen(ModalScreen[MapRecord | None]):
@@ -382,23 +382,23 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
 
     def _update_field_layout(self) -> None:
         for grid in self.query('#record-fields'):
-            grid.set_class(self.size.width < 120, 'record-fields-narrow')  # pyright: ignore[reportUnusedCallResult]
+            grid.set_class(self.size.width < 120, 'record-fields-narrow')
 
     @on(RecordRefSummary.Opened)
     def open_record_ref(self, event: RecordRefSummary.Opened) -> None:
         """Open the complete supplemental reference without leaving the record."""
-        self.app.push_screen(RecordRefScreen(event.title, event.content))  # pyright: ignore[reportUnusedCallResult]
+        self.app.push_screen(RecordRefScreen(event.title, event.content))
 
     @on(RecordAuthorField.Clicked)
     def edit_authors(self) -> None:
         """Reopen the source-specific author selector from the record grid."""
         if isinstance(self._author_source, GameBananaSubmission):
-            self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+            self.app.push_screen(
                 AuthorSelectionScreen(self._author_source, selected_authors=self._record.authors),
                 self._set_authors,
             )
         elif isinstance(self._author_source, str):
-            self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+            self.app.push_screen(
                 DialogAuthorSelectionScreen(self._author_source, authors=self._record.authors),
                 self._set_authors,
             )
@@ -434,9 +434,9 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         author_field = self.query_one(RecordAuthorField)
         author_field.update('、'.join(authors) or '单击选择作者')
         if authors:
-            author_field.remove_class('record-author-placeholder')  # pyright: ignore[reportUnusedCallResult]
+            author_field.remove_class('record-author-placeholder')
         else:
-            author_field.add_class('record-author-placeholder')  # pyright: ignore[reportUnusedCallResult]
+            author_field.add_class('record-author-placeholder')
 
     def _record_field_widgets(self) -> ComposeResult:
         """Group map information, experience data and personal assessments for editing."""
@@ -510,7 +510,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
             )
             control.tooltip = self._field_hints.get(field.title)
             if field.title in self._field_hints:
-                control.add_class('record-field-warning')  # pyright: ignore[reportUnusedCallResult]
+                control.add_class('record-field-warning')
             yield control
 
     def _pair(
@@ -531,7 +531,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         hint = self._field_hints.get(title) if value is None else None
         field = Static(self._display_value(value) if hint is None else hint)
         if hint is not None:
-            field.add_class('record-field-warning')  # pyright: ignore[reportUnusedCallResult]
+            field.add_class('record-field-warning')
         return field
 
     def _manual_field(self, title: str) -> ManualRecordField | None:
@@ -655,7 +655,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
     def confirm(self, event: Button.Pressed) -> None:
         """Return the record only after the user explicitly confirms it."""
         if event.button.id == 'record-confirm-cancel':
-            self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(None)
             return
         if event.button.id == 'record-confirm-save':
             video_url = self.query_one('#record-video-url', Input).value.strip() or None
@@ -684,7 +684,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
                 )
                 self.notify(f'记录内容无效：{issues}', severity='warning')
                 return
-            self.dismiss(result)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(result)
 
     @on(Button.Pressed)
     def open_date_picker(self, event: Button.Pressed) -> None:
@@ -699,8 +699,8 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         except ValueError:
             self.notify('日期请使用 YYYY-MM-DD 格式。', severity='warning')
             return
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
-        self.app.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
+        self.app.push_screen(
             DatePickerScreen(selected),
             lambda value: self._set_date_value(field_id, value),
         )
@@ -841,7 +841,7 @@ class RecordSaveModeScreen(ModalScreen[int | None]):
                 )
 
     def on_mount(self) -> None:
-        self.query_one(  # pyright: ignore[reportUnusedCallResult]
+        self.query_one(
             '#record-save-update' if self._same_slot else '#record-save-add', Button
         ).focus()
 
@@ -867,13 +867,13 @@ class RecordSaveModeScreen(ModalScreen[int | None]):
     @on(Button.Pressed)
     def choose_record(self, event: Button.Pressed) -> None:
         if event.button.id == 'record-save-add':
-            self.dismiss(0)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(0)
         elif event.button.id == 'record-save-update':
             selected = self.query_one('#record-save-target', Select).value
             assert isinstance(selected, int)
-            self.dismiss(selected)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(selected)
         elif event.button.id == 'record-save-cancel':
-            self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(None)
 
 
 class AuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
@@ -918,7 +918,7 @@ class AuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
     def confirm(self, event: Button.Pressed) -> None:
         """Return only the names explicitly selected by the player."""
         if event.button.id == 'author-select-cancel':
-            self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(None)
             return
         authors = tuple(
             dict.fromkeys(
@@ -927,7 +927,7 @@ class AuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
                 if self.query_one(f'#record-author-{i}', Checkbox).value
             )
         )
-        self.dismiss(authors)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(authors)
 
 
 class DialogAuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
@@ -964,7 +964,7 @@ class DialogAuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
         """Add a selected span or return the accumulated author names."""
         button_id = event.button.id
         if button_id == 'dialog-author-cancel':
-            self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(None)
         elif button_id == 'dialog-author-add':
             await self.action_add_author()
         elif button_id is not None and button_id.startswith('dialog-author-remove-'):
@@ -973,7 +973,7 @@ class DialogAuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
             await self._refresh_authors()
         else:
             self._sync_authors()
-            self.dismiss(tuple(self._authors))  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(tuple(self._authors))
 
     async def action_add_author(self) -> None:
         """Add the currently selected Dialog text as one editable author."""

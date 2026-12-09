@@ -144,11 +144,7 @@ class Session(XmlModel, FieldModel):
             isinstance(context, XmlReadContext)
             and context.strict
             and context.tag in ('CurrentSession', 'CurrentSession_Safe')
-            and (
-                self.old_stats is None
-                or len(self.old_stats.maps) != len(LevelSide)
-                or any(value is None for value in self.old_stats.maps)
-            )
+            and (self.old_stats is None or len(self.old_stats.maps) != len(LevelSide))
         ):
             raise ValueError('Session requires OldStats with three non-null Modes.')
         self._validate_old_stats_identity()
@@ -193,10 +189,9 @@ class Session(XmlModel, FieldModel):
 
     def validate_map_totals(self, *, time_played: Duration | None, deaths: int | None) -> None:
         old = self.old_stats
-        if old is None or len(old.maps) != len(LevelSide) or old.maps[self.side] is None:
+        if old is None or len(old.maps) != len(LevelSide):
             raise ProgressConflictError('Session requires OldStats with three non-null Modes.')
         history = old.maps[self.side]
-        assert history is not None
         if time_played is not None and time_played < history.time_played + self.time_played:
             raise ProgressConflictError('Map time cannot be less than OldStats plus session time.')
         if deaths is not None and deaths < history.deaths + self.deaths:
@@ -206,16 +201,9 @@ class Session(XmlModel, FieldModel):
 
     def _write_xml(self, root: etree.Element, *, exclude_unset: bool = False) -> None:
         self._validate_old_stats_identity()
-        if (
-            self.old_stats is None
-            or len(self.old_stats.maps) != len(LevelSide)
-            or any(value is None for value in self.old_stats.maps)
-        ):
+        if self.old_stats is None or len(self.old_stats.maps) != len(LevelSide):
             raise BadProgressSave(
                 'Session requires OldStats with three non-null Modes before writing.'
             )
-        gems_codec.validate(self.summit_gems, nullable=False)
+        gems_codec.validate_summit_gems(self.summit_gems, nullable=False)
         super()._write_xml(root, exclude_unset=exclude_unset)
-
-    def tostring(self) -> str:
-        return etree.tostring(self.to_xml(), encoding='unicode')

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, ValidationError
+from pydantic import ValidationError
 
 from berries.game import campaigns
 from berries.game import mods as backend
@@ -66,11 +66,11 @@ class ModScanDiagnostic(FrozenModel):
         return warning.model_copy(update={'message': warning_text(warning)})
 
 
-class ModScanReport(backend.ModScanReport):
+class ModScanReport(backend.ModScanReport, frozen=True):
     """Pist's exportable scan inventory plus application-collected diagnostics."""
 
-    warnings: list[ModScanDiagnostic] = Field(default_factory=list)
-    infos: list[ModScanDiagnostic] = Field(default_factory=list)
+    warnings: tuple[ModScanDiagnostic, ...] = ()
+    infos: tuple[ModScanDiagnostic, ...] = ()
 
     @property
     def diagnostics(self) -> tuple[str, ...]:
@@ -169,13 +169,19 @@ class ModScanner:
         self._warnings.clear()
         self._infos.clear()
         report = self._scanner.scan(on_progress=on_progress)
+        mods: list[backend.InstalledMod] = []
         for mod in report.mods:
-            mod.map_files.sort(key=map_sort_key)
+            sorted_paths = tuple(sorted(mod.map_files, key=map_sort_key))
+            mods.append(
+                mod
+                if sorted_paths == mod.map_files
+                else mod.model_copy(update={'map_files': sorted_paths})
+            )
         return ModScanReport(
             mods_dir=report.mods_dir,
             disabled_filenames=report.disabled_filenames,
             disabled_mod_names=report.disabled_mod_names,
-            mods=report.mods,
-            warnings=self._warnings.copy(),
-            infos=self._infos.copy(),
+            mods=tuple(mods),
+            warnings=tuple(self._warnings),
+            infos=tuple(self._infos),
         )

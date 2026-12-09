@@ -53,9 +53,9 @@ class MessageActionScreen(ContextMenuScreen[None]):
 
     @on(Button.Pressed, '#message-action-copy')
     def copy_message(self, event: Button.Pressed) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
         self.app.copy_to_clipboard(self._text)
-        self.dismiss()  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss()
 
 
 class MessageCard(Horizontal):
@@ -64,7 +64,7 @@ class MessageCard(Horizontal):
     def __init__(self, text: str, *, runtime_message: RuntimeMessage | None = None) -> None:
         super().__init__(classes='message-card')
         if runtime_message is not None and runtime_message.severity == 'error':
-            self.add_class('message-error')  # pyright: ignore[reportUnusedCallResult]
+            self.add_class('message-error')
         self.text = text
         self.runtime_message = runtime_message
 
@@ -77,15 +77,15 @@ class MessageCard(Horizontal):
     @on(events.Click)
     def open_context_menu(self, event: events.Click) -> None:
         if event.button == RIGHT_MOUSE_BUTTON:
-            event.stop()  # pyright: ignore[reportUnusedCallResult]
+            event.stop()
             screen_x = event.x if event.screen_x is None else event.screen_x
             screen_y = event.y if event.screen_y is None else event.screen_y
-            self.app.push_screen(MessageActionScreen(self.text, screen_x, screen_y))  # pyright: ignore[reportUnusedCallResult]
+            self.app.push_screen(MessageActionScreen(self.text, screen_x, screen_y))
 
     @on(Button.Pressed, '.message-clear')
     def clear_message(self, event: Button.Pressed) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
-        self.post_message(self.ClearRequested(self))  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
+        self.post_message(self.ClearRequested(self))
 
     class ClearRequested(Message):
         def __init__(self, card: MessageCard) -> None:
@@ -147,7 +147,7 @@ class MessagesScreen(ModalScreen[None]):
 
     @on(MessageCard.ClearRequested)
     async def clear_runtime_message(self, event: MessageCard.ClearRequested) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
         card = event.card
         if card.runtime_message is not None:
             self._clear_runtime_message(card.runtime_message)
@@ -156,7 +156,7 @@ class MessagesScreen(ModalScreen[None]):
 
     @on(Button.Pressed, '#messages-close')
     def close(self) -> None:
-        self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(None)
 
 
 class DiagnosticApp[ReturnType](App[ReturnType]):
@@ -198,7 +198,7 @@ class DiagnosticApp[ReturnType](App[ReturnType]):
         markup: bool = True,
     ) -> None:
         if severity in ('warning', 'error'):
-            self.post_message(DiagnosticAdded(RuntimeMessage(message, title, severity)))  # pyright: ignore[reportUnusedCallResult]
+            self.post_message(DiagnosticAdded(RuntimeMessage(message, title, severity)))
         super().notify(message, title=title, severity=severity, timeout=timeout, markup=markup)
 
     async def on_diagnostic_added(self, event: DiagnosticAdded) -> None:

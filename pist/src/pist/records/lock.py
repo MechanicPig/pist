@@ -32,7 +32,7 @@ def record_writer_lock(data_dir: Path = PIST_DIR) -> Generator[None]:
             if os.name == 'nt':
                 import msvcrt
 
-                file.seek(0)  # pyright: ignore[reportUnusedCallResult]
+                file.seek(0)
                 # Windows supports locking a byte beyond EOF; no PID or marker is needed.
                 msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
             else:
@@ -45,4 +45,8 @@ def record_writer_lock(data_dir: Path = PIST_DIR) -> Generator[None]:
                     f'此数据目录已有地图浏览或记录写入任务运行，请先退出已有任务：{directory}'
                 ) from error
             raise RuntimeError(f'无法取得记录编辑锁：{directory}：{error}') from error
-        yield
+        try:
+            yield
+        finally:
+            if os.name == 'nt':
+                msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)

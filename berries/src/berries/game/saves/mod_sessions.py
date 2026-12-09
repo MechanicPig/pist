@@ -6,6 +6,9 @@ moved or discarded. I/O errors propagate; previous changes are not rolled back.
 """
 
 import shutil
+from functools import partial
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .paths import mod_session_path
 from .slot import SaveSlot
@@ -15,6 +18,17 @@ def clear_mod_sessions(slot: SaveSlot) -> None:
     """Delete the discovered group, leaving every other slot/file untouched."""
     for path in slot.mod_session_paths().values():
         path.unlink()
+
+
+def _copy_replace(
+    source: str | Path, destination: str | Path, *, preserve_metadata: bool = False
+) -> None:
+    target = Path(destination)
+    with TemporaryDirectory(dir=target.parent) as directory:
+        staged = Path(directory) / target.name
+        copy_file = shutil.copy2 if preserve_metadata else shutil.copyfile
+        copy_file(source, staged)
+        staged.replace(target)
 
 
 def _transfer(source: SaveSlot, target: SaveSlot, *, move: bool) -> None:
@@ -40,9 +54,11 @@ def _transfer(source: SaveSlot, target: SaveSlot, *, move: bool) -> None:
         if destination.is_dir():
             raise IsADirectoryError(f'Expected a Mod session file: {destination!r}.')
         if move:
-            shutil.move(path, destination)  # pyright: ignore[reportUnusedCallResult]
+            shutil.move(
+                path, destination, copy_function=partial(_copy_replace, preserve_metadata=True)
+            )
         else:
-            shutil.copyfile(path, destination)  # pyright: ignore[reportUnusedCallResult]
+            _copy_replace(path, destination)
     # Replace the complete group: an absent source module means the target must
     # not restore its stale session. Cleanup occurs after the incoming files.
     installed = set(destinations.values())
@@ -54,8 +70,8 @@ def _transfer(source: SaveSlot, target: SaveSlot, *, move: bool) -> None:
 def copy_mod_sessions(source: SaveSlot, target: SaveSlot) -> None:
     """Copy bytes and remove target-only files; leave source files unchanged.
 
-    Uses shutil.copyfile, not copy2: metadata is not copied. No content decoding,
-    backup, transaction, retry or implicit save-document write is performed.
+    Replaces each target entry after copying its new bytes to a temporary file.
+    Source metadata is not copied. No group transaction or backup is performed.
     A missing source directory raises; an existing empty group clears target.
     """
     _transfer(source, target, move=False)

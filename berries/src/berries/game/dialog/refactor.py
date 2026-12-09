@@ -1,0 +1,56 @@
+"""Rename Dialog definitions and references without resolving them."""
+
+from collex import CaseFoldDict, FrozenCaseFoldDict
+from regex import Match
+
+from ._syntax import REFERENCE, SETTINGS
+from .catalog import Dialog
+from .cst import Command, Document, Entry, PortraitDisplay, Reference, ValueLine
+
+
+def rename(obj: Document | Dialog, old: str, new: str, /) -> None:
+    """Rename one definition and its references."""
+    rename_many(obj, CaseFoldDict([(old, new)]))
+
+
+def rename_many(
+    obj: Document | Dialog, repl: CaseFoldDict[str] | FrozenCaseFoldDict[str], /
+) -> None:
+    """Rename definitions and references simultaneously, including undefined references."""
+    if isinstance(obj, Document):
+        _rename_doc(obj, repl)
+    else:
+        _rename_data(obj, repl)
+
+
+def _rename_doc(doc: Document, repl: CaseFoldDict[str] | FrozenCaseFoldDict[str], /) -> None:
+    changes: list[tuple[Entry | Reference, str]] = []
+    for entry in doc.body:
+        if entry.key in SETTINGS:
+            continue
+        if (key := repl.get(entry.key)) is not None:
+            changes.append((entry, key))
+        for line in entry.value:
+            if not isinstance(line, ValueLine):
+                continue
+            for part in line.parts:
+                parts = part.parts if isinstance(part, (Command, PortraitDisplay)) else (part,)
+                for item in parts:
+                    if isinstance(item, Reference) and (key := repl.get(item.key)) is not None:
+                        changes.append((item, key))
+    for node, key in changes:
+        node.key = key
+
+
+def _rename_data(data: Dialog, repl: CaseFoldDict[str] | FrozenCaseFoldDict[str], /) -> None:
+    def rename_ref(match: Match[str]) -> str:
+        key = repl.get(match['key'])
+        if key is None:
+            return match[0]
+        return f'{{+{match["spacing"]}{key}}}'
+
+    renamed = CaseFoldDict(
+        (repl.get(key, key), REFERENCE.sub(rename_ref, value)) for key, value in data.items()
+    )
+    data.clear()
+    data.update(renamed)

@@ -53,8 +53,6 @@ def require_empty(
         if value.cassette:
             raise ProgressConflictError(f'Target Level is not empty: {value.sid!r}.')
         for progress in value.maps:
-            if progress is None:
-                raise BadProgressSave(f'Missing Map progress for {value.sid!r}.')
             require_empty(progress)
     elif (
         value.time_played != Duration()
@@ -112,8 +110,6 @@ def totals(
             raise BadProgressSave(f'Expected three A/B/C entries for {level.sid!r}.')
         for side in sides:
             progress = level.maps[side]
-            if progress is None:
-                raise BadProgressSave(f'Missing {side.name} progress for {level.sid!r}.')
             time += progress.time_played
             deaths += progress.deaths
             berries += len(progress.strawberries)
@@ -172,10 +168,7 @@ def is_empty_scope(
                     return False
                 if LevelSide.A in sides and level.cassette:
                     return False
-                selected = level.maps[sides[0]]
-                if selected is None:
-                    return False
-                require_empty(selected)
+                require_empty(level.maps[sides[0]])
     except ValueError:
         # Unknown or incomplete data is not proof of an empty record.
         return False
@@ -222,30 +215,26 @@ def prepare_clear(
         )
     time, deaths, berries, goldenberries = totals(levels, sides, goldenberry_ids)
     global_goldenberries = values_codec.parse_count(save.total_goldenberries - goldenberries)
-    result = donor.snapshot() if isinstance(donor, VanillaProgressView) else copy(donor)
-    result.levels = donor.levels.copy()
-    result.poem = donor.poem.copy()
+    result = preparation.campaign_for_edit(donor, edit_poem=sid is None or bool(poems))
     for level in levels:
         reset = copy(level)
         reset.maps = level.maps.copy()
         for side in sides:
             progress = level.maps[side]
-            if progress is None:
-                raise BadProgressSave(f'Missing {side.name} progress for {level.sid!r}.')
             empty = deepcopy(progress)
             empty.reset()
             reset.maps[side] = empty
         if LevelSide.A in sides:
             reset.cassette = False
-        kept = tuple(side for side in LevelSide if side not in sides)
-        result.levels.replace(preparation.prepared_level(reset, keep_sides=kept))
+        preparation.prepare_level(reset, sides=sides)
+        result.levels.replace(reset)
     result.total_strawberries = values_codec.parse_count(donor.total_strawberries - berries)
     if sid is None:
         result.unlocked_levels = 0
         result.poem.clear()
-    else:
+    elif poems:
         result.poem[:] = [value for value in result.poem if value not in poems]
-    result = preparation.prepared_campaign(result)
+    preparation.prepare_campaign(result, whole_campaign=sid is None)
     if sid is not None and not poems:
         result.poem = donor.poem
     global_time = save.time_played - time
@@ -438,10 +427,12 @@ def correct_map_progress(
     No backup, session, best or room statistic is inferred or modified. Omitted
     counters do not even require the corresponding old Map/global field.
     """
+    if not isinstance(side, LevelSide):
+        raise TypeError('Expected a LevelSide.')
     maps = save.flat_levels[sid].maps
-    progress = maps[side] if side < len(maps) else None
-    if progress is None:
+    if side >= len(maps):
         raise BadProgressSave(f'Missing {side.name} progress for {sid!r}.')
+    progress = maps[side]
     if time_played is None and deaths is None:
         return Duration(), 0
     bests = progress.bests

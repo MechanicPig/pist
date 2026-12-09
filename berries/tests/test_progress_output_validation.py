@@ -60,15 +60,13 @@ def test_output_preflight_allows_exact_signed_times_without_timer_frame_alignmen
     assert progress == baseline
 
 
-@pytest.mark.parametrize('kind', ('short', 'long', 'null', 'id', 'cassette', 'sid'))
+@pytest.mark.parametrize('kind', ('short', 'long', 'id', 'cassette', 'sid'))
 def test_level_preflight_and_encoder_agree_on_unwritable_structure(kind: str) -> None:
     level = LevelProgress('Pack/Map\x01' if kind == 'sid' else 'Pack/Map')
     if kind == 'short':
         level.maps.pop()
     elif kind == 'long':
         level.maps.append(MapProgress())
-    elif kind == 'null':
-        level.maps[1] = None
     elif kind == 'id':
         level.id = 2**31
     elif kind == 'cassette':

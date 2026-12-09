@@ -24,7 +24,7 @@ class UnknownSaveFieldWarning(UserWarning):
         super().__init__(f'Unknown save field {path!r}; it will be omitted from output.')
 
 
-def check_fields(
+def validate_fields(
     fields: Iterable[str],
     known: AbstractSet[str],
     *,

@@ -16,6 +16,11 @@ HELPER_MAP = ContentPath('Maps/Helper/Test.bin')
 SCUG_MAP = ContentPath('Maps/ScugHelper/ScugHelperTest/Example.bin')
 
 
+@pytest.fixture(autouse=True)
+def isolate_everest_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('EVEREST_SAVEPATH', str(tmp_path))
+
+
 @pytest.mark.parametrize(
     ('mod', 'filename'),
     (
@@ -24,9 +29,8 @@ SCUG_MAP = ContentPath('Maps/ScugHelper/ScugHelperTest/Example.bin')
     ),
 )
 def test_undecodable_settings_retain_maps_and_report_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod: str, filename: str
+    tmp_path: Path, mod: str, filename: str
 ) -> None:
-    monkeypatch.setenv('EVEREST_SAVEPATH', str(tmp_path))
     path = tmp_path / 'Saves' / filename
     path.parent.mkdir(parents=True)
     path.write_bytes(b'\xff')

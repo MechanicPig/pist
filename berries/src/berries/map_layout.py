@@ -1,7 +1,7 @@
 """Interpret decoded maps as reusable preview layouts."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from os import PathLike
 from pathlib import Path
 from types import MappingProxyType
@@ -9,8 +9,8 @@ from typing import Self
 
 from .entities import classification, config, rules
 from .game import map_data as source
-from .game.binmap import AttrValue, BinElement, BinMap, NumericAttrValue
-from .game.maps import Map
+from .game.map_data import AttrValue, MapData, MapElement, NumericAttrValue
+from .game.maps import Map, VanillaMap
 from .map_entrances import (
     MapEntranceRules,
     MapEntranceSource,
@@ -76,6 +76,13 @@ class MapRoom:
     solids: tuple[str, ...] = ()
     entities: tuple[MapPreviewEntity, ...] = ()
     respawns: tuple[MapRespawn, ...] = ()
+    _everest_room_tags: bool = field(default=True, kw_only=True, repr=False)
+
+    @property
+    def runtime_name(self) -> str:
+        """Return the in-game room name, interpreting Everest name tags where applicable."""
+        name = self.name.partition(':')[0] if self._everest_room_tags else self.name
+        return name.removeprefix('lvl_')
 
     @property
     def has_bounds(self) -> bool:
@@ -93,19 +100,24 @@ class MapLayout:
     @classmethod
     def from_bin_map(
         cls,
-        map_data: BinMap,
+        map_data: MapData,
         *,
         entrance_rules: MapEntranceRules | None = None,
         entity_rules: rules.EntityRules | None = None,
+        everest_room_tags: bool = True,
     ) -> Self:
-        """Extract all map rooms and their editor-space bounds from a decoded map."""
+        """Extract rooms from a decoded map, interpreting Everest room tags by default."""
         if map_data.root.child('levels') is None:
             return cls(())
         rule_set = config.load_default_entity_rules() if entity_rules is None else entity_rules
         entities = classification.classify_map_entities(map_data, rule_set=rule_set)
         preview_entities_by_room = _preview_entities_by_room(entities)
         rooms = tuple(
-            _map_room(room, preview_entities_by_room.get(_str_attr(room.attrs.get('name')), ()))
+            _map_room(
+                room,
+                preview_entities_by_room.get(_str_attr(room.attrs.get('name')), ()),
+                everest_room_tags=everest_room_tags,
+            )
             for room in map_data.iter_rooms()
         )
         entrance_rule_set = (
@@ -127,6 +139,7 @@ class MapLayout:
             source.load_map_data(map_file, observe_decode=observe_decode),
             entity_rules=entity_rules,
             entrance_rules=entrance_rules,
+            everest_room_tags=not isinstance(map_file, VanillaMap),
         )
 
     @classmethod
@@ -137,12 +150,14 @@ class MapLayout:
         *,
         entity_rules: rules.EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
+        everest_room_tags: bool = True,
     ) -> Self:
         """Read one map layout from a Mod archive, Mod directory, or Game Content directory."""
         return cls.from_bin_map(
             source.load_map_data_from_path(path, map_file),
             entity_rules=entity_rules,
             entrance_rules=entrance_rules,
+            everest_room_tags=everest_room_tags,
         )
 
     @property
@@ -151,7 +166,9 @@ class MapLayout:
         return frozenset(room.name for room in self.rooms)
 
 
-def _map_room(room: BinElement, entities: tuple[MapPreviewEntity, ...]) -> MapRoom:
+def _map_room(
+    room: MapElement, entities: tuple[MapPreviewEntity, ...], *, everest_room_tags: bool
+) -> MapRoom:
     return MapRoom(
         name=_str_attr(room.attrs.get('name')),
         x=_int_attr(room.attrs.get('x')),
@@ -162,10 +179,11 @@ def _map_room(room: BinElement, entities: tuple[MapPreviewEntity, ...]) -> MapRo
         solids=_tile_rows(room, 'solids'),
         entities=entities,
         respawns=_room_respawns(room),
+        _everest_room_tags=everest_room_tags,
     )
 
 
-def _room_respawns(room: BinElement) -> tuple[MapRespawn, ...]:
+def _room_respawns(room: MapElement) -> tuple[MapRespawn, ...]:
     entities = room.child('entities')
     if entities is None:
         return ()
@@ -181,7 +199,7 @@ def _room_respawns(room: BinElement) -> tuple[MapRespawn, ...]:
 
 
 def _map_entrances(
-    rooms: Iterable[BinElement], entrance_rules: MapEntranceRules
+    rooms: Iterable[MapElement], entrance_rules: MapEntranceRules
 ) -> tuple[MapEntrance, ...]:
     """Extract configured static map entrances from room entities and triggers."""
     result: list[MapEntrance] = []
@@ -249,7 +267,7 @@ def _preview_entities_by_room(
     return {room: tuple(entities) for room, entities in result.items()}
 
 
-def _tile_rows(room: BinElement, name: str) -> tuple[str, ...]:
+def _tile_rows(room: MapElement, name: str) -> tuple[str, ...]:
     layer = room.child(name)
     if layer is None:
         return ()

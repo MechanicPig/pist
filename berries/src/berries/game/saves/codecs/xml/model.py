@@ -4,6 +4,7 @@ Bindings only describe fields, not progress ownership, read policies or I/O.
 No input tree is retained and no intermediate XML object tree is created.
 """
 
+from codecs import BOM_UTF8
 from collections.abc import Callable, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
@@ -19,7 +20,7 @@ from pydantic_core import SchemaValidator, core_schema
 from berries.game.duration import Duration
 from berries.game.saves.codecs import single, values
 from berries.game.saves.errors import BadProgressSave
-from berries.game.saves.unknown import UnknownFieldPolicy, check_fields
+from berries.game.saves.unknown import UnknownFieldPolicy, validate_fields
 from berries.model_behavior import FieldModel
 from berries.models import ExternalModel
 
@@ -209,7 +210,7 @@ def _plan(model: type[XmlModel]) -> tuple[tuple[_Rule, ...], _Shape]:
     return tuple(rules), shape
 
 
-def _check(
+def _validate_shape(
     node: etree.Element,
     shape: _Shape,
     path: str,
@@ -221,14 +222,14 @@ def _check(
         return
     for name in node.attrib:
         if name != _NIL and name not in shape.attributes and name not in attributes:
-            check_fields((f'@{name}',), _EMPTY, path=path, unknown=unknown)
+            validate_fields((f'@{name}',), _EMPTY, path=path, unknown=unknown)
     for child in node:
         if (
             isinstance(child.tag, str)
             and child.tag not in shape.children
             and child.tag not in children
         ):
-            check_fields((child.tag,), _EMPTY, path=path, unknown=unknown)
+            validate_fields((child.tag,), _EMPTY, path=path, unknown=unknown)
     if not shape.children or (shape.collection and tree.is_nil(node)):
         return
     counts = {}
@@ -243,7 +244,7 @@ def _check(
         if i and not spec.many:
             raise ValueError(f'Duplicate XML field {child.tag!r}.')
         child_path = f'{path}[{i}]' if spec.many else f'{path}.{child.tag}'
-        _check(child, spec, child_path, unknown)
+        _validate_shape(child, spec, child_path, unknown)
 
 
 def _read(
@@ -357,11 +358,11 @@ def _read_fields(
 ) -> tuple[dict[str, object], set[str]]:
     if unknown not in ('error', 'warn'):
         raise ValueError(f'Invalid unknown-field policy: {unknown!r}.')
-    if not model.xml_nillable and tree.is_nil(root):
-        raise BadProgressSave(f'Nil {root.tag} cannot be decoded as {model.__name__}.')
-    rules, shape = _plan(model)
     path = str(root.tag) if path is None else path
-    _check(root, shape, path, unknown, attributes, children)
+    if not model.xml_nillable and tree.is_nil(root):
+        raise BadProgressSave(f'Nil {root.tag} cannot be decoded as {model.__name__} at {path}.')
+    rules, shape = _plan(model)
+    _validate_shape(root, shape, path, unknown, attributes, children)
     data = {}
     defaulted: set[str] = set()
     for rule in rules:
@@ -503,3 +504,19 @@ class XmlModel(ExternalModel):
         root = etree.Element(name)
         self._write_xml(root, exclude_unset=exclude_unset)
         return root
+
+    def tostring(self, name: str | None = None, *, exclude_unset: bool = False) -> str:
+        """Serialize the model to XML text without an encoding declaration."""
+        return etree.tostring(self.to_xml(name, exclude_unset=exclude_unset), encoding='unicode')
+
+    def tobytes(
+        self, encoding: str, name: str | None = None, *, exclude_unset: bool = False
+    ) -> bytes:
+        """Serialize XML with a declaration matching the requested byte encoding."""
+        bom = tree.is_utf8_sig(encoding)
+        data = etree.tostring(
+            self.to_xml(name, exclude_unset=exclude_unset),
+            encoding=tree.encoding_name(encoding),
+            xml_declaration=True,
+        )
+        return BOM_UTF8 + data if bom else data

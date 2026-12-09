@@ -6,8 +6,7 @@ from copy import copy, deepcopy
 from operator import itemgetter
 
 import pytest
-
-from berries.containers import KeyedDict, KeyedOrderedDict
+from collex import KeyedDict, KeyedOrderedDict
 
 type _Item = tuple[str, int]
 

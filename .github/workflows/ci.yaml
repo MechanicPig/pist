@@ -29,11 +29,14 @@ jobs:
       - name: Install uv and Python
         uses: astral-sh/setup-uv@v10.2.0
         with:
-          python-version: '3.14'
+          python-version: '3.15'
           enable-cache: true
 
       - name: Install locked dependencies
         run: uv sync --all-packages --frozen
+
+      - name: Verify the PyYAML C extension
+        run: uv run --all-packages --frozen python -c "import yaml; assert yaml.__with_libyaml__"
 
       - name: Install Node for browser module tests
         uses: actions/setup-node@v7
@@ -42,19 +45,19 @@ jobs:
           package-manager-cache: false
 
       - name: Check formatting
-        run: uv run --all-packages ruff format --check berries pist tests examples
+        run: uv run --all-packages --frozen ruff format --check berries pist tests examples
 
       - name: Lint
-        run: uv run --all-packages ruff check berries pist tests examples
+        run: uv run --all-packages --frozen ruff check berries pist tests examples
 
       - name: Type check
-        run: uv run --all-packages pyright
+        run: uv run --all-packages --frozen pyright
 
       - name: Test synthetic game and Mod fixtures
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force .pist/tests | Out-Null
-          uv run --all-packages pytest -n auto --dist worksteal --basetemp .pist/tests/pytest
+          uv run --all-packages --frozen pytest -n auto --dist worksteal --basetemp .pist/tests/pytest
 
       - name: Build distributions
         run: uv build --all-packages --out-dir .pist/build
@@ -64,8 +67,8 @@ jobs:
           UV_PROJECT_ENVIRONMENT: .pist/tests/berries-env
         run: |
           uv sync --package berries --group dev --frozen
-          uv run --package berries --group dev python -c "from importlib.util import find_spec; assert find_spec('textual') is None; assert find_spec('keyring') is None; assert find_spec('pist.__main__') is None"
-          uv run --package berries --group dev pytest berries/tests --basetemp .pist/tests/pytest
+          uv run --package berries --group dev --frozen python -c "from importlib.util import find_spec; assert find_spec('textual') is None; assert find_spec('keyring') is None; assert find_spec('pist.__main__') is None"
+          uv run --package berries --group dev --frozen pytest berries/tests --basetemp .pist/tests/pytest
 
       - name: Verify minimal public installation
         shell: pwsh
@@ -82,4 +85,23 @@ jobs:
           $pistWheel = (Get-ChildItem .pist/build/pist-*.whl).FullName
           uv venv .pist/tests/app-package-test
           uv pip install --python .pist/tests/app-package-test/Scripts/python.exe $berriesWheel $pistWheel
+          .pist/tests/app-package-test/Scripts/python.exe -c "from importlib.resources import files; from importlib.util import find_spec; assert find_spec('luaparser') is None; assert not files('pist').joinpath('archive', 'loenn').is_dir()"
           .pist/tests/app-package-test/Scripts/pist.exe --help
+
+  linux-game-paths:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: '3.15'
+          enable-cache: true
+      - run: uv sync --all-packages --frozen
+      - name: Test save paths, map browsing, and writer locks
+        run: |
+          mkdir -p .pist/tests
+          uv run --all-packages --frozen pytest --basetemp .pist/tests/pytest \
+            berries/tests/test_save_groups.py berries/tests/test_map_hiders.py \
+            pist/tests/test_campaign_catalog.py pist/tests/test_smoke.py \
+            pist/tests/test_maps_browser.py pist/tests/test_record_lock.py

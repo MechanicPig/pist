@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from berries.game import collab
-from berries.game.binmap import BinElement, BinMap
 from berries.game.content import ContentPath
 from berries.game.levels import (
     Level,
@@ -14,6 +13,7 @@ from berries.game.levels import (
     local_sid_for_map_file,
 )
 from berries.game.localization import Localization
+from berries.game.map_data import MapData, MapElement
 from berries.game.maps import Map, ModMap, VanillaMap
 from test_support.mod_factory import make_installed_mod
 
@@ -224,7 +224,7 @@ def test_journal_refs_preserve_source_order_and_report_invalid_triggers(
     loaded_map = ModMap(ContentPath('Maps/Example/0-Lobbies/1-Beginner.bin'), mod)
     triggers = (
         *(
-            BinElement('CollabUtils2/JournalTrigger', {'levelset': value}, ())
+            MapElement('CollabUtils2/JournalTrigger', {'levelset': value}, ())
             for value in (
                 'Example/1-Beginner',
                 '',
@@ -232,11 +232,11 @@ def test_journal_refs_preserve_source_order_and_report_invalid_triggers(
                 'Example/2-Advanced',
             )
         ),
-        BinElement('CollabUtils2/JournalTrigger', {}, ()),
+        MapElement('CollabUtils2/JournalTrigger', {}, ()),
     )
     monkeypatch.setattr(
-        'berries.game.map_data.parse_map_bin',
-        lambda *_args, **_kwargs: BinMap('Example', BinElement('Map', {}, triggers)),
+        'berries.game.map_data.source.parse_map_bin',
+        lambda *_args, **_kwargs: MapData('Example', MapElement('Map', {}, triggers)),
     )
 
     assert collab.JournalRefs.from_map(loaded_map) == collab.JournalRefs(

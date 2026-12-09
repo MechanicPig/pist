@@ -6,7 +6,7 @@ from berries.entities.classification import (
     explain_map_entities,
 )
 from berries.entities.rules import EntityKind, EntityRule, EntityRules, EntityRulesForId
-from berries.game.binmap import AttrValue, BinElement, BinMap
+from berries.game.map_data import AttrValue, MapData, MapElement
 
 
 @pytest.mark.parametrize('metadata', ({}, {'HeartIsEnd': False}, {'HeartIsEnd': True}))
@@ -14,34 +14,34 @@ def test_explanation_preserves_sources_rules_and_all_outcomes(
     metadata: dict[str, AttrValue],
 ) -> None:
     elements = (
-        BinElement('Berry', {'id': 1, 'moon': True}, ()),
-        BinElement('Berry', {'id': 1, 'moon': False}, ()),
-        BinElement('Berry', {}, ()),
-        BinElement('Berry', {'moon': 1}, ()),
-        BinElement('Unknown', {'id': 2}, ()),
-        BinElement('Heart', {}, ()),
+        MapElement('Berry', {'id': 1, 'moon': True}, ()),
+        MapElement('Berry', {'id': 1, 'moon': False}, ()),
+        MapElement('Berry', {}, ()),
+        MapElement('Berry', {'moon': 1}, ()),
+        MapElement('Unknown', {'id': 2}, ()),
+        MapElement('Heart', {}, ()),
     )
-    room = BinElement(
+    room = MapElement(
         'level',
         {'name': 'first'},
         (
-            BinElement('entities', {}, elements),
-            BinElement('triggers', {}, (BinElement('Berry', {'moon': True}, ()),)),
+            MapElement('entities', {}, elements),
+            MapElement('triggers', {}, (MapElement('Berry', {'moon': True}, ()),)),
         ),
     )
-    other = BinElement(
+    other = MapElement(
         'level',
         {'name': 'second'},
-        (BinElement('entities', {}, (BinElement('Unknown', {}, ()),)),),
+        (MapElement('entities', {}, (MapElement('Unknown', {}, ()),)),),
     )
-    data = BinMap(
+    data = MapData(
         'Test',
-        BinElement(
+        MapElement(
             'Map',
             {},
             (
-                BinElement('meta', {}, (BinElement('mode', metadata, ()),)),
-                BinElement('levels', {}, (room, other, BinElement('level', {}, ()))),
+                MapElement('meta', {}, (MapElement('mode', metadata, ()),)),
+                MapElement('levels', {}, (room, other, MapElement('level', {}, ()))),
             ),
         ),
     )
@@ -83,5 +83,5 @@ def test_explanation_preserves_sources_rules_and_all_outcomes(
 
 
 def test_empty_map_has_no_explanations() -> None:
-    data = BinMap('Empty', BinElement('Map', {}, ()))
+    data = MapData('Empty', MapElement('Map', {}, ()))
     assert tuple(explain_map_entities(data, rule_set=EntityRules())) == ()

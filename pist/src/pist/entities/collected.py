@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from berries.entities import classification
 from berries.entities.rules import EntityRules
-from berries.game.binmap import AttrValue, BinMap
+from berries.game.map_data import AttrValue, MapData
 from berries.map_entity_id import MapEntityID
 
 from .audit.models import VariantObservation
@@ -46,7 +46,7 @@ type CollectedEntityReviewIssue = (
 
 
 def collected_entity_review_issues(
-    map_data: BinMap,
+    map_data: MapData,
     collected: frozenset[MapEntityID],
     *,
     rule_set: EntityRules,
@@ -81,7 +81,7 @@ def collected_entity_review_issues(
                 UnreviewedCollectedEntity(
                     check.collected_id,
                     entity.name,
-                    entity.attrs.copy(),
+                    dict(entity.attrs),
                     dict(check.meta) or None,
                 )
             )
@@ -95,7 +95,7 @@ def collected_entity_review_issues(
                 CollectedEntityRuleMismatch(
                     check.collected_id,
                     entity.name,
-                    entity.attrs.copy(),
+                    dict(entity.attrs),
                     outcome.kind,
                     check.rule.kind,
                     dict(check.meta) or None,

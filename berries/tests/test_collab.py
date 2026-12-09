@@ -5,12 +5,14 @@ from struct import pack
 
 import pytest
 
-from berries.game.binmap import MapStringDecodeWarning
 from berries.game.collab import (
     collab_journal_map_order_from_icons,
     iter_collab_journal_map_icons,
 )
 from berries.game.content import ContentPath
+from berries.game.map_data.binary import (
+    MapStringDecodeWarning,
+)
 from test_support.mod_factory import make_installed_mod
 
 

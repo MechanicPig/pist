@@ -1,6 +1,7 @@
 """Apply the personal record application's entity-stat projection rules."""
 
 import tomllib
+from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -11,7 +12,7 @@ from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 from berries.entities.classification import ClassifiedEntity, classify_map_entities
 from berries.entities.rules import EntityRules
-from berries.game.binmap import BinMap
+from berries.game.map_data import MapData
 from berries.map_entity_id import MapEntityID
 from berries.models import FrozenModel
 from pist.timing import timed_detail
@@ -102,11 +103,11 @@ class MapEntityStats:
     """Entity summaries produced by the personal application's statistic rules."""
 
     rules: EntityStatRules = field(default_factory=EntityStatRules)
-    counts: dict[str, int] = field(default_factory=dict)
+    counts: Mapping[str, int] = frozendict()
     existing_stats: frozenset[str] = field(default_factory=frozenset)
     selected_stats: frozenset[str] = field(default_factory=frozenset)
-    select_values: dict[str, frozenset[str]] = field(default_factory=dict)
-    instance_ids: dict[str, frozenset[MapEntityID]] = field(default_factory=dict)
+    select_values: Mapping[str, frozenset[str]] = frozendict()
+    instance_ids: Mapping[str, frozenset[MapEntityID]] = frozendict()
     duplicate_instance_ids: frozenset[MapEntityID] = field(default_factory=frozenset)
 
     def count(self, stat: str) -> int:
@@ -181,7 +182,7 @@ def load_entity_stat_rules(
 
 @timed_detail
 def map_entity_stats(
-    map_data: BinMap,
+    map_data: MapData,
     *,
     entity_rules: EntityRules,
     stat_rules: EntityStatRules,
@@ -224,7 +225,7 @@ def map_entity_stats(
     )
 
 
-def _duplicate_instance_ids(map_data: BinMap) -> frozenset[MapEntityID]:
+def _duplicate_instance_ids(map_data: MapData) -> frozenset[MapEntityID]:
     """Find identities shared by distinct map instances, regardless of rule projections."""
     seen: set[MapEntityID] = set()
     duplicates: set[MapEntityID] = set()

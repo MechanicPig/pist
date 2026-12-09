@@ -1,7 +1,9 @@
 """Small synthetic Smart Sheet schema factory for Pist's offline tests."""
 
 from copy import deepcopy
+from sqlite3 import Row
 
+from pist.records.store import RecordStore
 from pist.smartsheet.models import (
     FieldsResult,
     JsonObject,
@@ -10,6 +12,15 @@ from pist.smartsheet.models import (
     SmartSheetField,
     SmartSheetRecord,
 )
+
+
+def observed_sheet_rows(store: RecordStore, record_id: int) -> list[Row]:
+    with store.connect() as conn:
+        conn.row_factory = Row
+        return conn.execute(
+            'SELECT * FROM record_sheet_snapshots WHERE local_id = ? ORDER BY file_id, sheet_id',
+            (record_id,),
+        ).fetchall()
 
 
 def make_sheet_fields(*items: tuple[str, int]) -> FieldsResult:

@@ -2,6 +2,7 @@
 
 from copy import copy, deepcopy
 from fractions import Fraction
+from typing import cast
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -23,6 +24,17 @@ from test_support.save_docs import complete_vanilla, get_map, read_save, require
 def _area(sid: str, ticks: int = 10) -> str:
     mode = f'<AreaModeStats TimePlayed="{ticks}" Deaths="2" BestTime="5"/>'
     return f'<AreaStats SID="{sid}"><Modes>{mode * 3}</Modes></AreaStats>'
+
+
+@pytest.mark.parametrize('invalid_side', (-1, 0))
+def test_correction_rejects_raw_side_numbers_before_editing(invalid_side: int) -> None:
+    save = MainSave()
+    before = save.tostring()
+    with pytest.raises(TypeError, match='LevelSide'):
+        operations.correct_map_progress(
+            save, 'Celeste/1-ForsakenCity', cast(LevelSide, invalid_side), deaths=3
+        )
+    assert save.tostring() == before
 
 
 def _session(sid: str, *, room: str = 'room') -> str:
@@ -161,21 +173,17 @@ def test_retained_session_identity_is_independent_of_in_level() -> None:
 
 
 @pytest.mark.parametrize(
-    ('size', 'side', 'null'),
+    ('size', 'side'),
     (
-        (0, LevelSide.A, False),
-        (1, LevelSide.B, False),
-        (1, LevelSide.A, True),
-        (2, LevelSide.B, True),
+        (0, LevelSide.A),
+        (1, LevelSide.B),
     ),
 )
 def test_correction_reports_missing_side_without_changing_progress(
-    size: int, side: LevelSide, null: bool
+    size: int, side: LevelSide
 ) -> None:
     save = MainSave(time_played=Duration.from_seconds(2), deaths=10)
     level = LevelProgress('Pack/Map', [MapProgress(deaths=2) for _ in range(size)])
-    if null:
-        level.maps[side] = None
     save.mods.campaigns.add(CampaignProgress('Pack', [level]))
     baseline = deepcopy(save)
     with pytest.raises(BadProgressSave, match=f'Missing {side.name} progress for .*Pack/Map'):

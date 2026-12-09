@@ -17,7 +17,7 @@ from berries.entities.rules import (
     EntityRulesForId,
 )
 from berries.entities.values import typed_attrs_key
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 from pist.paths import PIST_DIR
 from pist.timing import timed
 
@@ -26,9 +26,11 @@ from .inference import rule_candidates_for_detail
 from .review import VariantReviewIndex
 from .schema import RAW_OCCURRENCES_SQL, OccurrenceValues, occurrence_fingerprint
 
+type _OptionalAttrValue = AttrValue | None
+
 LOCAL_AUDIT_DB_PATH = PIST_DIR / 'entity-audit.sqlite3'
 ATTRS_ADAPTER = TypeAdapter(dict[str, AttrValue])
-ATTR_VALUE_ADAPTER = TypeAdapter(AttrValue | None)
+ATTR_VALUE_ADAPTER = TypeAdapter(_OptionalAttrValue)
 SEMANTIC_ATTRS_SQL = (
     "json_remove(attrs_json, '$.id', '$.x', '$.y', '$.width', '$.height', '$.originX', '$.originY')"
 )
@@ -96,7 +98,7 @@ class EntityAuditStore:
         added = 0
         with self._connect() as conn:
             for group in groups:
-                conn.execute(  # pyright: ignore[reportUnusedCallResult]
+                conn.execute(
                     'INSERT OR IGNORE INTO entity_knowledge(entity_name) VALUES (?)',
                     (group.entity_name,),
                 )
@@ -382,7 +384,7 @@ class EntityAuditStore:
     ) -> None:
         """Update the deliberate entity-level review outcome."""
         with self._connect() as conn:
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 """
                 INSERT INTO entity_knowledge(entity_name, status, reason, evidence)
                 VALUES (?, ?, ?, ?)
@@ -404,7 +406,7 @@ class EntityAuditStore:
     ) -> None:
         """Update knowledge scoped to exactly one entity ID and attribute name."""
         with self._connect() as conn:
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 """
                 INSERT INTO attr_knowledge(
                     entity_name, name, status, reason, evidence, default_json
@@ -421,33 +423,6 @@ class EntityAuditStore:
                     evidence,
                     None if default_value is models.UNKNOWN else _value_json(default_value),
                 ),
-            )
-
-    def save_observation(
-        self,
-        entity_name: str,
-        attrs: dict[str, AttrValue],
-        question: models.ObservationQuestion,
-        status: models.ObservationStatus,
-        *,
-        kind: str | None = None,
-        meta: dict[str, AttrValue] | None = None,
-        reason: str = '',
-        evidence: str | None = None,
-    ) -> None:
-        """Save one manual behavior observation for an exact raw attribute variant."""
-        _validate_observation_kind(status, kind)
-        with self._connect() as conn:
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
-                """
-                INSERT INTO variant_observations(
-                    entity_name, attrs_json, question, status, kind, reason, evidence
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(entity_name, attrs_json, question) DO UPDATE SET
-                    status = excluded.status, kind = excluded.kind, reason = excluded.reason,
-                    evidence = excluded.evidence
-                """,
-                (entity_name, _variant_key(attrs, meta), question, status, kind, reason, evidence),
             )
 
     def confirm_entity_kind(
@@ -477,7 +452,7 @@ class EntityAuditStore:
             evidence=evidence,
         )
         with self._connect() as conn:
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 """
                 INSERT INTO entity_kind_confirmations(entity_name, kind, reason, evidence)
                 VALUES (?, ?, ?, ?)
@@ -486,11 +461,11 @@ class EntityAuditStore:
                 """,
                 (entity_name, kind, reason, evidence),
             )
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 'DELETE FROM entity_kind_confirmation_variants WHERE entity_name = ?',
                 (entity_name,),
             )
-            conn.executemany(  # pyright: ignore[reportUnusedCallResult]
+            conn.executemany(
                 """
                 INSERT INTO entity_kind_confirmation_variants(entity_name, attrs_json)
                 VALUES (?, ?)
@@ -540,11 +515,11 @@ class EntityAuditStore:
                         ),
                     )
                     removed += cursor.rowcount
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 'DELETE FROM entity_kind_confirmation_variants WHERE entity_name = ?',
                 (entity_name,),
             )
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 'DELETE FROM entity_kind_confirmations WHERE entity_name = ?',
                 (entity_name,),
             )
@@ -555,11 +530,11 @@ class EntityAuditStore:
         if old_name == new_name:
             return
         with self._connect() as conn:
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 'UPDATE variant_observations SET kind = ? WHERE kind = ?',
                 (new_name, old_name),
             )
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 'UPDATE entity_kind_confirmations SET kind = ? WHERE kind = ?',
                 (new_name, old_name),
             )
@@ -579,7 +554,7 @@ class EntityAuditStore:
         _validate_observation_kind(status, kind)
         with self._connect() as conn:
             for variant in variants:
-                conn.execute(  # pyright: ignore[reportUnusedCallResult]
+                conn.execute(
                     """
                     INSERT INTO variant_observations(
                         entity_name, attrs_json, question, status, kind, reason, evidence
@@ -602,15 +577,6 @@ class EntityAuditStore:
     def rule_candidates(self, entity_name: str) -> tuple[models.RuleCandidate, ...]:
         """Suggest only conditions that distinguish confirmed kinds in known raw variants."""
         return rule_candidates_for_detail(self.entity_detail(entity_name))
-
-    def generated_rule_layer(self) -> EntityRuleLayer:
-        """Build the reproducible rule layer supported by current audit knowledge.
-
-        Only entities deliberately retained as candidates participate.  Each included
-        entity must have a complete set of terminal variant observations, as enforced
-        by :meth:`rule_candidates`; incomplete review remains absent from the layer.
-        """
-        return self.rule_generation_result().layer
 
     def rule_generation_result(self) -> models.RuleGenerationResult:
         """Generate candidates and report every entity whose review cannot yet cover all variants."""
@@ -651,7 +617,7 @@ class EntityAuditStore:
     def _initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
-            conn.executescript(  # pyright: ignore[reportUnusedCallResult]
+            conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS entity_knowledge (
                     entity_name TEXT PRIMARY KEY,
@@ -691,14 +657,14 @@ class EntityAuditStore:
                 );
                 """
             )
-            conn.executescript(RAW_OCCURRENCES_SQL)  # pyright: ignore[reportUnusedCallResult]
+            conn.executescript(RAW_OCCURRENCES_SQL)
 
     @contextmanager
     def _connect(self) -> Generator[sqlite3.Connection]:
         conn = sqlite3.connect(self.path)
         try:
             conn.row_factory = sqlite3.Row
-            conn.execute('PRAGMA foreign_keys = ON')  # pyright: ignore[reportUnusedCallResult]
+            conn.execute('PRAGMA foreign_keys = ON')
             yield conn
             conn.commit()
         except BaseException:

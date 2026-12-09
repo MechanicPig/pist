@@ -1,11 +1,11 @@
 """Classify map entities and explain their matching rules."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import cast
 
-from berries.game.binmap import AttrValue, BinElement, BinMap, NumericAttrValue
+from berries.game.map_data import AttrValue, MapData, MapElement, NumericAttrValue
 from berries.map_entity_id import MapEntityID
 
 from . import rules
@@ -20,7 +20,7 @@ class ClassifiedEntity:
     entity_id: int | None
     x: NumericAttrValue | None
     y: NumericAttrValue | None
-    attrs: dict[str, AttrValue]
+    attrs: Mapping[str, AttrValue]
     kind: str
     sprite: str | None
 
@@ -49,7 +49,7 @@ class MapEntityExplanation:
     """
 
     room: str
-    element: BinElement
+    element: MapElement
     rule: rules.EntityRule | None
 
     @property
@@ -89,7 +89,7 @@ class CollectedEntityRuleCheck:
     """
 
     collected_id: MapEntityID
-    entity: BinElement | None
+    entity: MapElement | None
     rule: rules.EntityRule | None
     meta: Mapping[str, AttrValue]
 
@@ -111,13 +111,13 @@ class CollectedEntityRuleCheck:
             self.collected_id,
             status,
             self.entity.name,
-            self.entity.attrs.copy(),
+            dict(self.entity.attrs),
             dict(self.meta) or None,
         )
 
 
 def check_collected_entity_rules(
-    map_data: BinMap,
+    map_data: MapData,
     collected: frozenset[MapEntityID],
     *,
     rule_set: rules.EntityRules,
@@ -128,7 +128,7 @@ def check_collected_entity_rules(
     are checked; no human-review state is consulted. Duplicate map IDs retain the
     last occurrence, as in the existing lookup; uniqueness checks are separate.
     """
-    by_id: dict[MapEntityID, BinElement] = {}
+    by_id: dict[MapEntityID, MapElement] = {}
     for room, entity in _map_entities(map_data):
         entity_id = _int_attr(entity.attrs.get('id'))
         if entity_id is not None and (key := MapEntityID(room, entity_id)) in collected:
@@ -148,7 +148,7 @@ def check_collected_entity_rules(
 
 
 def collected_entity_rule_issues(
-    map_data: BinMap,
+    map_data: MapData,
     collected: frozenset[MapEntityID],
     *,
     rule_set: rules.EntityRules,
@@ -162,7 +162,7 @@ def collected_entity_rule_issues(
 
 
 def classify_map_entities(
-    map_data: BinMap,
+    map_data: MapData,
     *,
     rule_set: rules.EntityRules,
 ) -> Iterator[ClassifiedEntity]:
@@ -175,7 +175,7 @@ def classify_map_entities(
 
 
 def explain_map_entities(
-    map_data: BinMap,
+    map_data: MapData,
     *,
     rule_set: rules.EntityRules,
 ) -> Iterator[MapEntityExplanation]:
@@ -183,7 +183,7 @@ def explain_map_entities(
 
     Includes unmatched and explicitly excluded entities, including those without
     editor IDs. Only room entities are classified; triggers remain available
-    through the raw BinMap tree. Map identity is owned by the caller.
+    through the raw MapData tree. Map identity is owned by the caller.
     """
     metadata = map_mode_metadata(map_data.root)
     for room, entity in _map_entities(map_data):
@@ -194,16 +194,16 @@ def explain_map_entities(
         )
 
 
-def map_mode_metadata(root: BinElement) -> dict[str, AttrValue]:
-    """Return the active mode metadata used by Game entity behavior."""
+def map_mode_metadata(root: MapElement) -> Mapping[str, AttrValue]:
+    """Borrow the active mode metadata used by Game entity behavior."""
     metadata = root.child('meta')
     if metadata is None:
-        return {}
+        return frozendict()
     mode = metadata.child('mode')
-    return {} if mode is None else mode.attrs
+    return frozendict() if mode is None else mode.attrs
 
 
-def _map_entities(map_data: BinMap) -> Iterator[tuple[str, BinElement]]:
+def _map_entities(map_data: MapData) -> Iterator[tuple[str, MapElement]]:
     """Yield room entities in their original room and sibling order."""
     for room in map_data.iter_rooms():
         room_name = _str_attr(room.attrs.get('name'))
@@ -211,13 +211,13 @@ def _map_entities(map_data: BinMap) -> Iterator[tuple[str, BinElement]]:
             yield room_name, entity
 
 
-def _room_entities(room: BinElement) -> tuple[BinElement, ...]:
+def _room_entities(room: MapElement) -> Sequence[MapElement]:
     entities = room.child('entities')
     return () if entities is None else entities.children
 
 
 def _classified_entity(
-    room: str, entity: BinElement, kind: str, sprite: str | None
+    room: str, entity: MapElement, kind: str, sprite: str | None
 ) -> ClassifiedEntity:
     entity_id = entity.attrs.get('id')
     x = entity.attrs.get('x')
@@ -228,7 +228,7 @@ def _classified_entity(
         entity_id=_int_attr(entity_id),
         x=_number_attr(x),
         y=_number_attr(y),
-        attrs=entity.attrs.copy(),
+        attrs=dict(entity.attrs),
         kind=kind,
         sprite=sprite,
     )

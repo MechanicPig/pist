@@ -16,7 +16,13 @@ from berries.game.saves.errors import (
 )
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.partition import ProgressPartition
-from berries.game.saves.progress import CampaignProgress, LevelProgress, MapProgress, PersonalBests
+from berries.game.saves.progress import (
+    CampaignProgress,
+    LevelProgress,
+    MapProgress,
+    PersonalBests,
+    UnresolvedLevelProgress,
+)
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import normal_save_xml, require_map
 
@@ -33,8 +39,21 @@ SingleRunCompleted="true" BestTime="170000" BestDeaths="0" BestDashes="0">
 </Modes></AreaStats>after<?keep marker?></Areas></LevelSetStats>"""
 
 
-def _decode(data: bytes = _CAMPAIGN) -> CampaignProgress:
+def _decode(data: str | bytes = _CAMPAIGN) -> CampaignProgress:
     return CampaignProgress.from_xml(tree.parse(data).getroot(), strict=False)
+
+
+def test_progress_serializes_as_unicode_text() -> None:
+    checkpoint = '房间🙂 & <入口>'
+    progress = MapProgress(checkpoints={checkpoint})
+    level = LevelProgress('Pack/章节', (progress, MapProgress(), MapProgress()))
+    campaign = CampaignProgress('Pack', (level,))
+
+    for value in (progress, level, campaign):
+        text = value.tostring()
+        assert '房间🙂 &amp; &lt;入口&gt;' in text
+        assert text.encode('utf-8') == etree.tostring(value.to_xml(), encoding='utf-8')
+        assert tree.parse(text).getroot().findtext('.//Checkpoints/string') == checkpoint
 
 
 @pytest.mark.parametrize('name', ('Pack', 'Other/Nested', '', None))
@@ -125,11 +144,11 @@ def test_campaign_values_are_authoritative_and_canonical_output_preserves_values
     assert b_side.bests == PersonalBests(Duration.from_dotnet_ticks(-1), Duration(), 0, 7)
     assert b_side.time_played == Duration.from_dotnet_ticks(-1)
     encoded = campaign.tostring()
-    assert b'berries-' not in encoded
-    assert b'TimePlayed="170000"' in encoded and b'Deaths="2"' in encoded
-    assert b'BestTime="-1"' in encoded and b'BestDashes="7"' in encoded
-    assert b'<UnlockedAreas>2</UnlockedAreas>' in encoded
-    assert b'<!--before-->' not in encoded and b'<?keep marker?>' not in encoded
+    assert 'berries-' not in encoded
+    assert 'TimePlayed="170000"' in encoded and 'Deaths="2"' in encoded
+    assert 'BestTime="-1"' in encoded and 'BestDashes="7"' in encoded
+    assert '<UnlockedAreas>2</UnlockedAreas>' in encoded
+    assert '<!--before-->' not in encoded and '<?keep marker?>' not in encoded
     node = tree.parse(encoded).getroot().find('Areas/AreaStats')
     assert node is not None and node.get('ID') == '17'
     restored = _decode(encoded)
@@ -203,8 +222,8 @@ def test_collection_removal_and_insertion_do_not_leak_old_members_or_placeholder
     encoded = campaign.tostring()
     restored = _decode(encoded)
     assert [level.sid for level in restored.levels.values()] == ['Pack/Other']
-    assert b'berries-' not in encoded
-    assert b'Pack/Map' not in encoded
+    assert 'berries-' not in encoded
+    assert 'Pack/Map' not in encoded
     assert previous.sid == 'Pack/Map' and require_map(previous.maps[LevelSide.A]).deaths == 2
 
 
@@ -271,7 +290,7 @@ def test_wrong_partition_is_inspectable_but_never_writable() -> None:
     source = _decode()
     history = require_map(source.levels['Pack/Map'].maps[LevelSide.B])
     history.time_played = history.bests.time = Duration()
-    data = source.tostring().replace(b'Pack/Map', b'Other/Map')
+    data = source.tostring().replace('Pack/Map', 'Other/Map')
     with pytest.raises(BadProgressSave, match=r'Other/Map.*Pack'):
         CampaignProgress.from_xml(tree.parse(data).getroot(), strict=True)
     campaign = CampaignProgress.from_xml(tree.parse(data).getroot(), strict=False)
@@ -331,12 +350,6 @@ def test_xml_text_errors_are_rejected_for_checkpoint_and_poem_edits() -> None:
         '<Modes/>',
         '<Modes><AreaModeStats TimePlayed="0" Deaths="0"/></Modes>',
         '<Modes>' + '<AreaModeStats TimePlayed="0" Deaths="0"/>' * 4 + '</Modes>',
-        (
-            '<Modes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-            '<AreaModeStats xsi:nil="true"/>'
-            '<AreaModeStats TimePlayed="0" Deaths="0"/>'
-            '<AreaModeStats TimePlayed="0" Deaths="0"/></Modes>'
-        ),
     ),
 )
 def test_fixed_side_shape_is_strict_on_load_and_always_checked_on_write(modes: str) -> None:
@@ -407,7 +420,7 @@ def test_nil_modes_keep_defaults_leniently_and_write_real_progress(nil: str) -> 
     modes = root.find('Modes')
     assert modes is not None and modes.get(f'{{{tree.XSI}}}nil') is None
     assert len(modes.findall('AreaModeStats')) == 3
-    assert b'<!--keep-->' not in encoded and b'<?keep marker?>' not in encoded
+    assert '<!--keep-->' not in encoded and '<?keep marker?>' not in encoded
     restored = LevelProgress.from_xml(root)
     assert require_map(restored.maps[0]).deaths == 7
     assert require_map(restored.maps[0]).checkpoints == {'cp'}
@@ -449,7 +462,7 @@ def test_nil_modes_ignore_children_even_when_their_fields_are_invalid(
     modes = root.find('Modes')
     assert modes is not None and not tree.is_nil(modes)
     assert len(modes.findall('AreaModeStats')) == 3
-    assert b'Ignored' not in encoded and b'berries-' not in encoded
+    assert 'Ignored' not in encoded and 'berries-' not in encoded
     restored = LevelProgress.from_xml(root)
     assert [require_map(progress).deaths for progress in restored.maps] == [0, 2, 0]
 
@@ -466,22 +479,21 @@ def test_lenient_missing_position_can_be_inspected_and_explicitly_repaired() -> 
     assert len(restored.maps) == 3 and require_map(restored.maps[0]).deaths == 2
 
 
-def test_lenient_nil_position_does_not_shift_later_progress() -> None:
+@pytest.mark.parametrize('level_type', [LevelProgress, UnresolvedLevelProgress])
+@pytest.mark.parametrize('strict', [False, True])
+def test_nil_mode_is_rejected_by_the_map_decoder(
+    level_type: type[LevelProgress | UnresolvedLevelProgress], strict: bool
+) -> None:
+    mode = MapProgress().tostring()
     data = (
         '<AreaStats SID="Pack/Map" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Modes>'
-        '<AreaModeStats TimePlayed="0" Deaths="1"/>'
+        f'{mode}'
         '<AreaModeStats xsi:nil="true"/>'
-        '<AreaModeStats TimePlayed="0" Deaths="3"/>'
+        f'{mode}'
         '</Modes></AreaStats>'
     )
-    level = LevelProgress.from_xml(tree.parse(data).getroot(), strict=False)
-    a, b, c = level.maps
-    assert a is not None and a.deaths == 1
-    assert b is None
-    assert c is not None and level.maps[LevelSide.C] is c and c.deaths == 3
-    assert level.maps[1:] == [None, c] and level.maps[::-1] == [c, None, a]
-    with pytest.raises(BadProgressSave, match='Missing B'):
-        level.tostring()
+    with pytest.raises(BadProgressSave, match=r'Nil AreaModeStats.*AreaStats\.Modes\[1\]'):
+        level_type.from_xml(tree.parse(data).getroot(), strict=strict)
 
 
 @pytest.mark.parametrize('size', [0, 1, 2, 3, 4, 6])
@@ -518,15 +530,11 @@ def test_lenient_modes_expose_all_positions_and_require_explicit_repair(size: in
 
 
 def test_truncate_discards_extra_progress_without_adjusting_totals() -> None:
-    extra = (
-        b'<!--extra--><AreaModeStats TimePlayed="9" Deaths="9"/>'
-        b'<AreaModeStats xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>'
-        b'<?after extra?>'
-    )
+    extra = b'<!--extra--><AreaModeStats TimePlayed="9" Deaths="9"/><?after extra?>'
     data = _CAMPAIGN.replace(b'</Modes>', extra + b'</Modes>')
     campaign = CampaignProgress.from_xml(tree.parse(data).getroot(), strict=False)
     level = campaign.levels['Pack/Map']
-    assert len(level.maps) == 5 and level.maps[-1] is None
+    assert len(level.maps) == 4
     extra_progress = require_map(level.maps[3])
     assert extra_progress.deaths == 9
     with pytest.raises(BadProgressSave, match='three'):
@@ -537,8 +545,8 @@ def test_truncate_discards_extra_progress_without_adjusting_totals() -> None:
     assert len(root.findall('Areas/AreaStats/Modes/AreaModeStats')) == 3
     assert root.findtext('TotalStrawberries') == '5'
     assert root.findtext('UnlockedAreas') == '2'
-    assert b'<!--extra-->' not in encoded and b'<?after extra?>' not in encoded
-    assert b'<Extra' not in encoded and b'berries-' not in encoded
+    assert '<!--extra-->' not in encoded and '<?after extra?>' not in encoded
+    assert '<Extra' not in encoded and 'berries-' not in encoded
     assert extra_progress.deaths == 9  # Detached references stay usable.
     assert len(_decode(encoded).levels['Pack/Map'].maps) == 3
 
@@ -559,15 +567,15 @@ def test_nil_known_containers_can_be_populated_without_nil_hiding_new_values() -
 def test_reset_includes_unresolved_progress_without_changing_modes_structure() -> None:
     root = tree.parse(
         '<LevelSetStats Name="Pack"><Areas><AreaStats ID="42" Cassette="true"><Modes>'
-        '<AreaModeStats Deaths="5"/><AreaModeStats xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>'
+        '<AreaModeStats Deaths="5"/>'
         '</Modes></AreaStats></Areas></LevelSetStats>'
     ).getroot()
     campaign = CampaignProgress.from_xml(root, strict=False)
     unresolved = campaign.unresolved_levels[0]
     first = unresolved.maps[0]
-    assert first is not None and first.deaths == 5 and unresolved.cassette
+    assert first.deaths == 5 and unresolved.cassette
     campaign.reset()
     assert unresolved.id == 42 and not unresolved.cassette
-    assert unresolved.maps == [first, None] and first.deaths == 0
+    assert unresolved.maps == [first] and first.deaths == 0
     repaired = unresolved.resolve('Pack/Map')
     assert not repaired.cassette and repaired.maps[0] is first

@@ -1,9 +1,16 @@
+from concurrent.futures import ThreadPoolExecutor
 from struct import pack
+from threading import Event
 
 import pytest
 
-from berries.game import binmap
-from berries.game.binmap import BadMapBin, parse_map_bin, parse_map_meta
+from berries.game.map_data import MapData, MapElement
+from berries.game.map_data.binary import (
+    BadMapBin,
+    parse_map_bin,
+    parse_map_meta,
+    reader,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -13,10 +20,10 @@ def isolated_depth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_element_child_matches_only_first_exact_direct_child() -> None:
-    nested = binmap.BinElement('target', {}, ())
-    first = binmap.BinElement('target', {'id': 1}, ())
-    last = binmap.BinElement('target', {'id': 2}, ())
-    root = binmap.BinElement('root', {}, (binmap.BinElement('branch', {}, (nested,)), first, last))
+    nested = MapElement('target', {}, ())
+    first = MapElement('target', {'id': 1}, ())
+    last = MapElement('target', {'id': 2}, ())
+    root = MapElement('root', {}, (MapElement('branch', {}, (nested,)), first, last))
     assert root.child('target') is first
     assert root.child('TARGET') is None
     assert root.child('missing') is None
@@ -26,19 +33,17 @@ def test_element_child_matches_only_first_exact_direct_child() -> None:
 
 
 def test_binmap_iter_rooms_preserves_order_and_ignores_other_nodes() -> None:
-    first = binmap.BinElement('level', {'name': 'first'}, ())
-    last = binmap.BinElement('level', {'name': 'last'}, ())
-    nested = binmap.BinElement('branch', {}, (binmap.BinElement('level', {}, ()),))
-    rooms = binmap.BinElement('levels', {}, (first, nested, last))
-    ignored = binmap.BinElement('levels', {}, (binmap.BinElement('level', {}, ()),))
-    root = binmap.BinElement('Map', {}, (binmap.BinElement('level', {}, ()), rooms, ignored))
-    assert tuple(binmap.BinMap('Example', root).iter_rooms()) == (first, last)
-    assert tuple(binmap.BinMap('Example', binmap.BinElement('Map', {}, ())).iter_rooms()) == ()
+    first = MapElement('level', {'name': 'first'}, ())
+    nested = MapElement('branch', {}, (MapElement('level', {}, ()),))
+    last = MapElement('level', {'name': 'last'}, (nested,))
+    rooms = MapElement('levels', {}, (first, last))
+    ignored = MapElement('levels', {}, (MapElement('level', {}, ()),))
+    root = MapElement('Map', {}, (MapElement('level', {}, ()), rooms, ignored))
+    assert tuple(MapData('Example', root).iter_rooms()) == (first, last)
+    assert tuple(MapData('Example', MapElement('Map', {}, ())).iter_rooms()) == ()
     assert (
         tuple(
-            binmap.BinMap(
-                'Example', binmap.BinElement('Map', {}, (binmap.BinElement('levels', {}, ()),))
-            ).iter_rooms()
+            MapData('Example', MapElement('Map', {}, (MapElement('levels', {}, ()),))).iter_rooms()
         )
         == ()
     )
@@ -74,27 +79,63 @@ def test_malformed_utf8_matches_game_fallback_and_preserves_diagnostics(
     data += pack('<HBH', 0, 0, 1) + pack('<HBH', 1, 1, 2) + value + pack('<H', 0)
     expected = raw.decode('utf-8', errors='replace')
     for parse in (parse_map_bin, parse_map_meta):
-        with pytest.warns(binmap.MapStringDecodeWarning) as captured:
+        with pytest.warns(reader.MapStringDecodeWarning) as captured:
             parsed = parse(data)
         assert len(captured) == 1
         warning = captured[0].message
-        assert isinstance(warning, binmap.MapStringDecodeWarning)
+        assert isinstance(warning, reader.MapStringDecodeWarning)
         assert warning.raw == raw
         assert data[warning.offset : warning.offset + len(raw)] == raw
-        if isinstance(parsed, binmap.BinMap):
+        if isinstance(parsed, MapData):
             meta = parsed.root.child('meta')
             assert meta is not None
             metadata = meta.attrs
         else:
             metadata = parsed
         assert metadata == {'text': expected if location != 'package' else 'value'}
-        if isinstance(parsed, binmap.BinMap):
+        if isinstance(parsed, MapData):
             assert parsed.package == (expected if location == 'package' else 'Example')
     with (
         pytest.raises(BadMapBin, match='Unexpected end'),
-        pytest.warns(binmap.MapStringDecodeWarning),
+        pytest.warns(reader.MapStringDecodeWarning),
     ):
         parse_map_bin(data[:-1])
+
+
+def test_overlapping_map_decoders_report_only_their_own_warnings() -> None:
+    inside_first, inside_second, exited_first = Event(), Event(), Event()
+    first: list[reader.MapStringDecodeWarning] = []
+    second: list[reader.MapStringDecodeWarning] = []
+
+    def decode(raw: bytes) -> None:
+        parse_map_bin(
+            b'\x0bCELESTE MAP\x01' + raw + pack('<H', 1) + b'\x03Map' + pack('<HBH', 0, 0, 0)
+        )
+
+    def read_first() -> None:
+        with reader.map_string_warnings(first.append):
+            inside_first.set()
+            assert inside_second.wait(5)
+            decode(b'\xff')
+        exited_first.set()
+
+    def read_second() -> None:
+        assert inside_first.wait(5)
+        with reader.map_string_warnings(second.append):
+            inside_second.set()
+            assert exited_first.wait(5)
+            decode(b'\xfe')
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_read = executor.submit(read_first)
+        second_read = executor.submit(read_second)
+        first_read.result(timeout=10)
+        second_read.result(timeout=10)
+
+    assert [warning.raw for warning in first] == [b'\xff']
+    assert [warning.raw for warning in second] == [b'\xfe']
+    with pytest.warns(reader.MapStringDecodeWarning):
+        decode(b'\xfd')
 
 
 def test_rle_bytes_are_characters_not_utf8() -> None:
@@ -144,11 +185,11 @@ def test_metadata_early_return_does_not_validate_unread_payload() -> None:
 @pytest.mark.parametrize('metadata_only', (False, True))
 def test_default_depth_limit_and_explicit_override(metadata_only: bool) -> None:
     parser = parse_map_meta if metadata_only else parse_map_bin
-    assert parser(_nested_map_data(binmap.DEFAULT_MAX_DEPTH - 1, meta_first=False))
-    data = _nested_map_data(binmap.DEFAULT_MAX_DEPTH, meta_first=False)
+    assert parser(_nested_map_data(reader.DEFAULT_MAX_DEPTH - 1, meta_first=False))
+    data = _nested_map_data(reader.DEFAULT_MAX_DEPTH, meta_first=False)
     with pytest.raises(BadMapBin, match='Map element nesting exceeds'):
         parser(data)
-    assert parser(data, max_depth=binmap.DEFAULT_MAX_DEPTH + 1)
+    assert parser(data, max_depth=reader.DEFAULT_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize('max_depth', (0, -1, True))
@@ -198,17 +239,17 @@ def test_deep_truncated_map_has_diagnostic_error(metadata_only: bool) -> None:
 def test_element_count_limit_includes_skipped_descendants(
     monkeypatch: pytest.MonkeyPatch, metadata_only: bool
 ) -> None:
-    monkeypatch.setattr(binmap, 'MAX_ELEMENT_COUNT', 4)
+    monkeypatch.setattr(reader, 'MAX_ELEMENT_COUNT', 4)
     parser = parse_map_meta if metadata_only else parse_map_bin
     with pytest.raises(BadMapBin, match='Map element count exceeds'):
         parser(_nested_map_data(3, meta_first=False))
 
 
 def test_walk_preserves_depth_first_sibling_order() -> None:
-    leaf = binmap.BinElement('leaf', {}, ())
-    first = binmap.BinElement('first', {}, (leaf,))
-    second = binmap.BinElement('second', {}, ())
-    root = binmap.BinElement('root', {}, (first, second))
+    leaf = MapElement('leaf', {}, ())
+    first = MapElement('first', {}, (leaf,))
+    second = MapElement('second', {}, ())
+    root = MapElement('root', {}, (first, second))
     assert [element.name for element in root.walk()] == ['root', 'first', 'leaf', 'second']
 
 
@@ -319,6 +360,7 @@ def test_parse_map_meta_skips_full_map_contents() -> None:
     [
         (b'', 'Unexpected end'),
         (_string('WRONG'), 'Invalid map header'),
+        (b'\x80\x80\x80\x80\x08', 'String byte length exceeds the signed 32-bit range'),
     ],
 )
 def test_parse_map_bin_rejects_invalid_data(data: bytes, message: str) -> None:
@@ -351,7 +393,7 @@ def test_parse_map_bin_limits_total_decoded_rle_text(monkeypatch: pytest.MonkeyP
     )
     data = b''.join((_string('CELESTE MAP'), _string('Example/Map'), pack('<H', len(lookup))))
     data += b''.join(map(_string, lookup)) + root
-    monkeypatch.setattr(binmap, 'MAX_DECODED_TEXT_SIZE', 30)
+    monkeypatch.setattr(reader, 'MAX_DECODED_TEXT_SIZE', 30)
 
     with pytest.raises(BadMapBin, match='Decoded text exceeds'):
         parse_map_bin(data)

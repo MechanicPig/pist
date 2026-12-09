@@ -18,7 +18,7 @@ _READ = TypeAdapter(list[SaveBool])
 _WRITE = TypeAdapter(Annotated[list[StrictBool], Field(min_length=N_GEMS, max_length=N_GEMS)])
 
 
-def validate(value: list[bool] | None, *, nullable: bool) -> None:
+def validate_summit_gems(value: list[bool] | None, *, nullable: bool) -> None:
     if value is None:
         if not nullable:
             raise BadProgressSave('Session SummitGems must not be null.')
@@ -34,11 +34,11 @@ def from_xml(
     path: str = 'SummitGems',
 ) -> list[bool] | None:
     if xml_tree.is_nil(node):
-        schema.check(node, children={'boolean'}, unknown=unknown, path=path)
+        schema.validate_element(node, children={'boolean'}, unknown=unknown, path=path)
         return None
     values = []
     for i, item in enumerate(schema.members(node, 'boolean', unknown=unknown, path=path)):
-        schema.check(item, unknown=unknown, path=f'{path}[{i}]')
+        schema.validate_element(item, unknown=unknown, path=f'{path}[{i}]')
         values.append(xml_tree.text(item))
     result = _READ.validate_python(values)
     if strict and len(result) != N_GEMS:
@@ -48,7 +48,7 @@ def from_xml(
 
 def to_xml(value: list[bool]) -> etree.Element:
     """Encode the game's non-null six-position array; null omission belongs to the field."""
-    validate(value, nullable=False)
+    validate_summit_gems(value, nullable=False)
     node = etree.Element('SummitGems')
     for collected in value:
         etree.SubElement(node, 'boolean').text = str(collected).lower()

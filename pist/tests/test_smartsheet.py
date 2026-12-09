@@ -296,12 +296,14 @@ class _Response:
 class _Session:
     def __init__(self) -> None:
         self.posts: list[tuple[str, models.JsonObject]] = []
+        self.connector: TCPConnector | None = None
 
     async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *_: object) -> None:
-        pass
+        if self.connector is not None:
+            await self.connector.close()
 
     def get(self, url: str, *, params: dict[str, object] | None = None) -> _Response:
         if url == backend.DRIVE_API_URL:
@@ -415,10 +417,13 @@ def test_inspect_uses_one_aiohttp_session_for_all_smart_sheet_operations(
 ) -> None:
     session = _Session()
 
-    def session_factory(*, base_url: str, headers: dict[str, str], timeout: object) -> _Session:
+    def session_factory(
+        *, base_url: str, connector: TCPConnector, headers: dict[str, str], timeout: object
+    ) -> _Session:
         assert base_url == backend.API_BASE_URL
         assert headers['Access-Token'] == 'token'
         assert timeout is not None
+        session.connector = connector
         return session
 
     monkeypatch.setattr('pist.smartsheet.client.ClientSession', session_factory)
@@ -467,7 +472,6 @@ class _SyncSession(_Session):
         }
         self.responses: dict[models.SmartSheetOperation, models.JsonObject] = {}
         self.closed = False
-        self.connector: TCPConnector | None = None
         self.gets: list[str] = []
 
     async def close(self) -> None:

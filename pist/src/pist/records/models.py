@@ -179,22 +179,17 @@ class MapRecord(FrozenModel):
                 'authors': saved.authors,
                 'difficulty': saved.difficulty,
                 'mod_updated_at': saved.mod_updated_at,
-                **{
-                    name: getattr(saved, name)
-                    for name in (
-                        'status',
-                        'tags',
-                        'perceived_difficulty',
-                        'perceived_difficulty_tier',
-                        'rated_difficulty',
-                        'rated_difficulty_tier',
-                        'started_at',
-                        'finished_at',
-                        'save_load_usage',
-                        'rating',
-                        'notes',
-                    )
-                },
+                'status': saved.status,
+                'tags': saved.tags,
+                'perceived_difficulty': saved.perceived_difficulty,
+                'perceived_difficulty_tier': saved.perceived_difficulty_tier,
+                'rated_difficulty': saved.rated_difficulty,
+                'rated_difficulty_tier': saved.rated_difficulty_tier,
+                'started_at': saved.started_at,
+                'finished_at': saved.finished_at,
+                'save_load_usage': saved.save_load_usage,
+                'rating': saved.rating,
+                'notes': saved.notes,
             }
         )
 

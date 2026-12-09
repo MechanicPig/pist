@@ -1,6 +1,12 @@
 # Python 3.15 扫描快照评估
 
-2026-11-05 完成第一轮评估与隔离实验。本文记录当前模型、迁移范围和验证结果；生产模型尚未迁移，项目仍支持 Python 3.14，后续实施见 [TODO](../TODO.md)。
+2026-11-05 完成第一轮评估与隔离实验。2026-11-21 验证了 Python 3.15 的锁定环境，将开发环境、CI 和发行包最低版本统一到 3.15，并迁移了 Mod 扫描和 Catalog 的发布快照。
+
+Pyright 1.1.414 随附的 typeshed 给 `frozendict` 多声明了一个无参 `__init__`，会把合法的构造调用误报为 `reportCallIssue`。Typeshed 已删除这行，Pyright 也已将更新合入 `main`。[Pyright #11742](https://github.com/microsoft/pyright/issues/11742) · [Typeshed #15989](https://github.com/python/typeshed/pull/15989) · [Pyright #11727](https://github.com/microsoft/pyright/pull/11727)
+
+2026-11-21，在本机 `.pist/tests/python315-locked/.venv` 的 `Lib/site-packages/pyright/dist/dist/typeshed-fallback/stdlib/builtins.pyi` 应用了同一处改动，只删除 `frozendict` 类里的 `def __init__(self) -> None: ...`。已验证字典位置参数和关键字参数两种写法均通过检查，且推断类型为 `frozendict[str, int]`。
+
+原文件备份为 `.pist/tests/python315-locked/builtins.pyright-1.1.414.original.pyi`。需要撤销时，仅在仍使用 Pyright 1.1.414 的这套环境里用备份替换存根。重建环境会重新安装发布版存根，CI 也使用发布版存根。升级到包含该修复的正式版后，可直接使用新版本随附的存根。
 
 ## 背景与结论
 
@@ -8,32 +14,38 @@
 
 建议迁移扫描完成后发布的事实与 Catalog 结果，不冻结扫描器、覆盖整合及 Dialog 合并过程使用的临时状态。迁移主要解决共享快照可被调用方修改的问题；当前实验不支持将其描述为性能优化。tuple 与字段冻结本身不依赖 3.15，等待新版本主要是为了统一处理映射。公开容器类型与修改方式应一起调整，不把只有外层 frozen 的对象称为递归不可变快照。
 
-## 当前状态与具体范围
+## 实施范围
 
-| 类型或阶段 | 当前状态 | 建议处理 |
+| 类型或阶段 | 迁移前 | 实施结果 |
 | --- | --- | --- |
 | `Dependency`、`ModMetadata`、Manifest | 模型已 frozen，依赖和 manifest 已是 tuple。 | 保留，避免重复迁移。 |
-| `InstalledMod` | 字段可赋值，`map_files` 为 list，Dialog 外层为 dict、内层为 `CaseFoldDict`。 | 冻结字段绑定，路径改 tuple，发布只读的嵌套 Dialog 映射；继续通过 `DirMod`／`ZipMod.open()` 按需打开资源。 |
-| Berries `ModScanReport` | mods、禁用文件名和禁用 metadata 名均为 list。 | 冻结报告字段，三组有序成员改 tuple；保留物理包顺序与禁用名称排序。 |
-| Pist `ModScanReport` | 继承公共报告，诊断使用 list。 | 诊断改 tuple；扫描器仍用 list 收集，返回时一次构造快照。 |
-| Pist 展示排序 | 原地调用 `mod.map_files.sort()`，修改了公共扫描器返回的包。 | 根据排序结果创建应用报告中的新包值，不修改输入包；包顺序和资源覆盖顺序保持不变。 |
-| Campaign、Level、Map 和 Catalog | 已是 frozen dataclass，大部分成员已是 tuple；Catalog 的 Dialog 与包引用仍可变。 | 不重复修改已有 tuple；冻结包与最终 Dialog 后再确认完整结果的共享边界。 |
+| `InstalledMod` | 字段可赋值，`map_files` 为 list，Dialog 外层为 dict、内层为 `CaseFoldDict`。 | 字段冻结，路径使用 tuple，Dialog 发布只读映射。资源仍由 `DirMod`／`ZipMod.open()` 按需打开。 |
+| Berries `ModScanReport` | mods、禁用文件名和禁用 metadata 名均为 list。 | 冻结报告字段，三组有序成员使用 tuple，保留物理包顺序与禁用名称排序。 |
+| Pist `ModScanReport` | 继承公共报告，诊断使用 list。 | 扫描时用 list 收集诊断，返回时一次构造 tuple。 |
+| Pist 展示排序 | 对公共报告中的 `mod.map_files` 原地排序。 | 仅在展示顺序需要改变时创建新包值，与原包共享只读 Dialog，保留物理包顺序与资源覆盖顺序。 |
+| Campaign、Level、Map 和 Catalog | 已是 frozen dataclass，大部分成员已是 tuple，Catalog 的 Dialog 与包引用仍可变。 | 最终 Catalog 的 Dialog 已冻结，引用冻结后的 Mod 包。 |
 | 中间加载、合并与覆盖解析 | 临时 list／dict 承担逐步累积、覆盖与查找。 | 保持可变，只在稳定结果发布边界冻结，不在循环中反复复制。 |
 | 存档领域对象、规则编辑与 UI 状态 | 有明确的编辑职责。 | 不属于扫描快照迁移范围。 |
 
-Dialog 需要保留 `CaseFoldDict` 现有的查找、键归一化和后写覆盖行为。普通 `frozendict` 没有忽略大小写查询语义，不能直接替换内层类型。实施时应评估一个只读 Mapping 形式的 `FrozenCaseFoldDict`，以 `frozendict` 保存规范化后的成员；不要把可变的 CaseFoldDict 包在冻结外层就认为已完成。文件读取与合并入口可以继续返回可变工作结果，在 InstalledMod／Catalog 的发布边界转换。具体类型、序列化适配和消费方注解应同批修改并验证。
+Dialog 在文件读取与合并阶段继续用 `CaseFoldDict`，发布时将外层语言映射转换为 `frozendict`，内层转换为以 `frozendict` 存储的 `FrozenCaseFoldDict`。后者保留 `casefold()` 查询和规范化键的迭代，空字符串保留为有效翻译。Pydantic 在 Mod 模型输入端接受普通映射和序列，JSON 清单仍输出对象与数组。Pydantic 下限同步提高到 2.14，依赖锁定版本仍为 2.14.4。
 
 tuple 化只固定成员与顺序，不会冻结其中的对象。`ModScanReport.mods` 改 tuple 必须同时考虑 InstalledMod 的嵌套数据；同理，Catalog 中已有 tuple 不意味着整个 Catalog 已递归不可变。源码 docstring 应准确区分字段绑定冻结与完整快照只读。
 
+内部数据类可用 `Mapping` 或 `Collection` 表达消费方所需的接口，接受调用方传入的可变容器，并按注解提供的操作访问。例如 `IndexDelta` 在预检和应用之间传递现有容器，`_MergedModContent` 将 Dialog 作为映射交给 Catalog。需要隔离输入后续修改时，在结果的发布边界构造独立快照。
+
 ## Python 与依赖验证
 
-本机 uv 从 0.13.5 更新到 0.13.7 后安装了 CPython 3.15.2。项目 `.venv`、`.python-version`、锁文件、最低 Python 版本和 CI 未修改。隔离环境位于 `.pist/tests/python315-env`，仅用于本次兼容性与原型实验。
+首轮评估中，本机 uv 从 0.13.5 更新到 0.13.7 后安装了 CPython 3.15.2。项目配置沿用当时的 Python 3.14，隔离环境 `.pist/tests/python315-env` 用于兼容性与原型实验。
 
 使用 `UV_PROJECT_ENVIRONMENT=.pist/tests/python315-env` 与 `uv sync --all-packages --frozen --python 3.15.2` 尝试安装当前锁定依赖时失败：`pydantic-core==2.46.5` 进入 Rust 源码构建，本机缺少 Rust；构建后端自动准备 Rust 时又因其 HTTP 客户端缺少 SOCKS 代理支持而失败。这个结果表示当前机器无法直接复用锁文件安装，不等同于 Pydantic 永久不支持 Python 3.15。
 
 单独在隔离环境安装二进制依赖后，Pydantic 2.14.2／pydantic-core 2.50.2 可以直接处理 `TypeAdapter(frozendict[str, str])` 的校验和 JSON 输出，无需额外自定义 schema。它们不是当前锁定版本，不能把这个原型结果当作锁定环境兼容性通过。aiohttp 3.14.5、lxml 6.1.3、gmpy2 2.3.2 也成功安装了 Windows 二进制包；这不是全部依赖的兼容性清单。
 
-PyYAML 6.0.3 在本次索引查询中没有匹配 Windows CPython 3.15 的 wheel；允许源码构建后又因缺少 Microsoft C++ Build Tools 失败。当前环境尚不能进行完整 Berries／Pist 的 3.15 回归。项目已有优先选择 C YAML loader 的性能要求，不以复制旧解释器的扩展模块或强制退回纯 Python loader 作为升级完成。下一步需确认正式 wheel 或可重复的 C 扩展构建，再使用 uv 更新必要依赖与锁文件、运行完整验证，最后决定是否提升最低 Python 版本。
+首轮评估时，PyYAML 6.0.3 缺少匹配 Windows CPython 3.15 的 wheel。源码构建又因缺少 Microsoft C++ Build Tools 失败，无法验证保持 C loader 的完整工作流。
+
+2026-11-21，PyYAML 6.0.4 提供了 Windows CPython 3.15 x64 wheel，锁定的 Pydantic 和 aiohttp 相关依赖也已同步更新。提高最低版本前，分别在 Windows CPython 3.14.9 和 3.15.2 的全新隔离环境中用 `uv sync --all-packages --frozen --no-build` 成功安装，并确认存档 YAML 读取实际选择 `CSafeLoader`。项目将 PyYAML 单独指向上游 PyPI，以取得镜像尚未同步的 wheel。[PyYAML 6.0.4 发布文件](https://pypi.org/project/PyYAML/6.0.4/#files)
+
+Pydantic 2.14 在模型字段收集后安装自己的初始化包装。Berries 在 Pydantic 完成类初始化后再装配字段策略，确保模型回调读取的是已校验的私有字段。迁移解释器时曾将 Pydantic 下限从 2.12 校正到原先锁定的 2.13.5，因为 2.12 缺少存档模型默认值依赖的参数。界面测试等待控件布局或后台加载完成，再发出点击或检查结果。
 
 ## 原型与测量
 
@@ -52,12 +64,17 @@ PyYAML 6.0.3 在本次索引查询中没有匹配 Windows CPython 3.15 的 wheel
 
 原型另外验证了字段赋值被拒绝、内层映射确为 frozendict、映射写入被拒绝、插入顺序保留、映射按内容比较，以及四种模型的 JSON 编码后独立校验与按值相等。反例也已验证：仅字段 frozen 时仍可以向 `map_files` 追加成员。临时脚本为 `.pist/scripts/evaluate_scan_snapshot.py`，输入样本位于 `.pist/tests/scan-snapshot-input.json`；两者不属于产品包或公共协议。
 
-## 实施顺序与验收
+## 迁移验收
 
-1. 准备可以保留 C YAML 路径的 3.15 隔离环境，核验必要的依赖升级；避免把更换解释器、批量升级所有依赖与冻结模型混为一次无法归因的性能对照。
-2. 明确只读 Dialog 映射的最小查询契约与 Pydantic 转换／序列化边界；覆盖忽略大小写查找、重复键覆盖、输入别名隔离及 JSON 形状。
-3. 同步迁移 InstalledMod、两层报告和 Catalog 的最终容器；Pist 排序使用新值，保留包发现、延迟依赖加载和地图覆盖顺序；扫描器的内部构建过程保持可变。
-4. 补充输入容器后续修改不能影响快照、应用排序不修改公共输入，以及重复扫描不共享可变诊断的回归；JSON 数组与对象形状继续满足当前导出协议。
-5. 运行扫描、Dialog、Catalog、浏览与导出的相关测试及静态检查，阶段集成时再做完整测试；用同一安装范围的前后 benchmark 检查扫描与浏览加载成本，不以原型毫秒数替代验收。
+回归覆盖 Dialog 忽略大小写查询、合并覆盖、空字符串和输入隔离，以及 Pist 展示排序不改变原报告。扫描清单 JSON 的对象和数组形状由导出测试验证。
 
-内置 sentinel、lazy import 与新 sampling profiler 是 Python 3.15 的其他能力，不属于原冻结快照 TODO；需要实际调用场景或测量证据再分别推进，不在本次评估中顺带更换。
+2026-11-21 在 Windows 上使用 CPython 3.15.2 和同一锁定环境，对同一份真实安装只读执行全包扫描及随后用该报告构建 Catalog。共读取 302 个包、884 个地图路径和 52,921 条 Mod Dialog，其中 31 个包已启用，保留一条读取诊断。迁移前后各预热一次，交替执行各五轮取中位数。所有轮次的扫描清单 JSON、可见地图集及地图顺序和最终 Dialog 摘要一致。
+
+| 阶段 | 迁移前 | 迁移后 |
+| --- | ---: | ---: |
+| 全包扫描 | 1705.01 ms | 1672.42 ms |
+| 根据报告构建 Catalog | 71.78 ms | 72.76 ms |
+
+这组数据只代表该安装样本，没有显示明显退化，也不足以得出稳定加速的结论。Pyright 使用前文记录的本地补丁验证，CI 的发布版存根仍会误报。
+
+提高 Python 最低版本后，现有哨兵值改用 Python 3.15 内置的 `sentinel`。lazy import 与新 sampling profiler 可按实际调用场景或测量证据另行评估。

@@ -118,6 +118,8 @@ class MapFlags(XmlFields):
 
 
 class MapFields(MapFlags):
+    xml_nillable = False
+
     time_played: Annotated[XmlTimerDuration, Xml('@TimePlayed', strict_required=True)] = Field(
         default_factory=Duration, alias='TimePlayed'
     )
@@ -178,11 +180,6 @@ class PersonalBestFields(XmlFields):
     full_clear_time: SaveTicks = Field(0, alias='BestFullClearTime')
     deaths: SaveCount = Field(0, alias='BestDeaths')
     dashes: SaveCount = Field(0, alias='BestDashes')
-
-
-MAP_ATTRIBUTES = frozenset(
-    field.alias for field in MapFields.model_fields.values() if field.alias is not None
-)
 
 
 class RespawnFields(XmlFields, elements=True):

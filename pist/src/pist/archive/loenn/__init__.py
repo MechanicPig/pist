@@ -10,8 +10,8 @@ from zipfile import BadZipFile
 
 from luaparser.ast import SyntaxException
 
-from berries.game.binmap import AttrValue
 from berries.game.content import ContentEntry
+from berries.game.map_data import AttrValue
 
 from .eval import LuaKey, LuaModule, LuaTable, LuaValue, evaluate
 from .selene import SeleneSyntaxError, preprocess
@@ -33,7 +33,7 @@ class LoennPlacement:
 
     entity_name: str
     name: str
-    attrs: dict[str, AttrValue]
+    attrs: Mapping[str, AttrValue]
     display_name: str
     source: str
     mod_name: str | None = None
@@ -60,7 +60,7 @@ class _EntityDefinition:
     """One statically extracted entity table and its placement metadata."""
 
     entity_name: str
-    placements: tuple[tuple[str, dict[str, AttrValue]], ...]
+    placements: tuple[tuple[str, Mapping[str, AttrValue]], ...]
     associated_mods: tuple[str, ...]
 
 
@@ -156,7 +156,7 @@ def _builtin_modules(placements: Iterable[LoennPlacement]) -> dict[str, LuaValue
                             {
                                 'name': placement.name,
                                 'data': LuaTable(
-                                    cast(dict[LuaKey, LuaValue], placement.attrs.copy())
+                                    cast(dict[LuaKey, LuaValue], dict(placement.attrs))
                                 ),
                             }
                         )

@@ -67,8 +67,8 @@ def test_missing_goldenberry_count_is_only_allowed_in_lenient_input() -> None:
     root.remove(count)
     data = etree.tostring(root)
     with pytest.raises(BadProgressSave, match='TotalGoldenStrawberries'):
-        MainSave.fromstring(data)
-    assert MainSave.fromstring(data, strict=False).total_goldenberries == 0
+        MainSave.frombytes(data)
+    assert MainSave.frombytes(data, strict=False).total_goldenberries == 0
 
 
 @pytest.mark.parametrize('value', [-1, 2**31, True])

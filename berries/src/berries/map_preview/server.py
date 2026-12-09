@@ -8,38 +8,21 @@ from pydantic import Field
 
 from berries import map_layout
 from berries.entities.rules import EntityRules
-from berries.game.binmap import AttrValue, MapStringDecodeWarning
 from berries.game.content import ContentPath
 from berries.game.levels import Level, LevelSide
 from berries.game.localization import Localization
+from berries.game.map_data.binary import (
+    MapStringDecodeWarning,
+)
 from berries.game.maps import Map
 from berries.map_entrances import MapEntranceRules
 from berries.models import FrozenModel
 
 from .navigation import EntranceResp, OpenMapReq, PreviewNavigation
+from .responses import PreviewEntityResp, PreviewRoomResp
 from .session import PreviewAssets, PreviewSession
 
-
-class _EntityResp(FrozenModel):
-    x: int | float
-    y: int | float
-    kind: str
-    key: str | None = None
-    sprite: str | None = None
-    entity_id: str | None = Field(default=None, serialization_alias='entityId')
-    attrs: dict[str, AttrValue] | None = None
-
-
-class _RoomResp(FrozenModel):
-    name: str
-    x: int | None
-    y: int | None
-    width: int | None
-    height: int | None
-    background: tuple[str, ...]
-    solids: tuple[str, ...]
-    entities: tuple[_EntityResp, ...]
-    respawns: tuple[map_layout.MapRespawn, ...]
+_RoomResp = PreviewRoomResp[PreviewEntityResp]
 
 
 class _StateResp(FrozenModel):
@@ -77,7 +60,11 @@ class MapPreview:
         map_file = map_source.file_path if isinstance(map_source, Map) else map_source
         self._dialogs = {} if dialogs is None else dialogs
         self._navigation = PreviewNavigation(
-            _PreviewPage(map_file, title or Localization(self._dialogs).map_name(map_file), layout),
+            _PreviewPage(
+                map_file,
+                Localization(self._dialogs).map_name(map_file) if title is None else title,
+                layout,
+            ),
             dialogs=self._dialogs,
             maps=routable_maps,
             on_map_warning=on_map_warning,
@@ -129,7 +116,7 @@ class MapPreview:
             background=room.background,
             solids=room.solids,
             entities=tuple(
-                _EntityResp(
+                PreviewEntityResp(
                     x=entity.x,
                     y=entity.y,
                     kind=entity.kind,

@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from functools import cache, wraps
 from inspect import Parameter, Signature
 from keyword import iskeyword
-from typing import Any, Literal, Self, Unpack, cast, dataclass_transform, overload
+from typing import Any, Literal, Self, cast, dataclass_transform, overload
 
-from pydantic import BaseModel, ConfigDict, Field, GetCoreSchemaHandler
+from pydantic import BaseModel, Field, GetCoreSchemaHandler
 from pydantic._internal._model_construction import ModelMetaclass  # noqa: PLC2701
 from pydantic.fields import FieldInfo, ModelPrivateAttr
 from pydantic_core import PydanticUndefined, core_schema
@@ -227,8 +227,8 @@ class FieldModel(BaseModel, metaclass=_FieldModelMeta):
 
     model_post_init = _initialize_private_inputs
 
-    def __init_subclass__(cls, **kwargs: Unpack[ConfigDict]) -> None:
-        super().__init_subclass__(**kwargs)
+    @classmethod
+    def _wrap_post_init(cls) -> None:
         callback = vars(cls).get('model_post_init')
         if callback is None:
             return
@@ -236,9 +236,8 @@ class FieldModel(BaseModel, metaclass=_FieldModelMeta):
 
         @wraps(callback)
         def model_post_init(self: BaseModel, context: object, /) -> None:
-            # Pydantic has already wrapped the subclass callback at this point.
-            # Initialize defaults before transferring validated aliases; its
-            # wrapper will then retain this storage instead of initializing again.
+            # Set up private defaults and aliases before calling the model's hook.
+            # Pydantic's wrapper reuses the initialized storage.
             if self.__pydantic_private__ is None:
                 values = {}
                 for name, attr in self.__private_attributes__.items():
@@ -334,6 +333,8 @@ class FieldModel(BaseModel, metaclass=_FieldModelMeta):
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: object) -> None:
         super().__pydantic_init_subclass__(**kwargs)
+        # Pydantic installs its final post-init wrapper during model construction.
+        cls._wrap_post_init()
         cls._init_signature()
         for item in _private_inputs(cast(type[BaseModel], cls)):
             alias = cast(str, item.attr.alias)
@@ -421,7 +422,7 @@ class FieldModel(BaseModel, metaclass=_FieldModelMeta):
             result.__pydantic_fields_set__.difference_update(fields)
         if result.__pydantic_private__ is not None:
             for name in private:
-                result.__pydantic_private__.pop(name, None)  # pyright: ignore[reportUnusedCallResult]
+                result.__pydantic_private__.pop(name, None)
         return result
 
     def __copy__(self) -> Self:

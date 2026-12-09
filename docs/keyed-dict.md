@@ -1,15 +1,15 @@
 # KeyedDict：具有派生 key 不变量的映射
 
-`berries.containers.KeyedOrderedDict` 提供同一组派生 key 操作，使用 `OrderedDict` 存储。两个有序映射比较时检查键值及顺序，与普通映射比较时只检查键值。两种派生键容器可以互相构造或更新，取键函数相同时复用已有 key。
+`collex.KeyedOrderedDict` 提供同一组派生 key 操作，使用 `OrderedDict` 存储。两个有序映射比较时检查键值及顺序，与普通映射比较时只检查键值。两种派生键容器可以互相构造或更新，取键函数相同时复用已有 key。
 
-`berries.containers.KeyedDict[K, T]` 是具体的 `Mapping[K, T]` 实现，不继承 `MutableMapping`。每个存储项必须满足 `stored_key == key(value)`；key 可散列，value 可以不可散列，存储期间不得改变其派生 key。容器按 key 首次插入顺序遍历，不提供集合运算符。
+`collex.KeyedDict[K, T]` 是具体的 `Mapping[K, T]` 实现，不继承 `MutableMapping`。每个存储项必须满足 `stored_key == key(value)`；key 可散列，value 可以不可散列，存储期间不得改变其派生 key。容器按 key 首次插入顺序遍历，不提供集合运算符。
 
 ## 实例级取键规则与写入
 
 ```python
 from operator import itemgetter
 
-from berries.containers import KeyedDict
+from collex import KeyedDict
 
 values: KeyedDict[str, tuple[str, int]] = KeyedDict([('a', 1), ('b', 2)], key=itemgetter(0))
 values.add(('a', 3))

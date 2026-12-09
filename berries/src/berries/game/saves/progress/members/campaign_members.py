@@ -6,9 +6,8 @@ from operator import attrgetter
 from typing import TYPE_CHECKING, Self, overload
 from weakref import WeakSet
 
-from typing_extensions import Sentinel as sentinel
+from collex import IdentityDict, KeyedOrderedDict
 
-from berries.containers import IdentityDict, KeyedOrderedDict
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.partition import ProgressPartition
 

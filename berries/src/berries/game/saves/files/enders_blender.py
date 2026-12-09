@@ -1,6 +1,6 @@
 """Ender's Blender's complete declared save fields as editable domain data."""
 
-from typing import Self
+from typing import ClassVar, Self
 
 from yaml.nodes import MappingNode, Node
 
@@ -11,7 +11,8 @@ from berries.game.saves.codecs.yaml import nodes as yaml_nodes
 from berries.game.saves.errors import UnsupportedProgressError
 from berries.game.saves.unknown import UnknownFieldPolicy
 
-from .yaml_doc import YamlDoc
+from .save import ModSave
+from .yaml_file import YamlFile
 
 _NAMES = 'mapDict_roomStatCustomNameDict'
 _COLORS = 'mapDict_roomStat_colorIndex'
@@ -25,10 +26,10 @@ def _nested_values(node: Node) -> dict[str, dict[str, str]]:
     }
 
 
-class EndersBlenderSave(YamlDoc):
+class EndersBlenderSave(YamlFile, ModSave):
     """First-clear and last-saved records, not a first-clear-only reader."""
 
-    mod_name = 'EndersBlender'
+    mod_name: ClassVar[str] = 'EndersBlender'
     fields = frozenset(
         {f'{prefix}_{suffix}' for prefix in _PREFIXES for suffix in blender_codec.FIELDS.values()}
         | {_NAMES, _COLORS}
@@ -46,13 +47,28 @@ class EndersBlenderSave(YamlDoc):
     @classmethod
     def fromstring(
         cls,
-        data: str | bytes,
+        data: str,
         /,
         *,
         strict: bool = True,
         unknown: UnknownFieldPolicy = 'error',
     ) -> Self:
         result = super().fromstring(data, unknown=unknown)
+        if strict:
+            result._validate_timers()  # noqa: SLF001
+        return result
+
+    @classmethod
+    def frombytes(
+        cls,
+        data: bytes,
+        /,
+        *,
+        encoding: str | None = None,
+        strict: bool = True,
+        unknown: UnknownFieldPolicy = 'error',
+    ) -> Self:
+        result = super().frombytes(data, encoding=encoding, unknown=unknown)
         if strict:
             result._validate_timers()  # noqa: SLF001
         return result
@@ -91,7 +107,7 @@ class EndersBlenderSave(YamlDoc):
         names = blender_codec.parse_room_names(self.room_names)
         colors = blender_codec.parse_room_colors(self.room_colors)
         for key in dict.fromkeys((*self.first_clear.keys(), *self.last_saved.keys())):
-            names.setdefault(key, {})  # pyright: ignore[reportUnusedCallResult]
+            names.setdefault(key, {})
         for i, prefix in enumerate(_PREFIXES):
             order = entries.get(f'{prefix}_roomOrder')
             if order is None:
@@ -110,7 +126,7 @@ class EndersBlenderSave(YamlDoc):
             assert isinstance(pauses, MappingNode)
             present = yaml_nodes.mapping(pauses)
             for key in visible:
-                colors.setdefault(key, {})  # pyright: ignore[reportUnusedCallResult]
+                colors.setdefault(key, {})
                 if key not in present:
                     pauses.value.append(
                         (blender_codec.scalar(key), MappingNode(yaml_nodes.MAP_TAG, []))

@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from berries.entities.rules import EntityRule, EntityRuleConditions
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 from pist.timing import timed_detail
 
 from .models import (
@@ -22,8 +22,8 @@ from .models import (
 class _Classification:
     """One fully reviewed raw variant and its resulting collectible kind."""
 
-    attrs: dict[str, AttrValue]
-    meta: dict[str, AttrValue]
+    attrs: Mapping[str, AttrValue]
+    meta: Mapping[str, AttrValue]
     kind: str | None
 
 

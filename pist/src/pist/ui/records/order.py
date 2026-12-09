@@ -110,6 +110,6 @@ class RecordOrderScreen(ModalScreen[RecordOrderPlan | None]):
     @on(Button.Pressed)
     def choose(self, event: Button.Pressed) -> None:
         if event.button.id == 'record-order-save' and self._plan is not None:
-            self.dismiss(self._plan)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(self._plan)
         elif event.button.id == 'record-order-cancel':
-            self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+            self.dismiss(None)

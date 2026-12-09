@@ -4,10 +4,10 @@ from copy import copy, deepcopy
 from operator import attrgetter
 
 import pytest
+from collex import KeyedDict
 from lxml import etree
 from pydantic import BaseModel, ValidationError
 
-from berries.containers import KeyedDict
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.errors import BadProgressSave
@@ -125,8 +125,8 @@ def test_level_exposes_a_plain_map_list_and_checks_shape_on_write() -> None:
     assert list(LevelProgress('Pack/Shared', [a, a, a]).maps) == [a, a, a]
     level.maps[LevelSide.B] = c
     assert level.maps[1] is c
-    level.maps[-1] = None
-    assert level.maps[2] is None
+    level.maps[-1] = a
+    assert level.maps[2] is a
     with pytest.raises(IndexError):
         level.maps[3] = a
     level.maps.append(a)

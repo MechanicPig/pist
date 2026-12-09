@@ -2,7 +2,7 @@
 
 import warnings
 from collections.abc import Callable
-from io import BytesIO
+from io import StringIO
 
 import pytest
 import yaml
@@ -61,9 +61,9 @@ def test_unknown_policy_does_not_relax_known_value_validation(
 
 
 def test_invalid_policy_is_rejected_without_closing_the_stream() -> None:
-    stream = BytesIO(b'{}')
+    stream = StringIO('{}')
     with pytest.raises(ValueError):
-        CollabUtils2Save.read(stream, unknown='ignore')  # pyright: ignore[reportArgumentType]
+        CollabUtils2Save.read(stream, unknown='ignore')  # pyright: ignore[reportCallIssue, reportArgumentType]
     assert not stream.closed
 
 
@@ -125,7 +125,7 @@ def _load_nil_unknown(kind: str, unknown: UnknownFieldPolicy) -> None:
     if kind == 'SummitGems':
         root = etree.fromstring(MainSave().tostring())
         root.append(etree.fromstring(f'<SummitGems {nil} {extra}</SummitGems>'))
-        MainSave.fromstring(etree.tostring(root), unknown=unknown)
+        MainSave.frombytes(etree.tostring(root), unknown=unknown)
     elif kind == 'RespawnPoint':
         Session.from_xml(
             tree.parse(
@@ -136,11 +136,7 @@ def _load_nil_unknown(kind: str, unknown: UnknownFieldPolicy) -> None:
             path='Save',
         )
     else:
-        contents = (
-            f'<Modes {nil} {extra}</Modes>'
-            if kind == 'Modes'
-            else f'<Modes><AreaModeStats {nil} {extra}</AreaModeStats></Modes>'
-        )
+        contents = f'<Modes {nil} {extra}</Modes>'
         LevelProgress.from_xml(
             etree.fromstring(f'<AreaStats SID="Pack/Map">{contents}</AreaStats>'),
             strict=False,
@@ -154,7 +150,6 @@ def _load_nil_unknown(kind: str, unknown: UnknownFieldPolicy) -> None:
     [
         ('SummitGems', 'SaveData.SummitGems'),
         ('Modes', 'Save.Modes'),
-        ('AreaModeStats', 'Save.Modes[0]'),
         ('RespawnPoint', 'Save.RespawnPoint'),
     ],
 )

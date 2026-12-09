@@ -40,15 +40,15 @@ class MapOccurrenceItem(ListItem):
         self.data = data
         text = Text(data.source.map_name, style='bold')
         if data.source.mod_name is not None:
-            text.append(f' [{data.source.mod_name}]', style='dark_orange')  # pyright: ignore[reportUnusedCallResult]
-        text.append(f'\n{data.count} instances · {data.source.map_file}', style='dim')  # pyright: ignore[reportUnusedCallResult]
+            text.append(f' [{data.source.mod_name}]', style='dark_orange')
+        text.append(f'\n{data.count} instances · {data.source.map_file}', style='dim')
         super().__init__(Static(text))
 
     @on(events.Click)
     def preview_on_double_click(self, event: events.Click) -> None:
         """Request a preview without overriding ListItem's selection callback."""
         if event.chain == 2:
-            self.post_message(self.PreviewRequested(self))  # pyright: ignore[reportUnusedCallResult]
+            self.post_message(self.PreviewRequested(self))
 
 
 class OccurrenceScreen(ModalScreen[None]):
@@ -97,8 +97,8 @@ class OccurrenceScreen(ModalScreen[None]):
         if not isinstance(event.item, MapOccurrenceItem):
             return
         rooms = self.query_one(f'#{OCCURRENCE_ROOM_LIST_ID}', ListView)
-        rooms.clear()  # pyright: ignore[reportUnusedCallResult]
-        rooms.extend(  # pyright: ignore[reportUnusedCallResult]
+        rooms.clear()
+        rooms.extend(
             ListItem(Static(f'{room or "未命名房间"} · {count} instances'))
             for room, count in event.item.data.rooms
         )
@@ -110,7 +110,7 @@ class OccurrenceScreen(ModalScreen[None]):
 
     @on(Button.Pressed, '#occurrence-close')
     def close(self) -> None:
-        self.dismiss()  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss()
 
 
 def load_occurrence_map(game_dir: Path, source: AuditSource) -> tuple[ContentPath, MapLayout]:

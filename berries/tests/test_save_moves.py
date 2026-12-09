@@ -2,7 +2,6 @@
 
 from copy import copy, deepcopy
 from inspect import Parameter, signature
-from io import BytesIO
 from typing import Literal, cast
 
 import pytest
@@ -18,6 +17,8 @@ from berries.game.saves.operations import (
     DEFAULT_POEM_ID,
     PoemID,
     TransferMode,
+    clear_map_progress,
+    copy_campaign_progress,
     copy_map_progress,
     move_campaign_progress,
     move_level_progress,
@@ -34,6 +35,58 @@ from test_support.save_docs import (
     require_map,
     save_bytes,
 )
+
+
+@pytest.mark.parametrize('move', (False, True))
+def test_incomplete_vanilla_overwrite_is_rejected_before_either_root_changes(
+    move: bool,
+) -> None:
+    source = MainSave()
+    sid = 'Celeste/7-Summit'
+    del source.vanilla.levels[sid]
+    source_before = deepcopy(source)
+    target = MainSave(summit_gems=[True, False, False, False, False, False])
+    original_level = target.flat_levels[sid]
+    target_before = target.tostring()
+    action = move_campaign_progress if move else copy_campaign_progress
+
+    with pytest.raises(BadProgressSave, match='all 11 chapters'):
+        action(source, target, 'Celeste', goldenberry_ids={}, mode='overwrite')
+
+    assert source == source_before
+    assert target.flat_levels[sid] is original_level
+    assert target.tostring() == target_before
+
+
+@pytest.mark.parametrize('clear', (False, True))
+def test_single_map_edit_preserves_unresolved_chapter_and_missing_other_side(clear: bool) -> None:
+    sid = 'Celeste/1-ForsakenCity'
+    root = etree.fromstring(MainSave().tostring())
+    areas = root.find('Areas')
+    assert areas is not None
+    etree.SubElement(areas, 'AreaStats', ID='999', Cassette='true')
+    target = MainSave.frombytes(etree.tostring(root), strict=False)
+    unresolved = target.unresolved_levels[0]
+    old_progress = require_map(target.flat_levels[sid].maps[LevelSide.A])
+    old_progress.deaths = target.deaths = 2
+    untouched = target.flat_levels[sid].maps[LevelSide.C]
+    untouched.bests.dashes = -1
+
+    if clear:
+        clear_map_progress(target, sid, LevelSide.A, goldenberry_ids={}, poem_id=None)
+    else:
+        source = MainSave()
+        require_map(source.flat_levels[sid].maps[LevelSide.A]).deaths = source.deaths = 5
+        copy_map_progress(
+            source, target, sid, LevelSide.A, goldenberry_ids={}, poem_id=None, mode='overwrite'
+        )
+
+    new_progress = require_map(target.flat_levels[sid].maps[LevelSide.A])
+    assert new_progress.deaths == target.deaths == (0 if clear else 5)
+    assert old_progress.deaths == 2 and new_progress is not old_progress
+    assert target.unresolved_levels[0] is unresolved
+    assert target.flat_levels[sid].maps[LevelSide.C] is untouched
+    assert untouched.bests.dashes == -1
 
 
 def _main(*, populated: bool = True) -> MainSave:
@@ -421,7 +474,7 @@ def test_unknown_campaign_input_requires_an_explicit_loss_policy_before_transfer
     with pytest.raises(UnknownSaveFieldError):
         read_save(MainSave, data)
     with pytest.warns(UnknownSaveFieldWarning):
-        source = MainSave.fromstring(data, strict=False, unknown='warn')
+        source = MainSave.frombytes(data, strict=False, unknown='warn')
     target = _main()
     move_campaign_progress(source, target, 'Pack', mode='merge', goldenberry_ids={})
     assert b'extra="keep"' not in save_bytes(target)
@@ -434,7 +487,7 @@ def test_original_id_mapping_survives_movement_without_writing_sid() -> None:
     source.vanilla.levels.add(LevelProgress('Celeste/1-ForsakenCity'))
     source.vanilla.poem = ['fc']
     data = save_bytes(source).replace(b'SID="Celeste/1-ForsakenCity" ', b'')
-    source = MainSave.read(BytesIO(data), strict=False)
+    source = MainSave.frombytes(data, strict=False)
     target = _main()
     target.vanilla.levels.add(LevelProgress('Celeste/1-ForsakenCity'))
     move_map_progress(

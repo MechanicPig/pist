@@ -1,7 +1,7 @@
 """Main and backup file APIs use editable domain values, not node proxies."""
 
 from copy import deepcopy
-from io import BytesIO
+from io import StringIO
 
 import pytest
 from lxml import etree
@@ -82,7 +82,7 @@ def test_main_domain_views_and_globals_keep_distinct_ownership() -> None:
     main.assist_mode = True
     main.variant_mode = True
     main.vanilla.poem.append('z')
-    restored = MainSave.fromstring(save_bytes(main), strict=False)
+    restored = MainSave.frombytes(save_bytes(main), strict=False)
     assert restored.name == 'Other' and restored.assist_mode and restored.variant_mode
     assert restored.time_played == Duration.from_seconds(12) and restored.deaths == 25
     assert require_map(restored.flat_levels['Pack/Map'].maps[LevelSide.B]).deaths == 5
@@ -287,6 +287,36 @@ def test_vanilla_session_edits_do_not_create_a_safe_session() -> None:
     assert not main.mods.has_session_data
 
 
+def test_replacing_same_identity_session_updates_both_written_branches() -> None:
+    sid = 'Celeste/1-ForsakenCity'
+    main = MainSave(
+        vanilla_session=parsed_session(sid, LevelSide.B, deaths=1),
+        safe_session=parsed_session(sid, LevelSide.B, deaths=2),
+    )
+    replacement = parsed_session(sid, LevelSide.B, deaths=5)
+    main.session = replacement
+    assert main.session is replacement
+    assert main.vanilla_session is not replacement
+
+    restored = MainSave.fromstring(main.tostring())
+    assert restored.vanilla_session is not None and restored.vanilla_session.deaths == 5
+    assert restored.safe_session is not None and restored.safe_session.deaths == 5
+
+
+@pytest.mark.parametrize('replace', (False, True))
+def test_assigning_inactive_vanilla_session_keeps_legacy_only(replace: bool) -> None:
+    sid = 'Celeste/1-ForsakenCity'
+    session = parsed_session(sid, LevelSide.B, deaths=1, in_level=False)
+    main = MainSave(vanilla_session=session)
+    value = parsed_session(sid, LevelSide.B, deaths=5, in_level=False) if replace else session
+    main.session = value
+    assert main.session is main.vanilla_session is value
+    assert main.current_map is None and main.safe_session is None
+    restored = MainSave.fromstring(main.tostring())
+    assert restored.session is not None and restored.session.deaths == value.deaths
+    assert restored.safe_session is None and not restored.has_modded_save_data
+
+
 @pytest.mark.parametrize('tag', ['CurrentSession', 'CurrentSession_Safe'])
 def test_current_session_is_fully_validated_during_loading(tag: str) -> None:
     node = parsed_session('Celeste/0-Intro', LevelSide.B).to_xml()
@@ -315,7 +345,7 @@ def test_original_ids_are_shared_by_level_and_vanilla_session() -> None:
         '<Area ID="1" Mode="CSide"/><OldStats ID="1"><Modes><AreaModeStats/><AreaModeStats/><AreaModeStats/></Modes></OldStats></CurrentSession></SaveData>'
     )
     data = normal_save_xml(data).encode()
-    main = MainSave.read(BytesIO(data), strict=False)
+    main = MainSave.frombytes(data, strict=False)
     assert main.flat_levels['Celeste/1-ForsakenCity'].sid == 'Celeste/1-ForsakenCity'
     assert main.current_map == ('Celeste/1-ForsakenCity', LevelSide.C)
     assert main.session is not None and main.session.room == 'r'
@@ -357,11 +387,9 @@ def test_invalid_known_records_and_duplicate_containers_fail_during_loading() ->
 
 def test_backup_snapshot_assignment_does_not_copy_globals_or_share_mutable_data() -> None:
     main = _main(_session('Pack/Map'))
-    with BytesIO() as stream:
-        backup = ModBackupSave()
-        backup.install_mod_progress(deepcopy(main))
-        backup.write(stream)
-        restored = ModBackupSave.read(BytesIO(stream.getvalue()))
+    backup = ModBackupSave()
+    backup.install_mod_progress(deepcopy(main))
+    restored = ModBackupSave.fromstring(backup.tostring())
     assert restored.mods.last_map == main.mods.last_map
     assert restored.mods.session is not None and restored.mods.session.deaths == 3
     require_map(restored.mods.campaigns['Pack'].levels['Pack/Map'].maps[0]).deaths = 8
@@ -400,13 +428,9 @@ def test_explicit_recovery_is_whole_snapshot_and_marks_the_main() -> None:
 
 
 def test_new_file_nested_mod_edit_is_not_replaced_by_an_old_backup() -> None:
-    stream = BytesIO()
     main = MainSave()
     main.mods.campaigns.add(CampaignProgress('New', [LevelProgress('New/Map')]))
-    stream.seek(0)
-    main.write(stream)
-    stream.truncate()
-    restored = MainSave.read(BytesIO(stream.getvalue()))
+    restored = MainSave.fromstring(main.tostring())
     assert not restored.needs_mod_recovery
     backup = read_save(ModBackupSave, '<ModSaveData/>')
     backup.mods.campaigns.add(CampaignProgress('Old', [LevelProgress('Old/Map')]))
@@ -424,8 +448,7 @@ def test_nested_edits_mark_previously_unmarked_mod_progress(edit: str) -> None:
         + '</SaveData>'
     ).encode()
     data = normal_save_xml(data).encode()
-    stream = BytesIO(data)
-    main = MainSave.read(stream, strict=False)
+    main = MainSave.frombytes(data, strict=False)
     assert main.needs_mod_recovery
     if edit == 'map':
         require_map(main.mods.campaigns['Pack'].levels['Pack/Map'].maps[0]).deaths += 1
@@ -437,10 +460,7 @@ def test_nested_edits_mark_previously_unmarked_mod_progress(edit: str) -> None:
         main.mods.last_map = ('Pack/Map', LevelSide.C)
     else:
         main.mods.campaigns.clear()
-    stream.seek(0)
-    main.write(stream)
-    stream.truncate()
-    restored = MainSave.read(BytesIO(stream.getvalue()))
+    restored = MainSave.fromstring(main.tostring())
     assert not restored.needs_mod_recovery
 
 
@@ -455,19 +475,14 @@ def test_unmodified_mod_snapshot_keeps_recovery_semantics(edit_name: bool) -> No
         + '</SaveData>'
     ).encode()
     data = normal_save_xml(data).encode()
-    stream = BytesIO(data)
-    main = MainSave.read(stream, strict=False)
+    stream = StringIO(data.decode('utf-8'))
+    main = MainSave.fromstring(stream.getvalue(), strict=False)
     assert main.needs_mod_recovery
-    assert stream.getvalue() == data
-    stream = BytesIO(data)
-    main = MainSave.read(stream, strict=False)
+    assert stream.getvalue() == data.decode('utf-8')
     assert main.mods.session is not None
     if edit_name:
         main.name = 'After'
-    stream.seek(0)
-    main.write(stream)
-    stream.truncate()
-    restored = MainSave.read(BytesIO(stream.getvalue()))
+    restored = MainSave.fromstring(main.tostring())
     assert restored.needs_mod_recovery
     assert restored.name == ('After' if edit_name else 'Before')
 
@@ -478,8 +493,8 @@ def test_strict_side_shape_and_membership_apply_at_the_file_boundary(
 ) -> None:
     data = f'<{root}><LevelSets><LevelSetStats Name="Pack"><Areas><AreaStats SID="Other/Map"><Modes><AreaModeStats TimePlayed="0" Deaths="0"/></Modes></AreaStats></Areas></LevelSetStats></LevelSets></{root}>'.encode()
     with pytest.raises(BadProgressSave):
-        save_type.read(BytesIO(data))
-    lenient = save_type.read(BytesIO(data), strict=False)
+        save_type.frombytes(data)
+    lenient = save_type.frombytes(data, strict=False)
     assert lenient.mods.campaigns['Pack'].levels['Other/Map'].sid == 'Other/Map'
     with pytest.raises(BadProgressSave):
         save_bytes(lenient)

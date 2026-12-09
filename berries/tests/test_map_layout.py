@@ -4,9 +4,9 @@ from struct import pack
 import pytest
 
 from berries.entities.rules import EntityRules
-from berries.game.binmap import BinElement, BinMap
 from berries.game.content import ContentPath
-from berries.game.maps import ModMap
+from berries.game.map_data import MapData, MapElement
+from berries.game.maps import ModMap, VanillaMap
 from berries.map_entrances import MapEntranceSource, load_map_entrance_rules
 from berries.map_layout import (
     MapEntrance,
@@ -56,23 +56,40 @@ def _string(value: str) -> bytes:
     return _varlen(len(encoded)) + encoded
 
 
+def test_map_layout_exposes_runtime_room_names_without_replacing_raw_names(tmp_path: Path) -> None:
+    tagged_name = 'lvl_first:cp:nsf'
+    levels = MapElement('levels', {}, (MapElement('level', {'name': tagged_name}, ()),))
+    map_data = MapData('Map', MapElement('Map', {}, (levels,)))
+    path = ContentPath('Maps/Map.bin')
+    map_path = tmp_path / path.as_posix()
+    map_path.parent.mkdir()
+    map_data.write(map_path)
+
+    room = MapLayout.from_bin_map(map_data).rooms[0]
+    vanilla_room = MapLayout.from_map(VanillaMap(path, tmp_path)).rooms[0]
+
+    assert room.name == vanilla_room.name == tagged_name
+    assert room.runtime_name == 'first'
+    assert vanilla_room.runtime_name == 'first:cp:nsf'
+
+
 def test_map_layout_keeps_rooms_without_complete_preview_bounds() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Author/Pack/Map',
-        root=BinElement(
+        root=MapElement(
             'Map',
             {},
             (
-                BinElement(
+                MapElement(
                     'levels',
                     {},
                     (
-                        BinElement(
+                        MapElement(
                             'level',
                             {'name': 'start', 'x': 8, 'y': 16, 'width': 320, 'height': 184},
                             (),
                         ),
-                        BinElement('level', {'name': 'secret'}, ()),
+                        MapElement('level', {'name': 'secret'}, ()),
                     ),
                 ),
             ),
@@ -98,26 +115,26 @@ def test_map_layout_keeps_rooms_without_complete_preview_bounds() -> None:
 
 
 def test_map_layout_extracts_tiles_and_configured_entity_markers() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Author/Pack/Map',
-        root=BinElement(
+        root=MapElement(
             'Map',
             {},
             (
-                BinElement(
+                MapElement(
                     'levels',
                     {},
                     (
-                        BinElement(
+                        MapElement(
                             'level',
                             {'name': 'start', 'x': 0, 'y': 0, 'width': 24, 'height': 16},
                             (
-                                BinElement('bg', {'innerText': '010\n111'}, ()),
-                                BinElement('solids', {'innerText': '100\n001'}, ()),
-                                BinElement(
+                                MapElement('bg', {'innerText': '010\n111'}, ()),
+                                MapElement('solids', {'innerText': '100\n001'}, ()),
+                                MapElement(
                                     'entities',
                                     {},
-                                    (BinElement('strawberry', {'x': 8, 'y': 8}, ()),),
+                                    (MapElement('strawberry', {'x': 8, 'y': 8}, ()),),
                                 ),
                             ),
                         ),
@@ -145,24 +162,24 @@ def test_map_layout_extracts_tiles_and_configured_entity_markers() -> None:
 
 
 def test_map_layout_uses_rules_supplied_when_the_map_is_opened() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Author/Pack/Map',
-        root=BinElement(
+        root=MapElement(
             'Map',
             {},
             (
-                BinElement(
+                MapElement(
                     'levels',
                     {},
                     (
-                        BinElement(
+                        MapElement(
                             'level',
                             {'name': 'start', 'x': 0, 'y': 0, 'width': 8, 'height': 8},
                             (
-                                BinElement(
+                                MapElement(
                                     'entities',
                                     {},
-                                    (BinElement('Example/Seed', {'x': 4, 'y': 4}, ()),),
+                                    (MapElement('Example/Seed', {'x': 4, 'y': 4}, ()),),
                                 ),
                             ),
                         ),
@@ -194,37 +211,37 @@ def test_map_layout_uses_rules_supplied_when_the_map_is_opened() -> None:
 
 
 def test_map_layout_extracts_collab_route_links() -> None:
-    map_data = BinMap(
+    map_data = MapData(
         package='Author/Pack/Map',
-        root=BinElement(
+        root=MapElement(
             'Map',
             {},
             (
-                BinElement(
+                MapElement(
                     'levels',
                     {},
                     (
-                        BinElement(
+                        MapElement(
                             'level',
                             {'name': 'lobby'},
                             (
-                                BinElement(
+                                MapElement(
                                     'entities',
                                     {},
                                     (
-                                        BinElement('strawberry', {'x': 8, 'y': 8}, ()),
-                                        BinElement(
+                                        MapElement('strawberry', {'x': 8, 'y': 8}, ()),
+                                        MapElement(
                                             'SJ2021/StrawberryJamJar',
                                             {'map': 'Author/Pack/SmallMap', 'x': 160, 'y': 40},
                                             (),
                                         ),
                                     ),
                                 ),
-                                BinElement(
+                                MapElement(
                                     'triggers',
                                     {},
                                     (
-                                        BinElement(
+                                        MapElement(
                                             'CollabUtils2/ChapterPanelTrigger',
                                             {
                                                 'map': 'Author/Pack/Target',

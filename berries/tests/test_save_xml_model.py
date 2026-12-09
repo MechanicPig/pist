@@ -52,9 +52,18 @@ def test_missing_empty_and_nil_remain_distinct(xml: str, title: str | None, pres
     value = Example.from_xml(tree.parse(xml).getroot())
     assert value.title == title
     assert ('title' in value.model_fields_set) == present
-    restored = Example.from_xml(value.to_xml('Example', exclude_unset=True))
+    restored = Example.from_xml(etree.fromstring(value.tostring('Example', exclude_unset=True)))
     assert restored == value
     assert restored.model_fields_set == value.model_fields_set
+
+
+def test_xml_model_serializes_bytes_without_a_file_adapter() -> None:
+    value = Example.model_validate({'title': '中文'})
+    data = value.tobytes('utf-8-sig', 'Example', exclude_unset=True)
+    root = tree.parse(data, encoding='utf-8-sig').getroot()
+    restored = Example.from_xml(root)
+    assert restored == value
+    assert restored.model_fields_set == {'title'}
 
 
 @pytest.mark.parametrize('count', (0, 1, 32, 256))
@@ -141,12 +150,13 @@ def test_repeated_values_are_not_deduplicated_by_binding() -> None:
     assert value.names == ['x', 'x']
 
 
-def test_nil_on_nonnullable_parent_does_not_discard_its_collection_fields() -> None:
+def test_nil_map_cannot_be_decoded_even_with_collection_fields() -> None:
     node = tree.parse(
         f'<AreaModeStats xmlns:xsi="{tree.XSI}" xsi:nil="true">'
         '<Strawberries><EntityID Key="room:1"/></Strawberries></AreaModeStats>'
     ).getroot()
-    assert MapProgress.from_xml(node).strawberries == {MapEntityID('room', 1)}
+    with pytest.raises(BadProgressSave, match='Nil AreaModeStats'):
+        MapProgress.from_xml(node)
 
 
 @pytest.mark.parametrize('number', ('-1', '2147483648', '1.5', 'true'))

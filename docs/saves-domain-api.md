@@ -34,7 +34,7 @@
 - Collab 的 `sessions` 集合、速度莓 PB、大厅门／彩虹莓／传送台集合及已学技巧通过普通领域对象访问。保留会话首次访问 `.session` 时解析，原始 XML 作为不可变输入，已解析会话可以直接编辑。另提供速度莓提示状态、大厅访问位置及地图显示开关；未知字段默认报错，显式 warn 则警告并丢弃。
 - 主文件和 Everest 备份支持完整已知字段、原版数字 ID 和草莓累计差额。LevelProgress.maps 表达 A/B/C 位置，main.vanilla 与 main.mods.campaigns 分别提供原版及 Mod 进度，活动／回收区各有索引。未知 XML 遵循 error／warn 策略，不再承诺 QName、注释、PI 或 CDATA 保真。
 - 已实现当前会话双分支协调、整个 Mod 快照的显式恢复，以及 `correct_map_progress()` 的累计差额预检和更新。跨存档 `move_map_progress/move_level_progress/move_campaign_progress` 已提供显式覆盖／叠加、诗句选择、累计联动、参与对象重叠检查和可选 Blender 联动；测试覆盖正常转移、拒绝前两端不变和持有引用的行为。
-- 独立 merge／overwrite、判空与清空操作，以及不清空源的 `copy_*_progress` 已实现。移动与复制共享转移预检，移动另组合独立清空准备；单 Map 排他模式只检查选中 side，A-side 才包含磁带。
+- 判空与清空操作，以及保留源进度并由 mode 选择叠加、覆盖或空目标复制的 `copy_*_progress` 已实现。移动与复制共享转移预检，移动另组合独立清空准备；单 Map 排他模式只检查选中 side，A-side 才包含磁带。
 - 2026-10-22 补充活动／保留会话随进度转移：主存档按活动槽位、Collab 按 SID 槽位判断冲突，显式 discard 才丢弃冲突会话，Collab 的文本／binary Mod 载荷成组处理；具体范围与限制见第 10 节。
 
 ### 历史验证记录
@@ -45,25 +45,25 @@
 
 ## 目标与范围
 
-`saves.progress` 按领域职责组织为子包：`map.py` 保存 `MapProgress` 与 `PersonalBests`，`level.py` 保存具有 A/B/C 位置及异常输入观察能力的 `LevelProgress`，`campaign.py` 保存 `CampaignProgress`，`members/` 管理成员归属与分区索引，`session.py` 保存立即求值的 `Session`，会话原文和惰性领域值由 `saves.session_input.SessionInput` 协调。通用身份集合位于 `berries.containers`。存档包入口只重导出公共类型；实现内部直接导入所属模块。对象级转换随类型封装，跨对象业务协调和文件写出由 operations 及 files 子包负责。
+`saves.progress` 按领域职责组织为子包：`map.py` 保存 `MapProgress` 与 `PersonalBests`，`level.py` 保存具有 A/B/C 位置及异常输入观察能力的 `LevelProgress`，`campaign.py` 保存 `CampaignProgress`，`members/` 管理成员归属与分区索引，`session.py` 保存立即求值的 `Session`，会话原文和惰性领域值由 `saves.session_input.SessionInput` 协调。通用容器由 `collex` 提供。存档包入口只重导出公共类型；实现内部直接导入所属模块。对象级转换随类型封装，跨对象业务协调和文件写出由 operations 及 files 子包负责。
 
-`saves.files` 组织文件文档，构造器直接建立领域默认值，不先解析空模板；一次性路径／流适配位于 TextDocMixin。codecs.values 集中 count、ticks、Duration 和布尔值转换，codecs.single 用 gmpy2 的 IEEE32 上下文处理 float32。XML 的 tree、schema、fields、mods、session、summit_gems、vanilla、editing 分别提供临时树工具、模式校验、协议辅助与输出预检；已删除 progress／extensions 的片段保真实现。YAML 的 nodes、tags、enders_blender 处理临时节点、稀疏标签元数据与并行统计适配。
+`saves.files` 组织文件文档，构造器直接建立领域默认值，不先解析空模板；通用文本路径／流适配位于 `TextDocIOMixin`，XML 和 YAML 文档分别由 `XmlFile` 和 `YamlFile` 处理。codecs.values 集中 count、ticks、Duration 和布尔值转换，codecs.single 用 gmpy2 的 IEEE32 上下文处理 float32。XML 的 tree、schema、fields、mods、session、summit_gems、vanilla、editing 分别提供临时树工具、模式校验、协议辅助与输出预检；已删除 progress／extensions 的片段保真实现。YAML 的 nodes、tags、enders_blender 处理临时节点、稀疏标签元数据与并行统计适配。
 
 Blender 转移协调位于 `operations/blender.py`；空进度判定位于 `operations/edit.py`。进度对象通过自身方法检查原始扩展和历史草莓计数偏移，通用 XML 检查由 codec 提供；输出准备组合对象级转换，Blender 统计的校验和独立字段准备收在转移模块的私有步骤中，不作为 RoomStats 的公共 API。codec 不依赖文件文档或业务操作，operations 不直接解释 XML／YAML；依赖方向由架构测试约束。
 
-通用的 `berries.containers.KeyedDict[K, T]` 继承 `Mapping`，由构造参数 key 函数派生身份；`add()`、`update()` 按 dict 语义覆盖，`adddefault()` 保留已有值并返回最终值，`replace()` 要求 key 已存在。存档成员通过组合 KeyedDict 的 CampaignMembers／LevelMembers 维护归属约束与索引同步；宽松读取可以保留唯一错放输入，新成员安装和写出分别按其契约校验。通用映射语义见 [KeyedDict](keyed-dict.md)，领域协调见 [存档容器](saves-containers.md)。
+通用的 `collex.KeyedDict[K, T]` 继承 `Mapping`，由构造参数 key 函数派生身份；`add()`、`update()` 按 dict 语义覆盖，`adddefault()` 保留已有值并返回最终值，`replace()` 要求 key 已存在。存档成员通过组合 KeyedDict 的 CampaignMembers／LevelMembers 维护归属约束与索引同步；宽松读取可以保留唯一错放输入，新成员安装和写出分别按其契约校验。通用映射语义见 [KeyedDict](keyed-dict.md)，领域协调见 [存档容器](saves-containers.md)。
 
 ### 对象级 XML/YAML 转换
 
-主文件和 Everest 备份将非空会话立即解码为 Session；Collab 的外层 XML 字符串通过 SessionInput 保留，首次访问 .session 时解码并缓存。Session 仅保留领域值和业务变化基准。显式存在但 in_level=false 的安全会话阻止回退旧 CurrentSession。无法确定身份的活动会话拒绝读取；未知 Level ID 通过 unresolved_levels 暴露。主文件只将安全会话的实际修改同步到同身份旧会话，缺少安全会话时不凭空创建它。
+主文件和 Everest 备份将非空会话立即解码为 Session；Collab 的外层 XML 字符串通过 SessionInput 保留，首次访问 .session 时解码并缓存。Session 仅保留领域值和业务变化基准。显式存在但 in_level=false 的安全会话阻止回退旧 CurrentSession。无法确定身份的活动会话拒绝读取；未知 Level ID 通过 unresolved_levels 暴露。就地修改安全会话时，主文件写出会将实际变化同步到同身份旧会话；整对象替换的规则见下文。
 
 PersonalBests、MapProgress、LevelProgress、CampaignProgress、Session、ModSaveData 的 from_xml() 建立完整已知值，to_xml() 建立新临时元素，文本编码由对应适配入口负责。ModSaveData 是主文件与备份共用的 Mod 数据模型，不提供文件管理能力。RoomStats.from_yaml()／to_yaml() 处理房间字段；对象转换不发现、打开或提交文件。
 
 Map、Level、Campaign、Session 和 ModSaveData 的 from_xml() 接收已解析的 Element。解析不消费或改写输入树，也不长期保留它；已知字段在解析时全部转换，非法值立即报错。只有 Collab 的外层会话字符串保持按需解析。Map／Level／Campaign 的转移准备直接校验领域值，不通过构造 XML 再解码来准备副本。
 
-`saves.operations` 同样是职责子包：`transfer.py` 集中转移预检及 copy／move／merge／overwrite 入口，不为几个包装函数单独拆模块；`edit.py` 提供累计校正、清空、判空、显式恢复和进行中查询；`poem.py` 管理诗句选择和默认 ID 规则；`preparation.py` 共享输出校验后的领域对象准备，不承担 XML 编解码。包入口只重导出已有公共函数及类型，原有导入方式不变。所有操作只组合显式传入的内存对象，不隐式读取、提交文件或建立备份。
+`saves.operations` 同样是职责子包：`transfer.py` 集中转移预检及 copy／move 入口；`edit.py` 提供累计校正、清空、判空、显式恢复和进行中查询；`poem.py` 管理诗句选择和默认 ID 规则；`preparation.py` 共享输出校验后的领域对象准备，不承担 XML 编解码。包入口只重导出公共函数及类型。所有操作只组合显式传入的内存对象，不隐式读取、提交文件或建立备份。
 
-MapProgress.validate_output() 和 LevelProgress.validate_output() 检查原生写出所需的数值范围、无损 ticks、文本／实体键及三项非空 Modes，不构造 XML、不修改当前值，也不套用严格读取才要求的 17 ms 精度。编码器复用同一组字段约束和结构检查。Campaign 的元数据通过 CampaignFields 校验，准备时仍检查整个候选 Campaign 的成员归属和写出有效性，不能因只移动一个 Map 就放过未修改成员中的非法值。准备结果保留未修改 Level／side 的引用，并按来源计数偏移重建实际参与修改的 Map；仍须在全部预检成功后才安装进度与累计。
+MapProgress.validate_output() 和 LevelProgress.validate_output() 检查原生写出所需的数值范围、无损 ticks、文本／实体键及三项非空 Modes，不构造 XML、不修改当前值，也不套用严格读取才要求的 17 ms 精度。局部操作用 `LevelProgress.validate_output(sides=...)` 校验章节结构和实际修改的 side，保留未修改 Level、side 和未解析章节的原引用。Campaign 元数据、成员归属、索引与累计仍在安装前检查。整套原版进度操作还检查候选章节是否完整且遵循 `VANILLA_SIDS` 顺序。完整写出时检查所有章节及 side。
 
 Campaign 的 `unlocked_levels` 对应 `UnlockedAreas`，不能一律视为非负数量。Everest 的 `LevelSetStats.UnlockedAreas` 在名称为空时返回 `MaxArea`；`ComputeBounds()` 将其计算为当前对应地图数减一，因此对应地图已卸载时可写出 `-1`，并随条目移入回收区。空名称 Campaign 的读取与写出允许并保留 `-1`，包括严格读取；具名 Campaign 仍要求非负值，其他计数字段的非负约束不变。
 
@@ -83,7 +83,7 @@ Campaign 的 `unlocked_levels` 对应 `UnlockedAreas`，不能一律视为非负
 | --- | --- | --- |
 | 存档目录 | `SavesDir` | 通过 slots 访问有限只读序列，普通迭代包含空位 |
 | 槽位 | `SaveSlot` | 编号与文件位置，不是已加载文件组 |
-| 单文件 | `Save` | 编解码、内存对象和显式文件访问的生命周期 |
+| 单文件 | `MainSave`、`ModBackupSave`、`ModSave` 的具体格式 | 编解码、内存对象和显式文件访问的生命周期 |
 | 某个 Mod 的文件 | `ModSave` | 子类声明对应的 `mod_name` |
 | 主存档 | `MainSave` | 原版、Mod 进度、全局累计及主文件字段 |
 | Everest 备份 | `ModBackupSave` | 平台配套备份，不是某个 Mod 的 `ModSave` |
@@ -141,7 +141,7 @@ Campaign 的 XML 输入区分两个入口：`CampaignProgress.from_xml(root, ...
 
 Mod 编辑基准 `_mods_baseline` 由 MainSave 文件协调层持有，用于写出时判断是否更新 HasModdedSaveData，不进入 MainSaveData。它声明为 `PrivateAttr(default=None, compare=False)`，在构造方法完成领域成员初始化后按实际 Mod 数据建立；已标记输入保留 None，未标记输入和空构造使用实际状态的独立副本，不先创建待替换的空基准。它只排除值比较，保留默认复制行为；浅拷贝共享该基准，深拷贝隔离它，二者均保留原有变化检测。
 
-`MainSave(MainSaveData, Save)` 只增加文本／文件入口及 Mod 编辑基准协调，不重复定义数据或索引。双会话输出及 Celeste 占位累计同步由完整编码过程负责，不修改原对象。ModBackupSave 继承 ModSaveData，直接拥有其字段，mods 视图绑定这些字段。独立的 Mod 数据统一使用 ModSaveData，独立 Campaign 使用 CampaignProgress。ModsProgressView 不提供 snapshot()；需要递归隔离时显式 deepcopy 数据对象，复制视图本身仍指向原根对象。VanillaProgressView.snapshot() 保留其根字段转为 CampaignProgress 的职责。strict／unknown／冲突回调仅沿本次解析传递，不是构造参数或实例状态；写出使用固定领域约束，不沿用读取策略。
+`MainSave(XmlFile, MainSaveData)` 只增加文本／文件入口及 Mod 编辑基准协调，不重复定义数据或索引。双会话输出及 Celeste 占位累计同步由完整编码过程负责，不修改原对象。ModBackupSave 继承 ModSaveData，直接拥有其字段，mods 视图绑定这些字段。独立的 Mod 数据统一使用 ModSaveData，独立 Campaign 使用 CampaignProgress。ModsProgressView 不提供 snapshot()；需要递归隔离时显式 deepcopy 数据对象，复制视图本身仍指向原根对象。VanillaProgressView.snapshot() 保留其根字段转为 CampaignProgress 的职责。strict／unknown／冲突回调仅沿本次解析传递，不是构造参数或实例状态；写出使用固定领域约束，不沿用读取策略。
 
 此前 ModsProgress 同时持有数据、建立索引并承担 XML 中转，与 ModSaveData 重复；其 snapshot() 只分离成员外壳，仍共享子进度和会话。现已删除这个模型及对应入口。Campaign 分区先解码、消解冲突，直接作为根模型构造输入；安全会话和最后地图引用通过 Xml 注解绑定，根模型在输入安装后统一建立索引。整体安装接受 ModSaveData 或绑定视图，预检后沿用输入成员引用；不会隐式复制。需要独立编辑备份数据时可使用以下方式：
 
@@ -155,10 +155,10 @@ main.install_mod_progress(prepared)
 ```
 
 - 普通成员赋值和集合 `add()`、`replace()` 保留引用，不隐式复制，也不从其他容器搬走对象。
-- 只有集合语义的类型主动提供 `.copy()`，非集合领域对象使用标准 `copy.copy()`，不额外包装同名便捷方法。集合的 `.copy()` 与 `copy.copy()` 都复制本层存储并保留成员引用；普通领域对象的 `copy.copy()` 保留字段值及嵌套对象引用。`copy.deepcopy()` 才递归隔离可写状态，并保留副本内部的共享关系。这个契约同样适用于 `Save` 及其具体格式子类。
+- 只有集合语义的类型主动提供 `.copy()`，非集合领域对象使用标准 `copy.copy()`，不额外包装同名便捷方法。集合的 `.copy()` 与 `copy.copy()` 都复制本层存储并保留成员引用；普通领域对象的 `copy.copy()` 保留字段值及嵌套对象引用。`copy.deepcopy()` 才递归隔离可写状态，并保留副本内部的共享关系。这个契约同样适用于各具体存档格式。
 - 新结果优先直接构造，例如 PersonalBests、收集集合和检查点。复制已有状态时保留全部建模值、历史累计偏移和缺损结构，不用只填当前操作所需字段的构造器冒充完整副本。Campaign／Level 可以浅复制外层并独立准备参与修改的成员；Blender 保留必要字段存在性。
 - `CampaignProgress` 是普通领域对象，浅复制保留 `levels` 容器和 `poem` 列表引用；需要独立增删 Level 成员时显式执行 `branch.levels = original.levels.copy()`，副本仍引用原 Level。`LevelProgress` 不定制复制协议，普通浅复制保留 maps 列表引用；需要独立调整位置时显式执行 `branch.maps = original.maps.copy()`，成员仍共享。本层累计字段及磁带状态可独立赋值，直接修改共享的集合、子进度或诗句列表仍会影响两端。`MapProgress` 的收集集合与最佳成绩、`ModSaveData` 的地图集和会话、`RoomStats` 的房间列表与字典同样保留引用，需要递归隔离时显式使用 `deepcopy()`。
-- `Save` 是支持编解码的内存存档领域对象，不提供 `.copy()` 便捷方法，但支持标准复制协议。浅拷贝共享领域成员；`MainSave`／`ModBackupSave` 重建各自的派生索引，使替换副本的 vanilla／mods 不会重新绑定原对象的索引，而共享成员的修改仍对两端可见。深拷贝递归隔离可写数据并重建索引，保持副本内部成员与索引的引用一致。复制不执行文件 I/O。
+- 内存存档支持标准复制协议。浅拷贝共享领域成员；`MainSave`／`ModBackupSave` 重建各自的派生索引，使替换副本的 vanilla／mods 不会重新绑定原对象的索引，而共享成员的修改仍对两端可见。深拷贝递归隔离可写数据并重建索引，保持副本内部成员与索引的引用一致。复制不执行文件 I/O。
 - 查询返回集合中实际持有的对象，不是必须交回 setter 的临时快照。
 - 删除成员（映射的 `del`／`pop()`，或其他容器的 `remove()`）后，外部引用仍可使用；移除对象不自动清空其进度。
 - `PersonalBests`、`MapProgress`、`LevelProgress`、`CampaignProgress`、`RoomStats` 的 `reset()` 清除其受支持的进度，保留身份与 LevelProgress／Map 结构，不联动父累计。成员容器和普通字典的 `clear()` 移除各自范围内的成员；`campaign.levels.clear()` 不改动 Campaign 自身的累计或诗句。重置单 Map 用 progress.reset()，重置整个 Level 用 level.reset()；没有 FlatMaps.reset 入口。不提供旧的归零 `clear()` 别名。
@@ -182,13 +182,21 @@ assert target.mods.campaigns[campaign.name] is not campaign
 
 ## 3. 目录、槽位与一次性文件 I/O
 
-`Save` 是支持编解码的内存存档领域对象，不是持续打开的文件对象。构造器创建空白文档；`read(file, ...)` 一次性从路径或流读取，`fromstring(data, ...)` 接收 `str`／`bytes` 内容，返回后均不持有文件或流。`tostring()` 返回当前文档文本，不进行 I/O；`write(file)` 先完整编码，再打开目标路径或写入外部流。文档没有模式、`close()`、`closed` 或上下文协议，不自动保存；允许重复编辑并写往不同目标，不提供额外的 `.copy()` 或备份 API。
+具体存档格式的构造器创建空白的内存文档。`read(file, ...)` 一次性从路径或流读取，返回的文档独立于文件和流。`tostring()` 返回当前文档文本（`str`），不进行 I/O；`write(file)` 先序列化，再打开目标路径或写入外部流。文档没有模式、`close()`、`closed` 或上下文协议，不自动保存；允许重复编辑并写往不同目标，不提供额外的 `.copy()` 或备份 API。
 
-`SaveFile = str | PathLike[str] | BinaryIO | TextIO` 是公开类型别名，从 `berries.game.saves.files` 导入。字符串传给 `read()` 时始终表示路径，传给 `fromstring()` 时始终表示内容。路径读写自行打开并关闭文件；外部流从当前游标读取或写入，不自动 seek、truncate、flush 或 close，不要求可 seek。路径及二进制流使用 UTF-8 输出；文本流接收字符串，编码和换行由流自身决定。XML 文本输出不携带编码声明，避免与调用方选择的编码矛盾；字节输入仍按文件声明解码，已解码字符串不受旧编码声明限制。
+`SaveFile = str | PathLike[str] | IO[str]` 是文本接口的公开类型别名，从 `berries.game.saves.files` 导入。XML 和 YAML 存档的 `read()` 和 `write()` 都接受路径、文本流或二进制流。字符串传给 `read()` 时表示路径，传给 `fromstring()` 时表示内容。写路径时可指定 `encoding` 和 `newline`。借用流从当前游标读写，无需支持 seek，也不会自动定位、截断、刷新或关闭。
 
-通用适配位于 `berries.text_doc.TextDocMixin`：扩展点为格式类的 `fromstring(data, /, ...)` 与 `tostring()`，不依赖 XML、YAML 或存档领域。`read(file, /, *args, **kwargs)` 一次读取内容后，将额外参数转发给 fromstring，而不是构造器；通过 ParamSpec 和结构化解析协议保留具体解析参数及返回类型的静态检查。五种存档的构造器只建立空白领域值，解析选项只在各自解析入口出现。读取入口在解析 ValueError 上通过 `add_note()` 附上文件／流信息，保留原异常类型与对象；fromstring 不虚构来源标签。解析参数错误也可能发生在内容已读取之后，不承诺输入游标未变化。
+`MainSave` 和 `ModBackupSave` 用 `fromstring(str)` 解析已解码的 XML，用 `frombytes(bytes, encoding=None)` 解析原始字节。省略 `encoding` 时按 BOM 或 XML 声明识别，显式传入则使用指定编码。`read()` 从路径或二进制流读取时调用 `frombytes()` 自动识别编码，从文本流读取时将已解码的文本交给 `fromstring()`。`tostring()` 仍返回无编码声明的文本，`tobytes(encoding)` 返回带匹配 XML 声明的字节。`utf-8-sig` 写出 UTF-8 声明和 BOM。
 
-路径写出采用普通覆盖语义；编码失败发生在打开目标之前，已有文件不变。底层写入失败可能留下部分输出，不提供原子替换、来源摘要检查、备份或自动重试；这些文件管理策略由调用方显式安排。多次写入之间没有跨文件事务，调用方自行处理部分成功。
+YAML 存档同样提供 `fromstring(str)` 和 `frombytes(bytes, encoding=None)`。从路径或二进制流读取时，可用 `encoding` 指定解码方式，省略时由 PyYAML 识别 UTF-8 和带 BOM 的 UTF-16。写路径或二进制流默认用 UTF-8，也可指定编码。写路径返回字符数，写二进制流返回字节数。文本流负责自己的字符编解码。需要单独取得 YAML 字节时用 `tostring().encode(encoding)`。
+
+`XmlModel` 提供 `tostring(name=None, *, exclude_unset=False)` 和 `tobytes(encoding, name=None, *, exclude_unset=False)`，分别将 `to_xml()` 的结果序列化为文本或带编码声明的字节。`MainSave`、`ModBackupSave` 和 `Session` 共用这两个实现。`CampaignProgress`、`LevelProgress` 和 `MapProgress` 也提供 `tostring()`。需要 XML 节点时使用 `to_xml()`。
+
+`berries.text_doc_io.TextDocIOMixin` 以二进制模式打开路径，按流返回的内容选择 `fromstring()` 或 `frombytes()`。`read(file, /, *args, **kwargs)` 将额外参数转发给选中的解析入口，并通过 ParamSpec 保留其参数和返回类型。五种存档的构造器只建立空白领域值，解析选项只在各自解析入口出现。读取入口在解析 ValueError 上通过 `add_note()` 附上文件／流信息，保留原异常类型与对象。解析参数错误可能发生在内容已读取之后。
+
+`TextDocIOMixin` 的默认 `frombytes()` 按 UTF-8 解码并将文本原样转发给 `fromstring()`。需要转换换行或使用其他编码时，可传入已配置的文本流。`write()` 要求实例提供 `tostring() -> str`。写路径或二进制流时默认使用 UTF-8，写带 `encoding` 属性的文本流时直接传入文本。`YamlFile` 继承通用读写并提供自己的 `frombytes()`；`MainSave` 和 `ModBackupSave` 使用专门处理 XML 编码的 `XmlFile`。`ModSave` 只声明模块名，各格式提供自己的读取入口。
+
+路径写出采用普通覆盖语义，模型序列化在打开目标之前完成。XML 写路径或二进制流时默认输出无声明的 UTF-8。显式指定 `encoding` 时生成带声明的 XML 字节。写路径同时指定 `newline` 时由文本流处理换行。`XmlFile.write()` 将带 `encoding` 属性的对象视为文本流，使用该属性指定的编码生成声明。属性值为 `None` 时直接写 XML 文本，例如 `StringIO`。每次调用一次目标的 `write()`，返回文本写入的字符数或二进制写入的字节数。编码或写入出错可能留下部分输出，异常原样传播。原子替换、备份、重试和多文件事务由调用方处理。
 
 ```python
 save = MainSave.read(path)
@@ -201,12 +209,9 @@ save.write(path)
 new_save = MainSave()
 new_save.write(other_path)
 
-buffer = BytesIO()
-save.write(buffer)
-encoded = buffer.getvalue()
-
-# 已有文本／字节无需包装成文件流。
-restored = MainSave.fromstring(encoded)
+# 直接使用序列化文本，或写出带编码声明的 XML 字节。
+restored = MainSave.fromstring(after)
+encoded = save.tobytes('UTF-8')
 
 # 也可以直接写入 StringIO。
 text_buffer = StringIO()
@@ -218,7 +223,7 @@ assert text_buffer.getvalue() == after
 
 `MainSave()` 初始化完整的 11 个原版空章节，每章含三个空 side。主文件写出时，`vanilla.levels` 必须恰好按 `VANILLA_SIDS` 顺序包含全部原版章节；缺失、重排、额外 SID 或保留的未知原版 AreaStats 均拒绝写出，需调用方显式修复。不会在写出时自动补项、重排或丢弃未知记录。数字 ID 是原版编码边界根据确定的 SID／位置派生的协议字段：包括新建或替换的 Level，都输出正确的 `ID`；无 SID 的原版章节不因此补写 SID。此约束不改变通用 CampaignProgress 或 Mod 地图集的增删语义。
 
-`SaveSlot(saves_dir, number)` 只保存编号和 Saves 目录位置；`main(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`backup(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`mod(SaveType, /, *args, **kwargs)` 一次性加载具体格式，不持有文件会话。ModSave 子类声明 mod_name，不用给槽位增加字段；mod() 定位文件后将额外参数转发给该类型的 read()，最终由 fromstring 接收解析选项，不传给构造器。main／backup 以及具体格式的 read 保留显式解析参数提示；动态 mod 选择入口目前只保留返回类型，不承诺检查任意第三方格式的全部参数。读取不存在的文件抛出 FileNotFoundError，其他 I/O 异常保持原生分类；内容错误保留来源信息，消歧回调异常原样传播。
+`SaveSlot(saves_dir, number)` 只保存编号和 Saves 目录位置；`main(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`backup(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`mod(SaveType, /, *args, **kwargs)` 一次性加载具体格式，不持有文件会话。ModSave 子类以 `ClassVar[str]` 声明 `mod_name`。`mod()` 定位文件后将额外参数转发给该类型的 `read()`。槽位入口根据具体格式的 `read()` 检查必选参数、参数类型和关键字，并推导具体返回类型。使用通用读取适配时，路径的参数由 `frombytes()` 推导，普通文本格式的默认 `frombytes()` 再沿用 `fromstring()` 的参数。见[自定义 Mod 存档示例](berries-usage.md#查询和编辑存档)。读取不存在的文件抛出 FileNotFoundError，其他 I/O 异常保持原生分类；内容错误保留来源信息，消歧回调异常原样传播。
 
 `SavesDir` 是目录对象，普通构造器直接接受 Saves 目录，`from_game_dir()` 按游戏路径和 `EVEREST_SAVEPATH` 定位；只读 `path` 返回目录路径。容器协议属于只读 `slots: SaveSlots` 视图，而不是目录自身：长度为 `max(3, 最高普通编号 + 1)`，整数下标是编号而非压缩后的列表位置，拒绝负数和越界；`slots[...]` 访问不参与普通长度和迭代的 debug 编号 -1。切片按标准规则归一化边界，返回位置元组；`iter(filter_empty=False, reverse=False)` 可独立选择过滤空位和反向遍历，`__iter__()` 与 `__reversed__()` 共用该实现，每次遍历确定一次缓存范围。范围长度在首次使用时扫描并缓存，随后长度与整数下标查询不枚举目录；调用 `slots.invalidate_cache()` 仅清除缓存，不立即扫描，可重复调用；下次访问范围时重新发现，扫描失败直接抛错且不缓存失败结果。已持有视图在重新发现后观察新范围；文件存在性及内容不缓存，过滤空位仍查询当前文件，但只遍历缓存范围。不存在的目录仍显示三个空位置，权限或无效目录错误不隐藏。视图不支持赋值、插入、删除或文件写出。
 
@@ -256,7 +261,7 @@ def clear_mod_sessions(slot: SaveSlot) -> None: ...
 
 上述函数可从 `berries.game.saves` 导入，具体文件协调实现位于 `saves.mod_sessions`，不混入纯内存的 `saves.operations`。`mod_session_paths()` 每次扫描当前目录，按文件名顺序返回新字典，key 是原始 Mod 名称，value 是实际文件 Path；不读取内容，不要求主文件存在，不递归扫描，也不收集其他编号、临时文件或 `.bak` 等备份后缀。同名目录不当作文件，符号链接按文件条目保留，具体复制／移动行为沿用原生 API；缺失目录、权限等错误直接传播，不伪装为空组。文件名匹配采用宿主 Path 的大小写规则，Mod 名称不做 casefold。`mod_session_path()` 只定位默认文件，不读取或创建文件，Mod 名称须为单个宿主路径组件。
 
-copy 使用 `shutil.copyfile`，只复制内容、不承诺保留元数据；move 使用 `shutil.move`，包括其跨文件系统的回退行为。两者按来源文件顺序逐项处理，随后删除目标独有的旧组文件，避免来源没有的 Mod 被错误恢复成目标旧会话；来源存在但组为空表示清空目标组，来源目录不存在则报错。需要时创建目标目录；同一物理目录的同编号转移拒绝，不能以目录别名对自身转移。clear 只逐项 unlink 所选组，不清空整个 Saves 目录，不递归删除，不改主文件、持久 modsave、Everest 备份或 Collab 文件。
+copy 先用 `shutil.copyfile` 将内容写入同一目标目录下的临时文件，再替换目标条目，避免改写已有符号链接或硬链接指向的文件。move 使用 `shutil.move`，需要回退为复制时同样先准备临时文件，保留原生回退的元数据复制语义。两者按来源文件顺序逐项处理，随后删除目标独有的旧组文件，避免来源没有的 Mod 被错误恢复成目标旧会话；来源存在但组为空表示清空目标组，来源目录不存在则报错。需要时创建目标目录；同一物理目录的同编号转移拒绝，不能以目录别名对自身转移。clear 只逐项 unlink 所选组，不清空整个 Saves 目录，不递归删除，不改主文件、持久 modsave、Everest 备份或 Collab 文件。
 
 这些是立即生效的普通文件操作，不自动判断本次迁移是否选中了活动会话；调用方必须在修改内存进度前记下会话身份，只有对应活动会话被复制／移动或丢弃时才调用。来源不存在的某个 Mod 文件保持缺失，让 Everest 按该 Mod 的默认行为初始化；Collab 保留会话中的附带载荷由进度操作协调，不能用这组当前会话文件代替。任何一步失败直接抛出原生异常，已完成的复制／移动／删除不回滚、不重试、不自动备份；原组和目标可能处于部分完成状态，也不保证多次文件操作与主文档写出的一致性。
 
@@ -297,7 +302,7 @@ target.write(save_slot_path(target_slot.saves_dir, target_slot.number))
 领域名称统一采用 Side、Level、Campaign，对应游戏协议中的 Mode、Area、LevelSet；XML 字段名不变。`MapRef` 保存所属 Level 的数字 level_id、可选 level_sid 和 side，直接声明 XML 绑定；SideName 表达协议的 Normal／BSide／CSide 文本，与领域枚举 LevelSide 区分。LevelProgress 与 UnresolvedLevelProgress 的数字编号命名为 id，Session 中引用地图编号的字段保留 level_id，避免与会话自身身份混淆。`last_map_ref` 对应 LastArea，根字段 safe_last_map_ref 对应 LastArea_Safe，mods.last_map_ref 提供同一字段的投影；last_map 是 SID 与 side 投影。vanilla_session 对应供原版读取的 CurrentSession，safe_session 对应安全会话；公开 session 优先选择安全会话再回退原版，两份持久值均在模型中参与比较和复制。
 
 ```python
-class MainSave(MainSaveData, Save):
+class MainSave(XmlFile, MainSaveData):
     # 构造器接受模型字段；读取策略只传给 from_xml／fromstring／read。
 
     name: str
@@ -343,7 +348,7 @@ class MainSave(MainSaveData, Save):
     def needs_mod_recovery(self) -> bool: ...
 
 
-class ModBackupSave(ModSaveData, Save):
+class ModBackupSave(XmlFile, ModSaveData):
     @property
     def mods(self) -> ModsProgressView: ...
 
@@ -379,7 +384,7 @@ class LevelProgress:
     def __init__(
         self,
         sid: str,
-        maps: Iterable[MapProgress | None] | None = None,
+        maps: Iterable[MapProgress] | None = None,
         *,
         cassette: bool = False,
         id: int = 0,
@@ -390,7 +395,7 @@ class LevelProgress:
 
     id: int
     cassette: bool
-    maps: list[MapProgress | None]
+    maps: list[MapProgress]
 
     def reset(self) -> None: ...
 
@@ -423,7 +428,7 @@ class PersonalBests:
 
 Session 中表示房间的字段统一使用 room：`first_room`、`dashes_at_room_start`、`furthest_seen_room`、`room_flags` 分别对应原协议 `FirstLevel`、`DashesAtLevelStart`、`FurthestSeenLevel`、`LevelFlags`，其中 room_flags 保存已访问房间名。`level_id` 仍表示地图编号，不是房间。MapReadFields 的 `total_strawberries` 对应 `TotalStrawberries` 累计数量，与 MapProgress 的草莓实体集合 strawberries 区分；这些 Python 命名调整不改变 XML 协议。
 
-main.session 优先安全会话，必要时回退旧会话。两份会话各自保留全部已建模值，只有安全会话相对于基准的修改同步到同身份旧会话。None 清除两份；替换身份时，确切原版 SID 写入两份，其他 SID 只写安全会话并清除旧会话。主文件会话加载时已完整解码，current_map 查询不解析 XML。
+`main.session` 优先安全会话，必要时回退旧会话。就地修改安全会话时，写出将实际变化同步到同身份旧会话。显式赋予同身份的新对象时，替换当前分支及已存在的匹配旧会话。身份由 SID 和 side 决定，`in_level=False` 仍保留身份，所以替换同身份的纯原版会话只更新旧分支。赋予 None 清除两份；替换身份时，确切原版 SID 写入两份，其他 SID 只写安全会话并清除旧会话。主文件会话加载时已完整解码，`current_map` 仅返回活跃会话的身份。
 
 协调依据是原版的 `LevelProgress.GiveUp`／`LevelExit`、`OuiChapterPanel.Reset` 和 `SaveData.StartSession`，以及 Everest 的 `SaveData.AfterInitialize/BeforeSave` 和 `UserIO._SerializeModSave`。返回地图选择先把旧会话 `InArea` 置为 false 并保存，再在章节面板清除当前会话；进入另一张地图替换当前会话。Everest 将正常代码的当前会话重定向到安全字段，加载后清空旧字段，序列化前仅为原版地图复制到旧字段，序列化后再清空内存中的旧字段。因此两份字段并不是两张地图的历史会话槽位。此结论来自 `.pist/references/Everest` 的 `790e3a54112c5a18f12e51b338ddeac2c6bfcd8e` 及本地原版反编译参考，不包含第三方 Mod 自行修改退出流程的行为。
 
@@ -433,17 +438,17 @@ PersonalBests.time／full_clear_time 为 Duration，deaths／dashes 为 int，�
 
 ### 严格加载与归属不匹配
 
-`strict` 是 `MainSave`、`ModBackupSave` 的关键字参数，默认 `True`，槽位的 `main()`、`backup()` 原样传递。它属于进度文件的领域校验，不放到通用 `Save`、`ModSave` 或 `slot.mod()` 上，也不因此给所有格式附加同一套开关。
+`strict` 是 `MainSave`、`ModBackupSave` 的关键字参数，默认 `True`，槽位的 `main()`、`backup()` 原样传递。它属于进度文件的领域校验，不放到通用 `ModSave` 或 `slot.mod()` 上，也不因此给所有格式附加同一套开关。
 
-正常存档中 `LevelProgress.maps` 的前三个位置分别表示 A/B/C。正常原版／Everest 保存路径通过 `XmlSerializer` 写出非 null 的三项 `Modes`，没有该字段的条件省略规则；严格模式因此拒绝省略整个字段。宽松模式沿用游戏读取时的 `AreaStats` 构造器语义，创建三个独立的空 `MapProgress()`，而非三个 None；这些对象的可变收集集合也彼此独立。写出时会显式生成三项 `Modes`，不承诺保留该字段原先省略的写法。
+正常存档中 `LevelProgress.maps` 的前三个位置分别表示 A/B/C。正常原版／Everest 保存路径通过 `XmlSerializer` 写出非 null 的三项 `Modes`，没有该字段的条件省略规则；严格模式因此拒绝省略整个字段。宽松模式沿用游戏读取时的 `AreaStats` 构造器语义，创建三个独立的空 `MapProgress()`，这些对象的可变收集集合也彼此独立。写出时会显式生成三项 `Modes`，不承诺保留该字段原先省略的写法。
 
-显式存在的 `Modes` 数量不是三项或存在 null 项时，严格模式抛出 `BadProgressSave`；宽松模式逐项读取所有位置，保留实际长度，不补零、不补 None、不重排。只有显式 null 子项才表示为 None。因此 `<Modes/>` 得到空 list，一项输入只保留一项，不等同于省略字段得到的三个空进度。索引 ≥ 3 的异常项同样可观察；缺少的位置按普通 list 行为产生 IndexError。构造器保留传入位置，三项约束统一在写出边界校验。
+显式存在的 `Modes` 数量不是三项时，严格模式抛出 `BadProgressSave`。宽松模式保留实际长度和顺序，逐项解码为 `MapProgress`。两种模式均拒绝无法解码的条目，包括显式 nil 子项。因此 `<Modes/>` 得到空 list，一项输入只保留一项，索引 ≥ 3 的多余项也可观察。缺少的位置按普通 list 行为产生 IndexError。构造器保留传入位置，写出时校验三项约束。
 
 `<Modes xsi:nil="true"/>`（包括等价的 `xsi:nil="1"`）同样不是正常游戏写出形态，严格模式拒绝；宽松模式按已验证的反序列化行为生成三个独立空进度，不按空数组处理。即使 nil 容器包含 `AreaModeStats`，也按序列化器规则忽略这些子项，不解析其中字段，不因其计数或时长非法而报错，不将它们提升为有效进度；nil 容器本身的未知属性及成员仍遵循 unknown 策略。写出从领域对象建立三项有效进度，不重新激活被忽略的内容，也不保留注释、处理指令或未知扩展。`xsi:nil="false"`／`"0"` 不启用默认值，仍按实际子项读取。
 
-`LevelProgress` 与 Campaign 一样不实现集合协议：`level.maps` 直接公开普通 `list[MapProgress | None]`。调用方可以索引、切片、替换、追加、删除、重排或整体赋值，承担修复决策；这些修改不自动调整 Campaign 或存档累计。`.copy()`／`copy.copy(level.maps)` 遵循普通 list 的浅复制语义，位置存储独立、成员仍共享引用。
+`LevelProgress` 与 Campaign 一样不实现集合协议：`level.maps` 直接公开普通 `list[MapProgress]`。调用方可以索引、切片、替换、追加、删除、重排或整体赋值，承担修复决策；这些修改不自动调整 Campaign 或存档累计。`.copy()`／`copy.copy(level.maps)` 遵循普通 list 的浅复制语义，位置存储独立、成员仍共享引用。
 
-需要丢弃多余项时显式执行 `del level.maps[3:]`；需要补足位置时自行使用 `append()`／`extend()`，显式 null 项通过位置赋值替换，不由库推断修复方案。已取得的进度引用不因删除而失效。Level 不提供 `.copy()` 或定制 `__copy__`，`copy.copy(level)` 采用默认浅复制、共享 maps 列表；需要隔离位置变更时显式复制 maps，需要递归隔离时使用 deepcopy。写出要求恰好三个非 None 条目，未修复时抛出 `BadProgressSave`，不自动截断或补齐；输出只编码当前领域值；未知字段已在读取边界处理，不恢复注释或处理指令。
+需要丢弃多余项时显式执行 `del level.maps[3:]`；需要补足位置时自行使用 `append()`／`extend()`。已取得的进度引用不因删除而失效。Level 不提供 `.copy()` 或定制 `__copy__`，`copy.copy(level)` 采用默认浅复制、共享 maps 列表；需要隔离位置变更时显式复制 maps，需要递归隔离时使用 deepcopy。写出要求恰好三个 `MapProgress` 条目，长度不符时抛出 `BadProgressSave`；输出只编码当前领域值；未知字段已在读取边界处理，不恢复注释或处理指令。
 
 扁平 Map 查询与 Pist 浏览投影只暴露 A/B/C 并跳过 None，不为多余项伪造 LevelSide，也不因此删除原始 Level 中的异常项。涉及缺项的编辑／转移必须报告 `BadProgressSave`，不能将其视为零进度；保留多余项的结果同样不能通过写出校验。
 
@@ -459,7 +464,7 @@ for i, progress in enumerate(level.maps):
 save.write(output_path)  # 显式写出；截断本身不改动文件或累计。
 ```
 
-`LevelSide` 是 `IntEnum`，A/B/C 的值分别为 0/1/2，直接作为序列位置使用；`level.maps[LevelSide.B]` 与 `level.maps[1]` 是同一种索引语义，列表下标只接受整数／切片。迭代和成员测试均针对 `MapProgress | None` 值，不以 side 判断成员。字符表示通过 `side.name` 或 `LevelSide['B']` 显式编解码，数字表示通过 `int(side)` 或 `LevelSide(1)` 使用。地图路径、诗句／Ender's Blender 键及 Pist 的记录／大厅配置使用 A/B/C 文本。A 的数值为零，不能用 truthiness 判断是否提供了 side。
+`LevelSide` 是 `IntEnum`，A/B/C 的值分别为 0/1/2，直接作为序列位置使用；`level.maps[LevelSide.B]` 与 `level.maps[1]` 是同一种索引语义，列表下标只接受整数／切片。迭代和成员测试均针对 `MapProgress` 值，不以 side 判断成员。字符表示通过 `side.name` 或 `LevelSide['B']` 显式编解码，数字表示通过 `int(side)` 或 `LevelSide(1)` 使用。地图路径、诗句／Ender's Blender 键及 Pist 的记录／大厅配置使用 A/B/C 文本。A 的数值为零，不能用 truthiness 判断是否提供了 side。
 
 ```python
 class BadProgressSave(ValueError):
@@ -506,9 +511,9 @@ for campaign in backup.mods.recycled_campaigns.values():
 
 `AreaStats` 的无参构造器先创建三个非 null 默认项。小样本中，省略整个 Modes 字段保留默认三项，显式 `<Modes/>` 则得到零项；两者不能混为一谈。相同 .NET 样本的 `<Modes xsi:nil="true"/>` 也保留构造默认值，但未据此推广为其他游戏运行时的兼容保证。`Clone()` 对短源会返回一个补足默认项的副本，并不修改原存档记录；不存在加载时统一修复 Modes 长度的逻辑。回收区或未安装地图的记录可能暂不经过上述活动地图初始化，重新使用时风险仍在。
 
-nil 包含子项的补充核对：原版／Everest 的 `UserIO` 读取委托给 `XmlSerializer`；[.NET 10 的 `XmlSerializationReader.ReadNull()`](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Private.Xml/src/System/Xml/Serialization/XmlSerializationReader.cs#L795) 在 nil 成立时消费容器内容而不解码其进度字段。等价字段和构造器的 .NET 10.0.11 样本确认，nil 为 true／1 时，即使内含 Deaths=9 或 Deaths=invalid 的进度子项，结果仍是三个零死亡默认对象，所模拟的初始化与 Clone 均成功；nil=false 时才读取子项。此次验证没有启动真实游戏，不宣称覆盖其他运行时的所有反序列化差异。宽松解析据此不额外拒绝 nil 子项，写出则移除 nil 并输出当前有效进度，不能重新激活被游戏忽略的旧字段。
+原版／Everest 的 `UserIO` 读取委托给 `XmlSerializer`。等价字段和构造器的 .NET 10.0.11 样本确认，整个 `Modes` 为 nil 时，序列化器忽略其中的子项，保留三个默认进度。若仅某个 `AreaModeStats` 为 nil，序列化器在该位置返回 null，随后直接访问其进度字段会触发空引用异常。Berries 在 `MapProgress` 的解码边界拒绝这种子项。此次验证没有启动真实游戏。
 
-上述证据用于区分“可检查的异常输入”和“可安全写回的三项结构”：宽松读取保留异常位置以供修复，不代表游戏能安全使用这些数据；显式列表修复完成修复后，才允许按三项结构写出。未启动真实游戏验证异常输入的完整生命周期。
+宽松读取保留能逐项解码的非三项列表，供调用方显式调整长度，写出仍要求三项结构。
 
 ### 重复身份的逐项处理
 
@@ -579,7 +584,7 @@ if progress is not None:
 
 扁平新增由 SID 推导父 Campaign，父不存在时报 KeyError，不创建默认父对象。campaign.levels 和 vanilla.levels 的整体替换接收与当前 Campaign 同名的 LevelMembers，赋值前校验归属和索引冲突，成功后同步索引。mods.campaigns／recycled_campaigns 的绑定不能整体赋值，修改成员使用集合入口；恢复等整体业务操作使用 save.install_mod_progress(snapshot)，批量安装准备好的 Campaign 使用 install_campaigns。vanilla／mods 视图本身不可覆盖，安装完成后原视图继续投影新字段。移除最后一个 Level 不隐式删除 Campaign，移除成员不清空被移除对象。
 
-LevelProgress 是领域对象，其 maps 成员为普通 list，允许观察、修复异常长度和 None。直接使用 level.maps[side]，由调用方处理 IndexError 或 None；写出要求三个非空标准位置。分区索引按 SID 定位 Level，side 由列表位置确定，冲突以 Level SID 为单位处理。
+LevelProgress 是领域对象，其 maps 成员为普通 list，允许观察和修复异常长度。直接使用 level.maps[side]，由调用方处理 IndexError；写出要求三个标准位置。分区索引按 SID 定位 Level，side 由列表位置确定，冲突以 Level SID 为单位处理。
 
 `LevelProgress.from_xml(root, *, vanilla=False, strict=True, unknown='error', path='AreaStats')` 从元素自身读取身份，不接受调用方提供 SID。只有 vanilla=True 才允许以自身数字 ID 查询固定原版表，显式 SID 始终优先。身份无法解析时抛出 `UnresolvedLevelIdentityError`（BadProgressSave 子类）；Campaign 的宽松读取只将这类失败保留为 UnresolvedLevelProgress，不掩盖其他解析错误。Session 的 OldStats 通过注解复用此入口，使用 vanilla=True 解码自身身份，再由 Session.model_post_init 检查其 SID 与会话 SID 一致；写出也复核这一关系。
 
@@ -681,7 +686,7 @@ class SessionInput:
     def tostring(self) -> str: ...
 
 
-class CollabUtils2Save(ModSave):
+class CollabUtils2Save(YamlFile, ModSave):
     mod_name = 'CollabUtils2'
 
     sessions: KeyedDict[str, SessionInput]
@@ -754,7 +759,7 @@ collab.write(mod_save_path(slot.saves_dir, slot.number, CollabUtils2Save.mod_nam
 ## 7. Ender's Blender
 
 ```python
-class EndersBlenderSave(ModSave):
+class EndersBlenderSave(YamlFile, ModSave):
     mod_name = 'EndersBlender'
 
     first_clear: dict[str, RoomStats]
@@ -905,27 +910,26 @@ blender.write(mod_save_path(slot.saves_dir, slot.number, EndersBlenderSave.mod_n
 
 | 操作 | Map | LevelProgress | CampaignProgress |
 | --- | --- | --- | --- |
-| 叠加，不修改源 | `merge_map_progress` | `merge_level_progress` | `merge_campaign_progress` |
-| 覆盖，不修改源 | `overwrite_map_progress` | `overwrite_level_progress` | `overwrite_campaign_progress` |
 | 查询是否为空 | `is_empty_map_progress` | `is_empty_level_progress` | `is_empty_campaign_progress` |
 | 清空并联动累计 | `clear_map_progress` | `clear_level_progress` | `clear_campaign_progress` |
 | 按 mode 复制，保留源 | `copy_map_progress` | `copy_level_progress` | `copy_campaign_progress` |
 | 按 mode 移动，清空源 | `move_map_progress` | `move_level_progress` | `move_campaign_progress` |
 
-`copy_*`、`move_*`、`merge_*` 和 `overwrite_*` 的前两项参数统一为 `source, target`，表示转移方向，也可通过 keyword 明确角色。`merge_*`／`overwrite_*` 是不带 Blender 参数的主进度快捷入口，完整伴随文件协调使用 `copy_*(..., mode=...)`，不隐式加载文件。`is_empty_*/clear_*` 接收一个 `save`；Map 再接收 SID、side 和必选 `poem_id`，LevelProgress 接收 SID 和必选 `poem_ids`，CampaignProgress 接收名称。
+`copy_*` 与 `move_*` 的前两个参数为 `source, target`，也可通过关键字明确角色。用必选的 `mode` 指定叠加（`merge`）、覆盖（`overwrite`）或要求目标为空（`exclusive`）。`is_empty_*/clear_*` 接收一个 `save`。Map 另接收 SID、side 和必选 `poem_id`，Level 接收 SID 和必选 `poem_ids`，Campaign 接收名称。
 
 这些入口处理存档级联动，不等同于成员的 reset()。清空扣减所选历史对应的全局累计与莓实例，处理显式 poem，保留身份、结构及原有莓累计差额。有历史差额时清空后不保证全空；父结构缺失时清空报 KeyError，判空把缺失视为空，缺损值不可证明为空时返回 false，不自动修复。未知字段已在读取边界处理。
 
-`copy_*` 与对应 `move_*` 的参数、三种 mode 和目标规则相同，但不清空源，不扣减源累计，不更换源成员引用，也不要求源全局累计足以进行扣减。复制使用独立目标状态，目标后续修改不连带修改源；属于所选范围的活动／保留会话随进度复制或移动，目标冲突默认拒绝。`copy_*/move_*` 可以显式传入两端 Blender；复制时这些源统计、名称与颜色同样保留不变。merge／overwrite 也接受显式 Collab 两端，clear 接受单个 collab；任何伴随文件均不隐式加载或修改。
+`copy_*` 与对应 `move_*` 的参数、三种 mode 和目标规则相同，但不清空源，不扣减源累计，不更换源成员引用，也不要求源全局累计足以进行扣减。复制使用独立目标状态，目标后续修改不连带修改源；属于所选范围的活动／保留会话随进度复制或移动，目标冲突默认拒绝。`copy_*/move_*` 可以显式传入两端 Blender；复制时这些源统计、名称与颜色同样保留不变。复制与移动可显式传入两端 Collab 存档，清空接收单个 Collab 存档；任何伴随文件均不隐式加载或修改。
 
 移动复用目标复制准备与独立清空准备，在任何结果安装前完成双方校验和 Blender 预检，不是先执行已修改目标的公开 copy 再尝试 clear。分别调用公开操作只保证每次调用的预检，不自动构成多个调用或多个文件的事务。
 
 ```python
-merge_map_progress(
+copy_map_progress(
     target=target,
     source=source,
     sid=sid,
     side=LevelSide.B,
+    mode='merge',
     poem_id=None,
     goldenberry_ids=goldenberry_ids,
 )
@@ -947,7 +951,7 @@ if not is_empty_map_progress(source, sid, LevelSide.A, poem_id=None):
 
 
 ```python
-DEFAULT_POEM_ID = Sentinel('DEFAULT_POEM_ID')
+DEFAULT_POEM_ID = sentinel('DEFAULT_POEM_ID')
 type PoemID = str | None | DEFAULT_POEM_ID
 type TransferMode = Literal['overwrite', 'merge', 'exclusive']
 type GoldenberryIDs = Mapping[MapKey, AbstractSet[MapEntityID]]
@@ -1100,7 +1104,7 @@ target.write(save_slot_path(saves.slots[6].saves_dir, saves.slots[6].number))
 
 ### 修改前检查参与对象重叠
 
-copy／move 入口均拒绝 `source is target`；提供 Blender 两端时也拒绝相同文档。两个根文档不同仍须检查参与的 CampaignProgress、LevelProgress、Map、最佳成绩及可变集合是否共享。跨两端共享待修改状态时报 `ProgressConflictError`，不偷偷复制一端来决定历史含义。可以先显式 `deepcopy()` 所需领域成员，再安装独立进度，也可以对整个 `Save` 使用标准 `deepcopy()`。
+copy／move 入口均拒绝 `source is target`；提供 Blender 两端时也拒绝相同文档。两个根文档不同仍须检查参与的 CampaignProgress、LevelProgress、Map、最佳成绩及可变集合是否共享。跨两端共享待修改状态时报 `ProgressConflictError`，不偷偷复制一端来决定历史含义。可以先显式 `deepcopy()` 所需领域成员，再安装独立进度，也可以对整个存档使用标准 `deepcopy()`。
 
 检查仅针对参与范围，无关的共享进度不会造成拒绝。重叠、范围、编码及累计检查在安装任何结果前完成；失败不留下部分领域修改。这不替代两个独立文件会话指向同一路径时的写回冲突检测，也不是跨文件磁盘事务。
 
@@ -1222,10 +1226,10 @@ backup.write(mod_save_data_path(slot.saves_dir, slot.number))
 - 写出会话要求 OldStats 包含三个非 null Modes；这是已有源码消费路径的最低结构约束，构造领域对象并不承诺验证任意 Mod 的运行时状态。Collab 仍在读取时延迟解析会话，但写出不能绕过这项检查，未求值的输入临时解码且不改变惰性缓存。
 - Map 的 TotalStrawberries 在读取和写出时均校验，缺失值统一按零处理；修改收集实例时对原累计做增减，不根据实体集合重算累计。`berry_offset` 保留累计与已收集实例数的差额，因此可以为负；合法且未修改的累计保留原有数值文本。
 - `correct_map_progress()` 不猜测或修改成绩及会话；调整后的用时不能小于已存最佳时间／全收集最佳时间，死亡数不能小于最佳死亡数。同身份保留会话还要求累计不小于其 OldStats 历史加本次尝试的用时／死亡数，即使 InArea 为 false 也适用；该检查由 `Session.validate_map_totals()` 提供。需要降低到这些边界以下时，调用方先显式协调相关状态。所有拒绝均发生在 Map 和全局累计修改之前。
-- copy／move／merge／overwrite 的所有转移入口新增 keyword-only `unlock_requirements: Mapping[str, int] | None = None`。映射值表示该 SID 任意 side 通关后所需的最低解锁位置，已包含当前地图集顺序、MaxArea 和相关元数据的影响；它不是由存档成员顺序推断出的值。原版 SID 使用固定章节表，Mod 的所选已完成记录缺少映射时在修改前报错；调用方准备映射，操作内部不扫描 Catalog。局部转移保留目标原有解锁并满足映射，源局部清空不收回历史解锁；整集转移按覆盖／叠加语义处理解锁历史，再满足本次完成记录的要求。
+- copy／move 的所有转移入口新增 keyword-only `unlock_requirements: Mapping[str, int] | None = None`。映射值表示该 SID 任意 side 通关后所需的最低解锁位置，已包含当前地图集顺序、MaxArea 和相关元数据的影响；它不是由存档成员顺序推断出的值。原版 SID 使用固定章节表，Mod 的所选已完成记录缺少映射时在修改前报错；调用方准备映射，操作内部不扫描 Catalog。局部转移保留目标原有解锁并满足映射，源局部清空不收回历史解锁；整集转移按覆盖／叠加语义处理解锁历史，再满足本次完成记录的要求。
 - Blender 非空房间顺序中的非空名称必须有死亡和计时，读取可以保留缺损记录，写出和转移拒绝缺项，不填造数值；按消费规则提供可为空的草莓数量和暂停标记字典，RTA 仍可由 Mod 补缺。文件写出还为已知记录补齐空名称字典，为可显示记录补齐空颜色和暂停标记字典；last_saved 即使房间顺序为空，只要存在顺序键也需要暂停字典。这些辅助容器仅补入输出，不修改领域对象，也不猜测统计数值。受影响记录或其容器带未知 YAML tag 时拒绝转移，避免丢标签或继承目标旧标签；其他记录上的标签不妨碍转移。
 - Blender 字典的 copy()／copy.copy() 复制本层存储、共享 RoomStats。Celeste 占位项按声明字段建模，主文件输出协调其 UnlockedAreas／TotalStrawberries 根字段镜像。
-- 全局 TotalJumps、TotalWallJumps、TotalDashes 继续保留全档历史语义，不随局部转移重新分摊。主存档 `total_goldenberries` 对应 TotalGoldenStrawberries，全部 copy／move／merge／overwrite／clear 操作现需显式传入 `goldenberry_ids: GoldenberryIDs`，按实例交集差量更新全局金莓累计；不含金莓时传空映射。GoldenberryIDs 从 operations 导入，按 `(SID, side)` 分组保存 MapEntityID 集合；规则解释和未知实体处理由外部负责。根 TotalStrawberries 仍由 vanilla.total_strawberries 管理，各 Mod Campaign 各自管理累计，不另设跨 Campaign 草莓总数。宝石持久历史已联动；CommunalHelper 独立 modsession、DoNotLoad 与剧情标记等尚未实现完整业务联动；Collab 保留会话及其 Mod 载荷已支持显式转移，不能宣称所有游戏不变量均已覆盖。金草莓与原版／CommunalHelper 宝石的源码背景及支持假设见[收集品联动调研](saves-collectible-linkage.md)。
+- 全局 TotalJumps、TotalWallJumps、TotalDashes 继续保留全档历史语义，不随局部转移重新分摊。主存档 `total_goldenberries` 对应 TotalGoldenStrawberries，全部 copy／move／clear 操作现需显式传入 `goldenberry_ids: GoldenberryIDs`，按实例交集差量更新全局金莓累计；不含金莓时传空映射。GoldenberryIDs 从 operations 导入，按 `(SID, side)` 分组保存 MapEntityID 集合；规则解释和未知实体处理由外部负责。根 TotalStrawberries 仍由 vanilla.total_strawberries 管理，各 Mod Campaign 各自管理累计，不另设跨 Campaign 草莓总数。宝石持久历史已联动；CommunalHelper 独立 modsession、DoNotLoad 与剧情标记等尚未实现完整业务联动；Collab 保留会话及其 Mod 载荷已支持显式转移，不能宣称所有游戏不变量均已覆盖。金草莓与原版／CommunalHelper 宝石的源码背景及支持假设见[收集品联动调研](saves-collectible-linkage.md)。
 
 ### 2026-10-19 补充：覆盖、叠加与地图版本变化
 
@@ -1246,7 +1250,7 @@ Poem 注册先将新 ID 转小写，再在当前地图集列表中按已存字�
 | 范围 | 当时实现与验证 |
 | --- | --- |
 | 目录与槽位 | `SavesDir.slots` 保留空位和 debug 入口，`SaveSlot` 只定位；四种格式由显式文件会话读取，无隐式伴随文件加载。覆盖目录发现、参数传递和错误分类测试。 |
-| 文件生命周期 | 路径／借用文本和二进制流、编码输入输出、流所有权、当前游标及编码失败时不打开目标已有回归；不提供复制和备份 API，不承诺跨文件原子性。 |
+| 文件生命周期 | 覆盖路径、借用文本流、流所有权、当前游标和序列化失败时不打开目标；二进制内容由具体格式的解析入口处理。 |
 | 进度与活视图 | 独立原版与 Mod／回收区，定长 A/B/C、身份只读、普通引用语义、浅／深复制、重置与移除、根和成员替换后的视图均已覆盖；`strict=False` 只放宽观察，不豁免写回约束。 |
 | 主文件与备份 | 编解码支持根原版数字 ID 显式映射、完整 Mod 快照恢复、标记协调及双当前会话规则；Celeste 占位项不重复建模。真实 CampaignProgress 的解锁和莓累计按 XML 子元素读取／写出，已纠正错误的属性式夹具并增加回归。 |
 | Collab 与 Blender | 保留会话按需解释，其他已建模集合可编辑；Blender 两组统计并列，原始协议键重载、各统计独立缺项、已知别名解码后的独立编辑均有覆盖。 |
@@ -1267,7 +1271,7 @@ Poem 注册先将新 ID 转小写，再在当前地图集列表中按已存字�
 | 第 3 节：连续槽位、空位、debug、路径与借用流、失败不提交 | `directory.py/slot.py/files/doc.py`；[目录及槽位回归](../berries/tests/test_save_groups.py)、[文件模式和失败生命周期](../berries/tests/test_save_access.py) |
 | 第 4、11 节：严格／宽松加载、原版 ID、双会话及 Mod 快照恢复 | `files/main.py`、`files/mod_backup.py`、`progress/campaign.py`、`progress/mods.py`、`progress/session.py`；[进度 XML 边界](../berries/tests/test_progress_xml.py)、[主文件协调](../berries/tests/test_main_save_domain.py)、[恢复与累计校正](../berries/tests/test_save_operations.py) |
 | 第 6–7 节：Collab 惰性会话、Blender 两组统计、原始键重载、独立缺项 | `sessions.py/rooms.py/files/collab_utils2.py/enders_blender.py`；[Collab 领域回归](../berries/tests/test_collab_save_domain.py)、[会话与房间集合](../berries/tests/test_save_collections.py)、[Blender 协议回归](../berries/tests/test_enders_blender.py) |
-| 第 8–10 节：领域复制编辑、校正、独立 merge／overwrite／clear／判空、copy／move、mode 与诗句 | `operations/transfer.py`、`operations/edit.py`、`operations/poem.py`；[独立操作回归](../berries/tests/test_progress_operations.py)、[转移与原子拒绝](../berries/tests/test_save_moves.py)、[校正回归](../berries/tests/test_save_operations.py) |
+| 第 8–10 节：领域复制编辑、校正、清空、判空、复制与移动、mode 与诗句 | `operations/transfer.py`、`operations/edit.py`、`operations/poem.py`；[独立操作回归](../berries/tests/test_progress_operations.py)、[转移与原子拒绝](../berries/tests/test_save_moves.py)、[校正回归](../berries/tests/test_save_operations.py) |
 | 第 12 节：未知字段 error／warn、规范化输出、数值与别名隔离 | [文件编解码回归](../berries/tests/test_save_files.py)、[进度 XML](../berries/tests/test_progress_xml.py)、[Collab](../berries/tests/test_collab_save_domain.py)；新增外部 `berries-slot` PI 不能冒充解码器内部位置的三项回归 |
 | 应用调用链与示例迁移 | [Pist 存档投影](../pist/tests/test_save_progress.py)、[可执行示例](../berries/tests/test_examples.py)、[架构边界](../tests/test_arch.py)；全量还覆盖预览及地图浏览调用链 |
 

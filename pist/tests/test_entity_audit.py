@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from audit_factory import save_observation
 from textual import events
 from textual.app import App
 from textual.containers import VerticalScroll
@@ -186,16 +187,22 @@ def test_confirmed_default_input_distinguishes_json_null_from_blank(
     async def check() -> None:
         async with app.run_test(size=(160, 60)) as pilot:
             await app.workers.wait_for_complete()
-            await pilot.click(app.query_one(f'#{audit_ui.ENTITY_LIST_ID}', OptionList))
+            assert await pilot.click(app.query_one(f'#{audit_ui.ENTITY_LIST_ID}', OptionList))
             await pilot.press('home', 'enter')
-            await app.workers.wait_for_complete()
             selector = app.query_one(f'#{audit_ui.ATTR_SELECT_ID}', Select)
+            async with asyncio.timeout(5):
+                while selector.disabled:
+                    await pilot.pause()
+                await app.workers.wait_for_complete()
             selector.scroll_visible(immediate=True)
             await pilot.pause()
             await pilot.click(selector, offset=(2, 0))
             await pilot.press('end', 'enter')
             assert selector.value == 'moon'
             field = app.query_one(f'#{ATTR_DEFAULT_ID}', Input)
+            async with asyncio.timeout(5):
+                while field.disabled:
+                    await pilot.pause()
             field.scroll_visible(immediate=True)
             await pilot.pause()
             await pilot.click(field)
@@ -208,7 +215,7 @@ def test_confirmed_default_input_distinguishes_json_null_from_blank(
                 await pilot.press('tab')
             assert app.focused is save
             await pilot.press('enter')
-            await app.workers.wait_for_complete()
+            await pilot.pause()
 
     asyncio.run(check())
     summary = next(
@@ -235,7 +242,8 @@ def test_incomplete_candidate_is_visible_and_allows_explicit_continuation(
     store.save_attr_knowledge(
         'Example/Heart', '@meta.HeartIsEnd', backend.AttrAuditStatus.AFFECTS_KIND
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Heart',
         original.attrs,
         backend.ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -292,7 +300,8 @@ def test_incomplete_candidate_is_visible_and_allows_explicit_continuation(
                 return
             assert not isinstance(app.screen, AuditRulesRefreshScreen)
             assert shared_path.read_bytes() == before
-            store.save_observation(
+            save_observation(
+                store,
                 'Example/Heart',
                 missing_meta.attrs,
                 backend.ObservationQuestion.ENTITY_CLASSIFICATION,
@@ -332,14 +341,16 @@ def test_equivalent_variant_keeps_confirmed_group_and_classification_controls(
         (backend.AuditGroup(entity_name='Example/Berry', occurrences=(original, added)),)
     )
     store.save_attr_knowledge('Example/Berry', 'delay', backend.AttrAuditStatus.AFFECTS_BEHAVIOR)
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         original.attrs,
         backend.ObservationQuestion.ENTITY_CLASSIFICATION,
         backend.ObservationStatus.CONFIRMED,
         kind='strawberry',
     )
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         added.attrs,
         backend.ObservationQuestion.PAUSE_MENU_COUNT,
@@ -407,7 +418,11 @@ def test_selecting_an_unreviewed_entity_opens_its_attribute_review(tmp_path: Pat
         async with app.run_test() as pilot:
             app.query_one(f'#{audit_ui.ENTITY_LIST_ID}', OptionList).action_select()
             await pilot.pause()
-            assert app.query_one(f'#{audit_ui.ENTITY_STATUS_ID}', Select).value == 'unknown'
+            async with asyncio.timeout(5):
+                await app.workers.wait_for_complete()
+            status = app.query_one(f'#{audit_ui.ENTITY_STATUS_ID}', Select)
+            assert not status.disabled
+            assert status.value == 'unknown'
 
     asyncio.run(check())
 
@@ -448,7 +463,8 @@ def test_selecting_entity_calculates_deferred_unreviewed_variant_count(tmp_path:
     )
     store = backend.EntityAuditStore(tmp_path / 'audit.sqlite3')
     store.import_report(report_path)
-    store.save_observation(
+    save_observation(
+        store,
         'Example/Berry',
         {'moon': False},
         backend.ObservationQuestion.ENTITY_CLASSIFICATION,

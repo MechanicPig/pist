@@ -1,13 +1,14 @@
 # 运行时性能日志
 
-Pist CLI 启动工作流时自动启用性能日志，源码工作区默认写入 `.pist/logs/pist.log`；安装版使用 Pist 用户数据目录，`PIST_DATA_DIR` 覆盖目录时日志也随之移动。日志为 UTF-8 JSON Lines，不输出到 Textual 界面。单文件上限 5 MiB，保留 `.1` 至 `.3` 三个轮转备份。开始记录前的操作无法追溯；更新后需要重启正在运行的 Pist。
+Pist CLI 启动工作流时自动启用性能日志，源码工作区默认写入 `.pist/logs/pist-<PID>-<启动标记>.log`。安装版使用 Pist 用户数据目录，`PIST_DATA_DIR` 覆盖目录时日志也随之移动。日志为 UTF-8 JSON Lines，不输出到 Textual 界面。每个进程单独轮转，单文件上限 5 MiB，保留 `.1` 至 `.3` 三个备份。启动时保留最近八份进程日志和仍在使用的日志。开始记录前的操作无法追溯，更新后需要重启正在运行的 Pist。
 
 ## 查看最近的新增与同步
 
 在仓库根目录执行 PowerShell：
 
 ```powershell
-Get-Content .pist/logs/pist.log -Tail 1000 |
+Get-ChildItem .pist/logs/pist-*.log | Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1 | Get-Content -Tail 1000 |
     ForEach-Object { $_ | ConvertFrom-Json } |
     Where-Object operation -eq 'records.sync' |
     Select-Object -Last 10 -Property timestamp, local_id, kind, elapsed_ms, requests, outcome

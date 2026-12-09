@@ -6,7 +6,12 @@ import pytest
 
 from berries.game.levels import LevelSide
 from berries.game.saves.mod_save_data import ModSaveData
-from berries.game.saves.progress import CampaignProgress, LevelProgress, UnresolvedLevelProgress
+from berries.game.saves.progress import (
+    CampaignProgress,
+    LevelProgress,
+    MapProgress,
+    UnresolvedLevelProgress,
+)
 from berries.game.saves.progress.map_ref import MapRef
 from test_support.save_docs import parsed_session, require_map
 
@@ -79,7 +84,7 @@ def test_session_values_compare_editable_fields() -> None:
 def test_unresolved_progress_compares_values_without_serializing() -> None:
     snapshot = _data()
     unresolved = UnresolvedLevelProgress(99)
-    unresolved.maps.append(None)
+    unresolved.maps.append(MapProgress())
     snapshot.campaigns['Pack'].unresolved_levels.append(unresolved)
     other = deepcopy(snapshot)
     assert snapshot == other

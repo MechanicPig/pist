@@ -90,7 +90,7 @@ def _save(*, populated: bool, wrong: str | None = None) -> MainSave:
             partition = etree.SubElement(root, wrong)
         campaign = etree.SubElement(partition, 'LevelSetStats', Name='Wrong')
         etree.SubElement(etree.SubElement(campaign, 'Areas'), 'AreaStats', SID='Beta/Map')
-        save = MainSave.fromstring(etree.tostring(root), strict=False)
+        save = MainSave.frombytes(etree.tostring(root), strict=False)
     level = LevelProgress(_SID)
     if populated:
         require_map(level.maps[0]).strawberries.add(_GOLD)
@@ -217,7 +217,7 @@ def test_related_index_refusal_does_not_commit_any_root(move: bool) -> None:
     area = root.find('Areas/AreaStats')
     assert area is not None
     area.set('SID', _SID)
-    observer = MainSave.fromstring(etree.tostring(root), strict=False)
+    observer = MainSave.frombytes(etree.tostring(root), strict=False)
     observer.install_mod_progress(target)
     views = source.flat_levels, target.flat_levels, observer.flat_levels
     before_views = tuple(dict(view) for view in views)
@@ -260,7 +260,7 @@ def test_xml_boolean_lexical_space_is_shared(token: str, value: bool, field: str
         node = root.find('Areas/AreaStats/Modes/AreaModeStats')
         assert node is not None
         node.set('Completed', token)
-    save = MainSave.fromstring(etree.tostring(root))
+    save = MainSave.frombytes(etree.tostring(root))
     if field == 'gems':
         assert save.summit_gems == [value] * 6
     elif field == 'assist':
@@ -287,7 +287,7 @@ def test_non_xml_boolean_spellings_are_not_preserved_as_game_unreadable_output(
     for _ in range(6):
         etree.SubElement(node, 'boolean').text = token
     with pytest.raises(ValueError, match='XML boolean'):
-        MainSave.fromstring(etree.tostring(root), strict=strict)
+        MainSave.frombytes(etree.tostring(root), strict=strict)
 
 
 @pytest.mark.parametrize('session', [False, True])
@@ -313,7 +313,7 @@ def test_gem_position_edits_require_warn_to_drop_unknown_attributes(
         return (
             Session.from_xml(root, unknown=unknown)
             if session
-            else MainSave.fromstring(etree.tostring(root), strict=False, unknown=unknown)
+            else MainSave.frombytes(etree.tostring(root), strict=False, unknown=unknown)
         )
 
     with pytest.raises(UnknownSaveFieldError):
@@ -351,7 +351,7 @@ def test_safe_session_mirror_repairs_legacy_candidate_before_encoding(
             for _ in range(1 if tag == 'CurrentSession' else 6):
                 etree.SubElement(gems, 'boolean').text = 'false'
         root.append(node)
-    save = MainSave.fromstring(etree.tostring(root), strict=False)
+    save = MainSave.frombytes(etree.tostring(root), strict=False)
     selected = save.session
     assert selected is not None
     selected.summit_gems[0] = True

@@ -90,6 +90,16 @@ rules = [{ kind = 'strawberry' }]
     assert loaded.entity_kind('Example/Collectible', {'moon': False}) == 'redberry'
     assert loaded.entity_kind('Local/Collectible', {}) is None
     assert 'strawberry' in local_path.read_text(encoding='utf-8')
+    config_store = config.EntityConfigStore(
+        local_path, shared_path=shared_path, kinds_path=kinds_path
+    )
+    with pytest.raises(ValueError, match=r"Local/Collectible.*unknown kind 'strawberry'") as caught:
+        config_store.load()
+    assert str(local_path) in str(caught.value)
+    original_local = local_path.read_text(encoding='utf-8')
+    local_path.write_text(original_local.replace('strawberry', 'redberry'), encoding='utf-8')
+    assert config_store.load().entity_kind('Local/Collectible', {}) == 'redberry'
+    local_path.write_text(original_local, encoding='utf-8')
 
     deleted = loaded.with_deleted_kind('redberry')
     store.delete_kind('redberry', 'berry', deleted)
@@ -351,41 +361,3 @@ def test_shared_maintenance_can_add_categories_and_generate_rules(tmp_path: Path
     store.save_layer(generated)
     assert store.load_layer() == generated
     assert store.load().entity_kind('Example/Custom', {}) == 'custom'
-
-
-@pytest.mark.parametrize('operation', ('local', 'shared', 'publish'))
-def test_ordinary_rule_writes_propagate_errors_without_restoring_partial_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
-) -> None:
-    shared = tmp_path / 'shared.toml'
-    kinds = tmp_path / 'kinds.toml'
-    local = tmp_path / 'nested' / 'local.toml'
-    shared.write_text('[entities]\n', encoding='utf-8')
-    kinds.write_text('[kinds.root]\nlabel="Root"\n', encoding='utf-8')
-    library = EntityRuleLibrary(shared, kinds_path=kinds)
-    rules = library.load().with_rule('Example/Berry', 'root', {})
-    target = local if operation == 'local' else shared
-    write_text = Path.write_text
-
-    def interrupted_write(path: Path, text: str, *, encoding: str) -> int:
-        if path == target:
-            write_text(path, 'partial', encoding=encoding)
-            raise PermissionError('simulated write interruption')
-        return write_text(path, text, encoding=encoding)
-
-    monkeypatch.setattr(Path, 'write_text', interrupted_write)
-
-    def save() -> None:
-        if operation == 'local':
-            config.EntityConfigStore(local, shared_path=shared, kinds_path=kinds).save(rules)
-        elif operation == 'shared':
-            library.save(rules)
-        else:
-            library.save_layer(entity_rules.EntityRuleLayer(entities=rules.entities))
-
-    with pytest.raises(PermissionError, match='write interruption'):
-        save()
-
-    assert target.read_text(encoding='utf-8') == 'partial'
-    assert not tuple(tmp_path.rglob('*.bak'))
-    assert not tuple(tmp_path.rglob('*.tmp'))

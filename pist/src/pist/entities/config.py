@@ -11,6 +11,7 @@ from berries.entities.config import (
 )
 from berries.entities.rules import EntityRuleConflict, EntityRuleLayer, EntityRules
 from berries.entities.serialization import entity_rules_toml
+from pist.local_config import replace_local_text
 from pist.paths import PIST_DIR
 
 LOCAL_ENTITIES_PATH = PIST_DIR / 'entities.toml'
@@ -50,10 +51,17 @@ def _load_entity_rule_layers(
         shared = load_entity_rule_layer(shared_path)
         kinds = load_entity_kinds(kinds_path)
         local = load_entity_rule_layer(local_path) if local_path.is_file() else EntityRuleLayer()
+        for entity_id, entity_rules in local.entities.items():
+            for rule in entity_rules.rules:
+                if rule.kind is not None and rule.kind not in kinds.kinds:
+                    raise ValueError(
+                        f'{local_path!s}: {entity_id!r} references unknown kind {rule.kind!r}.'
+                    )
         return EntityRules.from_layers(kinds, shared, local), shared.conflicts(local)
     except (OSError, ValueError) as error:
         raise ValueError(
-            f'Invalid entity rules config layers: {kinds_path!r}, {shared_path!r}, {local_path!r}'
+            f'Invalid entity rules config layers: {kinds_path!r}, {shared_path!r}, '
+            f'{local_path!r}. {error}'
         ) from error
 
 
@@ -93,10 +101,9 @@ class EntityConfigStore:
         return rules
 
     def save(self, rules: EntityRules) -> None:
-        """Write local overrides without rollback, rejecting shared category changes."""
+        """Replace local overrides, rejecting shared category changes."""
         baseline = load_entity_rules(self.shared_path, kinds_path=self.kinds_path)
         if baseline.kinds != rules.kinds:
             raise ValueError('Local kinds are disabled; category edits require shared maintenance.')
         text = entity_rules_toml(rules, baseline=baseline)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(text, encoding='utf-8')  # pyright: ignore[reportUnusedCallResult]
+        replace_local_text(self.path, text)

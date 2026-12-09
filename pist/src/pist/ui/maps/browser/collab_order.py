@@ -1,17 +1,20 @@
 """Coordinate Collab journal ordering, caching, and save-aware list refreshes."""
 
 import asyncio
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from functools import partial
+from threading import Event
 from zipfile import BadZipFile
 
 from textual.dom import DOMNode
 
 from berries.game import collab, mods
-from berries.game.binmap import BadMapBin, MapStringDecodeWarning
 from berries.game.content import BadContentEntry, ContentPath
 from berries.game.levels import Level, LevelSide
+from berries.game.map_data.binary import (
+    BadMapBin,
+    MapStringDecodeWarning,
+)
 from berries.game.maps import Map, ModMap
 from pist import catalog_fingerprint, save_progress
 from pist.catalog_cache import CatalogCache, CollabJournalIconPaths
@@ -87,7 +90,7 @@ class CollabMapOrderController:
     def cancel(self) -> None:
         """Cancel the active loading pass, if any."""
         if self._task is not None:
-            self._task.cancel()  # pyright: ignore[reportUnusedCallResult]
+            self._task.cancel()
             self._task = None
 
     async def _load_all(self, root: DOMNode) -> None:
@@ -124,51 +127,63 @@ class CollabMapOrderController:
             group.maps.append((level, side))
         icons: CollabJournalIconPaths = {}
         completed = 0
-        try:
-            for group in groups.values():
-                group_infos = tuple(level[side].file_path for level, side in group.maps)
-                content_paths = tuple(sorted(map_info for map_info in group_infos))
-                map_files = tuple(path.as_posix() for path in content_paths)
-                fingerprint = catalog_fingerprint.collab_journal_icon_fingerprint(
-                    group.mod, group_infos
-                )
-                cached = self._cache.load_icons(str(group.mod.path), map_files, fingerprint)
-                if cached is not None:
-                    icons.update(cached)
-                    completed += len(group_infos)
-                    map_list.set_progress(completed)
-                    continue
-                group_icons: CollabJournalIconPaths = {}
-                loaded_maps = {level[side].file_path: level[side] for level, side in group.maps}
+        loop = asyncio.get_running_loop()
+        cancelled = Event()
 
-                for map_file, icon in collab.iter_collab_journal_map_icons(
+        def report_progress(value: int) -> None:
+            if not cancelled.is_set() and map_list.is_mounted:
+                map_list.set_progress(value)
+
+        def report_warning(map_file: Map, warning: MapStringDecodeWarning) -> None:
+            if not cancelled.is_set() and map_list.is_mounted and self._on_map_warning is not None:
+                self._on_map_warning(map_file, warning)
+
+        def read_group(group: _ModMapGroup, start: int) -> CollabJournalIconPaths:
+            loaded_maps = {level[side].file_path: level[side] for level, side in group.maps}
+            group_infos = tuple(level[side].file_path for level, side in group.maps)
+            map_files = tuple(path.as_posix() for path in sorted(group_infos))
+            mod_path = str(group.mod.path)
+            fingerprint = catalog_fingerprint.collab_journal_icon_fingerprint(
+                group.mod, group_infos
+            )
+            cached = self._cache.load_icons(mod_path, map_files, fingerprint)
+            if cached is not None:
+                loop.call_soon_threadsafe(report_progress, start + len(group_infos))
+                return cached
+
+            def on_warning(path: ContentPath, warning: MapStringDecodeWarning) -> None:
+                loop.call_soon_threadsafe(report_warning, loaded_maps[path], warning)
+
+            group_icons: CollabJournalIconPaths = {}
+            for value, (map_file, icon) in enumerate(
+                collab.iter_collab_journal_map_icons(
                     group.mod,
                     group_infos,
-                    on_warning=partial(self._report_icon_warning, loaded_maps)
-                    if self._on_map_warning is not None
-                    else None,
-                ):
-                    group_icons[map_file.as_posix()] = icon
-                    completed += 1
-                    map_list.set_progress(completed)
-                    await asyncio.sleep(0)
-                icons.update(group_icons)
-                self._cache.save_icons(str(group.mod.path), map_files, fingerprint, group_icons)
+                    on_warning=on_warning if self._on_map_warning is not None else None,
+                ),
+                start + 1,
+            ):
+                if cancelled.is_set():
+                    return {}
+                group_icons[map_file.as_posix()] = icon
+                loop.call_soon_threadsafe(report_progress, value)
+            self._cache.save_icons(mod_path, map_files, fingerprint, group_icons)
+            return group_icons
+
+        try:
+            for group in groups.values():
+                icons.update(await asyncio.to_thread(read_group, group, completed))
+                completed += len(group.maps)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
         except BadMapBin, BadContentEntry, BadZipFile, FileNotFoundError, KeyError, OSError:
             ordered_maps = map_list.maps
         else:
             ordered_maps = maps_by_campaign_icon_order(map_list.map_groups, icons)
-        map_list.icon_order = ordered_maps
-        await self._finish_loading(map_list)
-
-    def _report_icon_warning(
-        self,
-        loaded_maps: Mapping[ContentPath, Map],
-        map_info: ContentPath,
-        warning: MapStringDecodeWarning,
-    ) -> None:
-        if self._on_map_warning is not None:
-            self._on_map_warning(loaded_maps[map_info], warning)
+        if map_list.is_mounted:
+            map_list.icon_order = ordered_maps
+            await self._finish_loading(map_list)
 
     async def _finish_loading(self, map_list: CollabMapList) -> None:
         """Mount the initially ordered list and apply the latest save slot."""
@@ -184,7 +199,7 @@ class CollabMapOrderController:
                 extra_items=map_list.extra_items,
             )
         )
-        await self.refresh_list(map_list, map_list.save_slot)  # pyright: ignore[reportUnusedCallResult]
+        await self.refresh_list(map_list, map_list.save_slot)
         map_list.finish_loading()
 
     async def refresh_list(

@@ -18,7 +18,7 @@ loopback 预览的 HTTP 集成测试使用共享辅助工具约束启动与请�
 
 - `berries.installation`：面向第三方应用的高层只读入口；
 - `berries.game.*`：游戏、Mod、存档、Campaign、Level、Map 与 Collab 事实读取；
-- `berries.game.map_data`：地图资源读取与解码边界，供布局解释、实体统计及 Collab 日志共用；
+- `berries.game.map_data`：内存地图树、BinaryPacker 编解码和地图资源读取，供布局解释、实体统计及 Collab 日志共用；
 - `berries.entities.rules`、`berries.entities.classification`：规则模型、匹配与实体分类；`config` 管理用户覆盖，`maintenance` 显式维护共享规则库，`serialization` 输出 TOML；
 - `berries.map_layout`、`berries.map_entrances`：客观地图布局与入口识别；
 - `berries.gamebanana`：外部投稿元数据查询；
@@ -83,4 +83,4 @@ Pist 保留自己的编辑协议、页面交互和个人数据叠加；公共能
 
 ## 休眠子系统
 
-`pist.archive.loenn` 保存当前不参与产品工作流的 Loenn 静态分析与求值能力，其内置模板 `builtin_templates.toml` 随模块一起归档，不放入活动的 `pist/data`。活动代码不得依赖归档模块或其中的资源。
+`pist.archive.loenn` 的 Loenn 静态分析、求值代码及内置模板 `builtin_templates.toml` 随仓库保留，以便活动模块的接口变化时同步维护。源码包和 wheel 均排除该目录。`luaparser` 由仓库的 `loenn` 依赖组提供，`dev` 组包含它以运行归档测试。活动代码不得依赖归档模块或其中的资源。

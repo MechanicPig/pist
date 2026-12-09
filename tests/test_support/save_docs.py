@@ -1,21 +1,25 @@
 """File codec fixtures independent of Pist and installed game data."""
 
-from io import BytesIO
-
 from lxml import etree
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.codecs.xml import tree as xml_tree
+from berries.game.saves.files.collab_utils2 import CollabUtils2Save
+from berries.game.saves.files.communal_helper import CommunalHelperSave
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
-from berries.game.saves.files.save import Save
 from berries.game.saves.progress.map import MapProgress
 from berries.game.saves.progress.session import Session
 from berries.game.vanilla import VANILLA_SIDS
+from berries.text_doc_io import SupportsToString
 
 _ZERO_DURATION = Duration()
+
+type BuiltinSave = (
+    MainSave | ModBackupSave | CollabUtils2Save | CommunalHelperSave | EndersBlenderSave
+)
 
 
 def get_map(save: MainSave, sid: str, side: LevelSide) -> MapProgress | None:
@@ -140,26 +144,24 @@ def require_map(progress: MapProgress | None) -> MapProgress:
     return progress
 
 
-def read_save[T: Save](save_type: type[T], data: bytes | str) -> T:
+def read_save[T: BuiltinSave](save_type: type[T], data: bytes | str) -> T:
     """Decode synthetic codec fixtures without normal-game layout or timer constraints.
 
     Default strict entry points have independent coverage using matching and
     mismatching campaign identities. Encoding fixtures do not model a catalog.
     """
-    return (
-        save_type.fromstring(data, strict=False)
-        if issubclass(save_type, (MainSave, ModBackupSave, EndersBlenderSave))
-        else save_type.fromstring(data)
-    )
+    if issubclass(save_type, (MainSave, ModBackupSave, EndersBlenderSave)):
+        if isinstance(data, bytes):
+            return save_type.frombytes(data, strict=False)
+        return save_type.fromstring(data, strict=False)
+    return save_type.frombytes(data) if isinstance(data, bytes) else save_type.fromstring(data)
 
 
-def save_bytes(save: Save) -> bytes:
-    """Encode through the public one-shot writer without touching game files."""
-    stream = BytesIO()
-    save.write(stream)
-    return stream.getvalue()
+def save_bytes(save: SupportsToString) -> bytes:
+    """Encode serialized contents for byte-oriented test readers."""
+    return save.tostring().encode('utf-8')
 
 
-def reopen_save[T: Save](save: T) -> T:
+def reopen_save[T: BuiltinSave](save: T) -> T:
     """An independent decode, never a copy of a file session or its resources."""
     return read_save(type(save), save_bytes(save))

@@ -37,7 +37,7 @@ class RetainedChange:
 
     def apply(self) -> None:
         if self.session is None:
-            self.save.sessions.pop(self.sid, None)  # pyright: ignore[reportUnusedCallResult]
+            self.save.sessions.pop(self.sid, None)
         else:
             self.save.sessions.add(self.session)
         for values, incoming in (
@@ -45,7 +45,7 @@ class RetainedChange:
             (self.save.mod_sessions_binary, self.binary),
         ):
             if incoming is None:
-                values.pop(self.sid, None)  # pyright: ignore[reportUnusedCallResult]
+                values.pop(self.sid, None)
             else:
                 values[self.sid] = incoming
 

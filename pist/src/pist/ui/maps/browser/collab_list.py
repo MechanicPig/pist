@@ -52,12 +52,12 @@ class CollabMapList(Vertical):
 
     def finish_loading(self) -> None:
         """Switch from the compact loading row to a normally sized map list."""
-        self.remove_class('is-loading')  # pyright: ignore[reportUnusedCallResult]
+        self.remove_class('is-loading')
 
     @on(events.Click)
     def stop_click_bubbling(self, event: events.Click) -> None:
         """Keep nested map gestures from selecting the containing Collab lobby."""
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
 
 
 class LobbyMapToggle(Static):
@@ -71,9 +71,9 @@ class LobbyMapToggle(Static):
 
     @on(events.Click)
     def toggle(self, event: events.Click) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
         if event.button == LEFT_MOUSE_BUTTON and event.chain == 1:
-            self.post_message(self.Toggled())  # pyright: ignore[reportUnusedCallResult]
+            self.post_message(self.Toggled())
 
 
 class LobbyMapItem(MapItem):
@@ -117,14 +117,14 @@ class LobbyMapItem(MapItem):
 
     def watch_collapsed(self, collapsed: bool) -> None:
         self._toggle.update('▸' if collapsed else '▾')
-        self.set_class(collapsed, '-collapsed')  # pyright: ignore[reportUnusedCallResult]
+        self.set_class(collapsed, '-collapsed')
 
     @on(LobbyMapToggle.Toggled)
     def toggle_collapsed(self, event: LobbyMapToggle.Toggled) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
         self.collapsed = not self.collapsed
         if not self.collapsed:
-            self.post_message(self.ExpansionRequested(self))  # pyright: ignore[reportUnusedCallResult]
+            self.post_message(self.ExpansionRequested(self))
 
 
 class SideLobbyMapItem(LobbyMapItem):
@@ -156,7 +156,7 @@ class SideLobbyMapItem(LobbyMapItem):
             submission_maps,
             controls,
         )
-        self.add_class('side-map-item')  # pyright: ignore[reportUnusedCallResult]
+        self.add_class('side-map-item')
         self._update_side_buttons()
 
     @on(MapSideButton.Clicked)
@@ -167,11 +167,11 @@ class SideLobbyMapItem(LobbyMapItem):
             self.set_side(self._sides[self._index], self._save_slot)
             self._update_side_buttons()
             if not self.collapsed:
-                self.post_message(self.ExpansionRequested(self))  # pyright: ignore[reportUnusedCallResult]
+                self.post_message(self.ExpansionRequested(self))
 
     def _update_side_buttons(self) -> None:
-        self._previous.set_class(self._index == 0, '-hidden')  # pyright: ignore[reportUnusedCallResult]
-        self._next.set_class(self._index == len(self._sides) - 1, '-hidden')  # pyright: ignore[reportUnusedCallResult]
+        self._previous.set_class(self._index == 0, '-hidden')
+        self._next.set_class(self._index == len(self._sides) - 1, '-hidden')
 
     def refresh_stats(self, save_slot: SaveProgress | None) -> None:
         """Refresh the current side and retain its save slot for later side switches."""

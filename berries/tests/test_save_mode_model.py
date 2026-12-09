@@ -70,7 +70,8 @@ def test_unknown_policy_covers_attributes_and_nested_collection_items() -> None:
         'Save.Areas[2].Modes[0].@Future',
         'Save.Areas[2].Modes[0].Strawberries[0].@Extra',
     ]
-    assert 'Future' not in value.tostring().decode() and 'Extra' not in value.tostring().decode()
+    text = value.tostring()
+    assert 'Future' not in text and 'Extra' not in text
 
 
 def test_invalid_known_input_is_not_ignored_by_warn() -> None:

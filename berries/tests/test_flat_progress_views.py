@@ -14,7 +14,7 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.partition import ProgressPartition
-from berries.game.saves.progress import CampaignProgress, LevelProgress
+from berries.game.saves.progress import CampaignProgress, LevelProgress, MapProgress
 from berries.game.saves.progress.members.campaign_members import CampaignMembers
 from berries.game.saves.progress.members.level_members import LevelMembers
 from test_support.save_docs import normal_save_xml, require_map
@@ -264,7 +264,7 @@ def test_missing_sides_remain_inspectable_without_flat_map_projection() -> None:
     assert len(level.maps) == 1 and require_map(level.maps[0]).deaths == 2
     with pytest.raises(IndexError):
         level.maps[LevelSide.B]
-    level.maps.extend([None, None, None])
+    level.maps.extend(MapProgress() for _ in LevelSide)
     assert len(level.maps) == 4
     with pytest.raises(BadProgressSave):
         save.tostring()

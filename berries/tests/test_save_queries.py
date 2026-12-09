@@ -1,7 +1,7 @@
 """Identity context and independently readable domain progress fields."""
 
 from copy import copy
-from io import BytesIO
+from io import StringIO
 
 import pytest
 from lxml import etree
@@ -31,9 +31,7 @@ def _main(
         '<AreaModeStats TimePlayed="340002" Deaths="5"/>'
         f'{_ZERO}</Modes></AreaStats></Areas>{session}</SaveData>'
     )
-    return MainSave.read(
-        BytesIO((complete_vanilla(data) if complete else data).encode()), strict=False
-    )
+    return MainSave.frombytes((complete_vanilla(data) if complete else data).encode(), strict=False)
 
 
 def _session(*, area: str = '<Area ID="1" Mode="BSide"/>', tag: str = 'CurrentSession') -> str:
@@ -93,8 +91,8 @@ def test_personal_bests_do_not_require_accumulated_stats() -> None:
         'BestDeaths="0" BestDashes="3"/>'
         f'<AreaModeStats/>{_ZERO}</Modes></AreaStats></Areas></SaveData>'
     ).encode()
-    stream = BytesIO(data)
-    save = MainSave.read(stream, strict=False)
+    stream = StringIO(data.decode('utf-8'))
+    save = MainSave.fromstring(stream.getvalue(), strict=False)
     progress = require_map(save.flat_levels['Celeste/1-ForsakenCity'].maps[LevelSide.A])
     assert progress.bests == PersonalBests(Duration.from_dotnet_ticks(170000), Duration(), 0, 3)
     assert progress.time_played == Duration()
@@ -102,7 +100,7 @@ def test_personal_bests_do_not_require_accumulated_stats() -> None:
         require_map(save.flat_levels['Celeste/1-ForsakenCity'].maps[LevelSide.B]).bests
         == PersonalBests()
     )
-    assert stream.getvalue() == data
+    assert stream.getvalue() == data.decode('utf-8')
 
 
 def test_duplicate_identity_is_rejected_at_load() -> None:
@@ -175,8 +173,8 @@ def test_id_mapping_never_applies_to_mod_areas_or_safe_sessions(campaign: str) -
         f'<LevelSets><LevelSetStats Name="{campaign}"><Areas><AreaStats ID="1"><Modes>'
         f'{_ZERO * 3}</Modes></AreaStats></Areas></LevelSetStats></LevelSets>'
     )
-    main = MainSave.read(
-        BytesIO(complete_vanilla(f'<SaveData>{source}</SaveData>').encode()), strict=False
+    main = MainSave.frombytes(
+        complete_vanilla(f'<SaveData>{source}</SaveData>').encode(), strict=False
     )
     backup = read_save(ModBackupSave, f'<ModSaveData>{source}</ModSaveData>')
     for save in (main, backup):
@@ -191,8 +189,8 @@ def test_id_mapping_never_applies_to_mod_areas_or_safe_sessions(campaign: str) -
         assert len(value.unresolved_levels) == 1
         assert value.unresolved_levels[0].id == 1
     with pytest.raises(ValueError, match='Area/SID'):
-        MainSave.read(
-            BytesIO(f'<SaveData>{_session(tag="CurrentSession_Safe")}</SaveData>'.encode()),
+        MainSave.frombytes(
+            f'<SaveData>{_session(tag="CurrentSession_Safe")}</SaveData>'.encode(),
             strict=False,
         )
 
@@ -273,14 +271,12 @@ def test_invalid_original_session_identity_is_not_treated_as_absent(area: str) -
 
 def test_mapping_collisions_with_stored_sids_are_ambiguous() -> None:
     with pytest.raises(BadProgressSave, match=r'Duplicate.*Celeste/1-ForsakenCity'):
-        MainSave.read(
-            BytesIO(
-                (
-                    f'<SaveData><Areas><AreaStats ID="1"><Modes>{_ZERO * 3}</Modes></AreaStats>'
-                    f'<AreaStats SID="Celeste/1-ForsakenCity"><Modes>{_ZERO * 3}</Modes></AreaStats>'
-                    '</Areas></SaveData>'
-                ).encode()
-            ),
+        MainSave.frombytes(
+            (
+                f'<SaveData><Areas><AreaStats ID="1"><Modes>{_ZERO * 3}</Modes></AreaStats>'
+                f'<AreaStats SID="Celeste/1-ForsakenCity"><Modes>{_ZERO * 3}</Modes></AreaStats>'
+                '</Areas></SaveData>'
+            ).encode(),
             strict=False,
         )
 
@@ -407,7 +403,7 @@ def test_original_mapping_applies_to_records_and_checkpoints_without_writing_sid
     data = save_bytes(
         _records('BestTime="170001"', '<Checkpoints><string>room</string></Checkpoints>')
     ).replace(b'SID="Celeste/1-ForsakenCity" ', b'')
-    save = MainSave.read(BytesIO(data), strict=False)
+    save = MainSave.frombytes(data, strict=False)
     progress = require_map(save.flat_levels['Celeste/1-ForsakenCity'].maps[LevelSide.A])
     assert progress.bests == PersonalBests(Duration.from_dotnet_ticks(170001))
     assert progress.checkpoints == {'room'}

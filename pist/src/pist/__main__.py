@@ -1,34 +1,36 @@
 """Command-line entry point for pist."""
 
 import argparse
-import asyncio
-import json
 import sys
-from datetime import UTC, datetime
-from getpass import getpass
 from pathlib import Path
 
-from aiohttp import ClientError
-from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
+# Help and argument errors exit before any command dependencies are needed.
+lazy import asyncio
+lazy import json
+lazy from datetime import UTC, datetime
+lazy from getpass import getpass
 
-from berries.game.mods import ModScanProgress
-from pist.timing import Measurement
+lazy from aiohttp import ClientError
+lazy from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 
-from .credentials.store import CredentialStore
-from .logging_setup import configure_logging
-from .mod_scan import ModScanner, ModScanReport
+lazy from berries.game.mods import ModScanProgress
+
 from .paths import PIST_DIR
-from .records.lock import record_writer_lock
-from .records.store import RecordStore, RecordSyncState
-from .records.sync import RecordSyncService
-from .saves import SaveProgressReader
-from .settings import PistSettings, SettingsStore
-from .smartsheet.client import TencentSmartSheetClient, extract_file_id
-from .smartsheet.models import MAX_PAGE_SIZE, InspectionReport
-from .smartsheet.report import field_coverage_report
-from .ui.entities.audit import review_entity_audit
-from .ui.maps.browser import browse_maps
-from .ui.records.app import browse_records
+lazy from .credentials.store import CredentialStore
+lazy from .logging_setup import configure_logging
+lazy from .mod_scan import ModScanner, ModScanReport
+lazy from .records.lock import record_writer_lock
+lazy from .records.store import RecordStore, RecordSyncState
+lazy from .records.sync import RecordSyncService
+lazy from .saves import SaveProgressReader
+lazy from .settings import PistSettings, SettingsStore
+lazy from .smartsheet.client import TencentSmartSheetClient, extract_file_id
+lazy from .smartsheet.models import MAX_PAGE_SIZE, InspectionReport
+lazy from .smartsheet.report import field_coverage_report
+lazy from .timing import Measurement
+lazy from .ui.entities.audit import review_entity_audit
+lazy from .ui.maps.browser import browse_maps
+lazy from .ui.records.app import browse_records
 
 INSPECT_DIR = PIST_DIR / 'inspect'
 MOD_REPORT_DIR = PIST_DIR / 'mods'
@@ -44,17 +46,17 @@ def build_parser() -> argparse.ArgumentParser:
         'credentials', help='Manage local application credentials.'
     )
     credentials_subcommands = credentials.add_subparsers(dest='credentials_command', required=True)
-    credentials_subcommands.add_parser(  # pyright: ignore[reportUnusedCallResult]
+    credentials_subcommands.add_parser(
         'set', help='Store direct Tencent Docs credentials securely.'
     )
 
     settings = subcommands.add_parser('settings', help='Manage local presentation settings.')
     settings_subcommands = settings.add_subparsers(dest='settings_command', required=True)
-    settings_subcommands.add_parser('show', help='Print current local settings.')  # pyright: ignore[reportUnusedCallResult]
+    settings_subcommands.add_parser('show', help='Print current local settings.')
     dialog_lang = settings_subcommands.add_parser(
         'dialog-lang', help='Set the Dialog language (with English fallback).'
     )
-    dialog_lang.add_argument('lang', help='Language code, for example zh-cn or en.')  # pyright: ignore[reportUnusedCallResult]
+    dialog_lang.add_argument('lang', help='Language code, for example zh-cn or en.')
     for name, help_text, value_name, value_type in (
         (
             'game-dir',
@@ -67,19 +69,19 @@ def build_parser() -> argparse.ArgumentParser:
         setting = settings_subcommands.add_parser(name, help=help_text)
         setting_subcommands = setting.add_subparsers(dest='settings_action', required=True)
         set_value = setting_subcommands.add_parser('set', help=f'Set the default {value_name}.')
-        set_value.add_argument(value_name, type=value_type)  # pyright: ignore[reportUnusedCallResult]
-        setting_subcommands.add_parser('clear', help=f'Clear the default {value_name}.')  # pyright: ignore[reportUnusedCallResult]
+        set_value.add_argument(value_name, type=value_type)
+        setting_subcommands.add_parser('clear', help=f'Clear the default {value_name}.')
 
     sheet = subcommands.add_parser('sheet', help='Read Tencent Docs Smart Sheet metadata.')
     sheet_subcommands = sheet.add_subparsers(dest='sheet_command', required=True)
     inspect = sheet_subcommands.add_parser(
         'inspect', help='Save raw sheet metadata and print a short summary.'
     )
-    inspect.add_argument('source', nargs='?', help='Smart Sheet URL or file ID.')  # pyright: ignore[reportUnusedCallResult]
-    inspect.add_argument(  # pyright: ignore[reportUnusedCallResult]
+    inspect.add_argument('source', nargs='?', help='Smart Sheet URL or file ID.')
+    inspect.add_argument(
         '--record-limit', type=int, default=3, help='Sample records per sub-sheet.'
     )
-    inspect.add_argument(  # pyright: ignore[reportUnusedCallResult]
+    inspect.add_argument(
         '--output-dir',
         type=Path,
         default=INSPECT_DIR,
@@ -88,30 +90,28 @@ def build_parser() -> argparse.ArgumentParser:
     report = sheet_subcommands.add_parser(
         'report', help='Create a field-coverage Markdown report from raw inspection JSON.'
     )
-    report.add_argument('input_path', type=Path, help='Raw JSON created by pist sheet inspect.')  # pyright: ignore[reportUnusedCallResult]
-    report.add_argument(  # pyright: ignore[reportUnusedCallResult]
+    report.add_argument('input_path', type=Path, help='Raw JSON created by pist sheet inspect.')
+    report.add_argument(
         '--output-path', type=Path, help='Markdown output path; defaults beside input.'
     )
 
     records = subcommands.add_parser('records', help='Manage saved local map records.')
     records_subcommands = records.add_subparsers(dest='records_command', required=True)
-    records_subcommands.add_parser(  # pyright: ignore[reportUnusedCallResult]
+    records_subcommands.add_parser(
         'browse', help='Browse and edit local history without game files.'
     )
     sync = records_subcommands.add_parser(
         'sync', help='Synchronize one saved local record to the main table.'
     )
-    sync.add_argument(  # pyright: ignore[reportUnusedCallResult]
+    sync.add_argument(
         'record_id', type=int, help='Internal local record ID, not the formal record number.'
     )
-    sync.add_argument(  # pyright: ignore[reportUnusedCallResult]
-        '--sheet-source', help='Smart Sheet URL or file ID; defaults to settings.'
-    )
+    sync.add_argument('--sheet-source', help='Smart Sheet URL or file ID; defaults to settings.')
     mods = subcommands.add_parser('mods', help='Inspect locally enabled Mods.')
     mods_subcommands = mods.add_subparsers(dest='mods_command', required=True)
     scan = mods_subcommands.add_parser('scan', help='Save an offline enabled-Mod inventory.')
-    scan.add_argument('--game-dir', type=Path, help='Game installation directory.')  # pyright: ignore[reportUnusedCallResult]
-    scan.add_argument(  # pyright: ignore[reportUnusedCallResult]
+    scan.add_argument('--game-dir', type=Path, help='Game installation directory.')
+    scan.add_argument(
         '--output-dir',
         type=Path,
         default=MOD_REPORT_DIR,
@@ -121,36 +121,36 @@ def build_parser() -> argparse.ArgumentParser:
     maps = subcommands.add_parser('maps', help='Browse maps available to the game.')
     maps_subcommands = maps.add_subparsers(dest='maps_command', required=True)
     browse = maps_subcommands.add_parser('browse', help='Browse active maps in a terminal UI.')
-    browse.add_argument('--game-dir', type=Path, help='Game installation directory.')  # pyright: ignore[reportUnusedCallResult]
-    browse.add_argument(  # pyright: ignore[reportUnusedCallResult]
-        '--save-slot', type=int, default=0, help='Show native stats from this save slot.'
+    browse.add_argument('--game-dir', type=Path, help='Game installation directory.')
+    browse.add_argument(
+        '--save-slot', type=int, help='Show native stats from this slot (default: first available).'
     )
 
     entities = subcommands.add_parser('entities', help='Inspect and maintain entity rules.')
     entities_subcommands = entities.add_subparsers(dest='entities_command', required=True)
     audit = entities_subcommands.add_parser('audit', help='Review entity audit evidence.')
-    audit.add_argument(  # pyright: ignore[reportUnusedCallResult]
+    audit.add_argument(
         'input_path',
         type=Path,
         nargs='?',
         help='Optional JSON entity audit report; defaults to the latest import.',
     )
-    audit.add_argument(  # pyright: ignore[reportUnusedCallResult]
+    audit.add_argument(
         '--game-dir', type=Path, help='Game installation directory for map progress sort.'
     )
     for command in (scan, browse):
-        command.add_argument(  # pyright: ignore[reportUnusedCallResult]
+        command.add_argument(
             '--whitelist',
             type=Path,
             help='Everest --whitelist file; relative paths resolve under Mods.',
         )
-        command.add_argument(  # pyright: ignore[reportUnusedCallResult]
+        command.add_argument(
             '--blacklist',
             dest='temporary_blacklist',
             type=Path,
             help='Everest --blacklist file; relative paths resolve under Mods.',
         )
-        command.add_argument(  # pyright: ignore[reportUnusedCallResult]
+        command.add_argument(
             '--whitelist-full-override',
             action='store_true',
             help='Match Everest WhitelistFullOverride behavior.',
@@ -179,7 +179,7 @@ def set_dialog_lang(store: SettingsStore, lang: str) -> None:
     lang = lang.strip().casefold()
     if not lang:
         raise ValueError('A Dialog language code is required.')
-    update_settings(store, dialog_lang=lang)  # pyright: ignore[reportUnusedCallResult]
+    update_settings(store, dialog_lang=lang)
     print(f'Dialog language saved: {lang}')
 
 
@@ -188,7 +188,9 @@ def setting_value(args: argparse.Namespace) -> SettingValue:
 
 
 def set_default_setting(store: SettingsStore, key: str, value: SettingValue) -> None:
-    update_settings(store, **{key: value})  # pyright: ignore[reportUnusedCallResult]
+    if key == 'game_dir' and isinstance(value, Path):
+        value = value.expanduser().resolve()
+    update_settings(store, **{key: value})
     action = 'cleared' if value is None else 'saved'
     print(f'Default {key} {action}.')
 
@@ -242,7 +244,7 @@ async def inspect_sheet(
     await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
     timestamp = datetime.now(tz=UTC).strftime('%Y%m%d-%H%M%SZ')
     output_path = output_dir / f'inspect-{timestamp}.json'
-    await asyncio.to_thread(  # pyright: ignore[reportUnusedCallResult]
+    await asyncio.to_thread(
         output_path.write_text, result.model_dump_json(indent=2), encoding='utf-8'
     )
     print(f'Raw UTF-8 inspection saved to: {output_path}')
@@ -277,7 +279,7 @@ def create_sheet_report(input_path: Path, output_path: Path | None) -> Path:
     )
     if output_path is None:
         output_path = input_path.with_name(f'{input_path.stem}-fields.md')
-    output_path.write_text(field_coverage_report(result), encoding='utf-8')  # pyright: ignore[reportUnusedCallResult]
+    output_path.write_text(field_coverage_report(result), encoding='utf-8')
     return output_path
 
 
@@ -320,7 +322,7 @@ def scan_mods(
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(tz=UTC).strftime('%Y%m%d-%H%M%SZ')
     output_path = output_dir / f'mods-{timestamp}.json'
-    output_path.write_text(result.model_dump_json(indent=2), encoding='utf-8')  # pyright: ignore[reportUnusedCallResult]
+    output_path.write_text(result.model_dump_json(indent=2), encoding='utf-8')
     print(f'Raw UTF-8 Mod inventory saved to: {output_path}')
     print(json.dumps(mod_scan_summary(result), ensure_ascii=False, indent=2))
 
@@ -340,7 +342,7 @@ def latest_inspection_report() -> InspectionReport | None:
 
 async def browse_game_maps(
     game_dir: Path,
-    save_slot_number: int,
+    save_slot_number: int | None,
     *,
     settings_store: SettingsStore,
     sheet_client: TencentSmartSheetClient,
@@ -376,7 +378,9 @@ async def browse_game_maps(
         result = scanner.scan(on_progress=update_progress)
     catalog_result = result.load_catalog(game_dir)
     save_reader = SaveProgressReader.from_game_dir(game_dir)
-    save_slot = save_reader.load(save_slot_number)
+    if save_slot_number is None:
+        save_slot_number = next(iter(save_reader.available_numbers()), None)
+    save_slot = None if save_slot_number is None else save_reader.load(save_slot_number)
     await browse_maps(
         catalog_result.catalog,
         diagnostics=catalog_result.diagnostics,
@@ -463,11 +467,11 @@ async def async_main(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = build_parser().parse_args()
-    configure_logging()  # pyright: ignore[reportUnusedCallResult]
+    configure_logging()
     try:
         with Measurement('pist.command', command=args.command):
             asyncio.run(async_main(args))
-    except (ClientError, OSError, RuntimeError, TypeError, ValueError) as error:
+    except (ClientError, OSError, RuntimeError, ValueError) as error:
         print(f'Error: {error}', file=sys.stderr)
         raise SystemExit(1) from error
 

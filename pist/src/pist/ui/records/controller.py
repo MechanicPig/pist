@@ -116,7 +116,7 @@ class RecordEditorController:
     async def _background_save(self, record: MapRecord) -> bool:
         """Reconcile a saved edit for the first time immediately before remote submission."""
         if self.service is None:
-            await self._offline('未配置表格地址或同步客户端；修改已保存本地。')  # pyright: ignore[reportUnusedCallResult]
+            await self._offline('未配置表格地址或同步客户端；修改已保存本地。')
             return False
         return await self._save(record, None)
 

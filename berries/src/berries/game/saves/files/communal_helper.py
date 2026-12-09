@@ -1,18 +1,21 @@
 """CommunalHelper's persistent Summit Gem keys, not its current Mod session."""
 
+from typing import ClassVar
+
 from pydantic import StrictStr, TypeAdapter
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
 from berries.game.saves.unknown import UnknownFieldPolicy
 
-from .yaml_doc import YamlDoc
+from .save import ModSave
+from .yaml_file import YamlFile
 
 _STRINGS = TypeAdapter(set[StrictStr])
 
 
-class CommunalHelperSave(YamlDoc):
-    mod_name = 'CommunalHelper'
+class CommunalHelperSave(YamlFile, ModSave):
+    mod_name: ClassVar[str] = 'CommunalHelper'
     fields = frozenset({'SummitGems'})
 
     def __init__(self) -> None:

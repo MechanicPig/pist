@@ -1,31 +1,33 @@
 """Slot locations and format selection, without eager companion loading."""
 
 import os
+import sys
 from collections.abc import Iterator, Sequence
-from io import BytesIO
 from pathlib import Path
-from typing import Self
+from typing import ClassVar, Self
 
 import pytest
 
+from berries.game.saves import paths
 from berries.game.saves.directory import SavesDir
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.save import ModSave
 from berries.game.saves.slot import SaveSlot
+from berries.text_doc_io import TextDocIOMixin
 from test_support.save_docs import normal_save_xml
 
 
-class TextSave(ModSave):
-    mod_name = 'Example'
+class TextSave(TextDocIOMixin, ModSave):
+    mod_name: ClassVar[str] = 'Example'
 
     def __init__(self) -> None:
         self.text = ''
 
     @classmethod
-    def fromstring(cls, data: str | bytes, /) -> Self:
+    def fromstring(cls, data: str, /) -> Self:
         result = cls()
-        result.text = data.decode('utf-8') if isinstance(data, bytes) else data
+        result.text = data
         return result
 
     def tostring(self) -> str:
@@ -115,27 +117,46 @@ def test_formats_are_opened_independently_and_custom_mods_need_no_new_slot_field
 
 
 def test_mod_forwards_positional_and_keyword_parser_arguments(tmp_path: Path) -> None:
-    class EncodedSave(TextSave):
-        def __init__(self, encoding: str, /, *, save_type: str) -> None:
-            self.encoding = encoding
+    class PrefixedSave(TextDocIOMixin, ModSave):
+        mod_name: ClassVar[str] = 'Example'
+
+        def __init__(self, prefix: str, /, *, save_type: str) -> None:
+            self.prefix = prefix
             self.label = save_type
-            super().__init__()
+            self.text = ''
 
         @classmethod
-        def fromstring(
-            cls, data: str | bytes, /, encoding: str = 'utf-8', *, save_type: str = ''
-        ) -> Self:
-            result = cls(encoding, save_type=save_type)
-            result.text = data.decode(encoding) if isinstance(data, bytes) else data
+        def fromstring(cls, data: str, /, prefix: str, *, save_type: str) -> Self:
+            result = cls(prefix, save_type=save_type)
+            result.text = prefix + data
             return result
 
+        def tostring(self) -> str:
+            return self.text
+
     path = tmp_path / '6-modsave-Example.celeste'
-    data = '你好'.encode('utf-16-le')
-    path.write_bytes(data)
-    save = SaveSlot(tmp_path, 6).mod(EncodedSave, 'utf-16-le', save_type='label')
-    assert isinstance(save, EncodedSave)
-    assert save.text == '你好' and save.encoding == 'utf-16-le' and save.label == 'label'
-    assert path.read_bytes() == data
+    path.write_text('你好', encoding='utf-8')
+    save = SaveSlot(tmp_path, 6).mod(PrefixedSave, 'note: ', save_type='label')
+    assert isinstance(save, PrefixedSave)
+    assert save.text == 'note: 你好' and save.prefix == 'note: ' and save.label == 'label'
+    assert path.read_text(encoding='utf-8') == '你好'
+
+
+def test_mod_can_read_a_binary_format_directly(tmp_path: Path) -> None:
+    class BinarySave(ModSave):
+        mod_name: ClassVar[str] = 'BinaryExample'
+
+        def __init__(self, value: bytes) -> None:
+            self.value = value
+
+        @classmethod
+        def read(cls, path: Path, /, *, offset: int) -> Self:
+            return cls(path.read_bytes()[offset:])
+
+    path = tmp_path / '6-modsave-BinaryExample.celeste'
+    path.write_bytes(b'\x00\xff')
+    save = SaveSlot(tmp_path, 6).mod(BinarySave, offset=1)
+    assert save.value == b'\xff'
 
 
 def test_mod_parser_errors_propagate_with_source_context(tmp_path: Path) -> None:
@@ -143,7 +164,7 @@ def test_mod_parser_errors_propagate_with_source_context(tmp_path: Path) -> None
 
     class InvalidSave(TextSave):
         @classmethod
-        def fromstring(cls, data: str | bytes, /, *, invalid: bool = False) -> Self:
+        def fromstring(cls, data: str, /, *, invalid: bool = False) -> Self:
             raise error
 
     path = tmp_path / '6-modsave-Example.celeste'
@@ -153,7 +174,7 @@ def test_mod_parser_errors_propagate_with_source_context(tmp_path: Path) -> None
     assert caught.value is error
     assert error.__notes__ == [f'While reading {path}.']
     with pytest.raises(TypeError):
-        SaveSlot(tmp_path, 6).mod(TextSave, unknown=True)
+        SaveSlot(tmp_path, 6).mod(TextSave, unknown=True)  # pyright: ignore[reportCallIssue]
 
 
 def test_debug_slot_uses_platform_names(tmp_path: Path) -> None:
@@ -172,7 +193,7 @@ def test_debug_slot_uses_platform_names(tmp_path: Path) -> None:
 @pytest.mark.parametrize('name', ('', '.', '..', '../other', 'folder/file', '/absolute', 'a\x00b'))
 def test_mod_names_cannot_escape_the_slot_directory(tmp_path: Path, name: str) -> None:
     class InvalidSave(TextSave):
-        mod_name = name
+        mod_name: ClassVar[str] = name
 
     with pytest.raises(ValueError, match='single Mod name'):
         SavesDir(tmp_path).slots[0].mod(InvalidSave)
@@ -237,6 +258,33 @@ def test_repeated_opens_read_current_contents_without_changing_old_data(tmp_path
     )
     second = slot.main()
     assert first.deaths == 2 and second.deaths == 20
+
+
+@pytest.mark.parametrize(
+    ('platform', 'data_home', 'expected'),
+    [
+        ('win32', None, 'game/Saves'),
+        ('linux', None, 'home/.local/share/Celeste/Saves'),
+        ('linux', 'xdg', 'xdg/Celeste/Saves'),
+        ('darwin', None, 'home/Library/Application Support/Celeste/Saves'),
+    ],
+)
+def test_settings_dir_uses_the_platform_save_location(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    data_home: str | None,
+    expected: str,
+) -> None:
+    monkeypatch.delenv('EVEREST_SAVEPATH', raising=False)
+    monkeypatch.delenv('XDG_DATA_HOME', raising=False)
+    if data_home is not None:
+        monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / data_home))
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, 'platform', platform)
+        patch.setattr(Path, 'home', lambda: tmp_path / 'home')
+        actual = paths.settings_dir(tmp_path / 'game')
+    assert actual == tmp_path / expected
 
 
 def test_from_game_dir_and_pathlike_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -429,17 +477,14 @@ def test_strict_load_checks_all_stored_partitions(
 
 
 def test_strict_vanilla_identity_does_not_invent_missing_sids() -> None:
-    data = BytesIO(
-        normal_save_xml(
-            '<SaveData><Areas><AreaStats ID="999"/></Areas></SaveData>', complete=False
-        ).encode()
-    )
+    data = normal_save_xml(
+        '<SaveData><Areas><AreaStats ID="999"/></Areas></SaveData>', complete=False
+    ).encode()
     with pytest.raises(BadProgressSave):
-        MainSave.read(data)
-    data.seek(0)
-    assert not MainSave.read(data, strict=False).vanilla.levels
+        MainSave.frombytes(data)
+    assert not MainSave.frombytes(data, strict=False).vanilla.levels
     with pytest.raises(BadProgressSave):
-        MainSave.read(BytesIO(b'<SaveData><Areas><AreaStats SID="Other/Map"/></Areas></SaveData>'))
+        MainSave.frombytes(b'<SaveData><Areas><AreaStats SID="Other/Map"/></Areas></SaveData>')
 
 
 def test_relaxed_loading_does_not_waive_write_validation(tmp_path: Path) -> None:

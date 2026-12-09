@@ -27,7 +27,7 @@ def read_respawn(
     path: str = 'RespawnPoint',
 ) -> tuple[float, float] | None:
     if xml_tree.is_nil(node):
-        schema.check(node, children={'X', 'Y'}, unknown=unknown, path=path)
+        schema.validate_element(node, children={'X', 'Y'}, unknown=unknown, path=path)
         return None
     value = fields.RespawnFields.from_xml(node, strict=strict, unknown=unknown, path=path)
     return value.x, value.y
@@ -47,7 +47,9 @@ def read_sliders(
     result = {}
     for i, slider in enumerate(schema.members(node, 'Slider', unknown=unknown, path=path)):
         slider_path = f'{path}[{i}]'
-        schema.check(slider, attributes={'Name', 'Value'}, unknown=unknown, path=slider_path)
+        schema.validate_element(
+            slider, attributes={'Name', 'Value'}, unknown=unknown, path=slider_path
+        )
         name = _TEXT.validate_python(slider.get('Name'))
         if strict and name in result:
             raise BadProgressSave(f'Duplicate Slider name at {slider_path!r}.')
@@ -60,7 +62,7 @@ def write_sliders(values: dict[str, float]) -> etree.Element:
     for name, value in values.items():
         etree.SubElement(
             root, 'Slider', Name=_TEXT.validate_python(name), Value=single.format_value(value)
-        )  # pyright: ignore[reportUnusedCallResult]
+        )
     return root
 
 
@@ -77,13 +79,13 @@ def current_element(session: Session, *, vanilla: bool) -> etree.Element:
         except ValueError as error:
             raise ValueError(f'Not an original-game session SID: {session.sid!r}.') from error
         area.set('ID', str(level_id))
-        area.attrib.pop('SID', None)  # pyright: ignore[reportUnusedCallResult]
+        area.attrib.pop('SID', None)
         old = xml_tree.child(root, 'OldStats')
         if old is not None:
-            old.attrib.pop('SID', None)  # pyright: ignore[reportUnusedCallResult]
+            old.attrib.pop('SID', None)
     else:
         # Everest's SID setter resolves the runtime ID. Keep SID last so a
         # retained numeric ID cannot subsequently override that resolution.
-        area.attrib.pop('SID', None)  # pyright: ignore[reportUnusedCallResult]
+        area.attrib.pop('SID', None)
         area.set('SID', session.sid)
     return root

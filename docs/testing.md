@@ -17,6 +17,14 @@ uv run --all-packages pytest -n 0 --basetemp .pist/tests/pytest --durations=30
 
 测试运行产生的临时文件、隔离环境与验证产物统一放在 `.pist/tests/` 下，测试源码仍保留在既有测试目录。执行前确保 `.pist/tests/` 存在。普通测试（包括单包测试）通常复用 `.pist/tests/pytest`，不为每次运行建立新目录。`--basetemp` 会被 pytest 清空，只能指向该根目录下的专用子目录；不得直接指向 `.pist/tests/`、数据目录、仓库根目录或复用其中的业务文件。
 
+## 静态类型回归
+
+Berries 把公开接口的类型回归用例放在 `berries/tests/typechecking/`。用 `assert_type()` 检查推断结果，用带诊断码的 `# pyright: ignore[...]` 和文件级 `reportUnnecessaryTypeIgnoreComment=error` 检查应被拒绝的调用。这里的文件由 Pyright 分析，运行时行为由 `test_*.py` 中的 pytest 用例验证。
+
+```sh
+uv run --all-packages pyright berries/tests/typechecking
+```
+
 ## 权限与临时目录生命周期
 
 高权限测试使用独立的 `.pist/tests/pytest-admin`，不得复用普通测试目录。在 Windows 上，高权限进程创建的 pytest 临时目录可能具有普通进程无法访问的访问控制列表（ACL，即规定哪些用户或用户组可以读取、修改等的权限规则）；避免在两个权限级别之间共用 `--basetemp`，而不是在出错后反复另选目录。普通目录出现访问被拒绝时先排查占用和权限，不能把换目录当作问题已经修复。需要管理员权限时，由用户确认 Windows 用户账户控制（UAC）的提权弹窗。

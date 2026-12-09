@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 
+import pytest
+
+from berries.game import mods as backend
 from berries.game.content import ContentPath
 from berries.game.mods import ModScanProgress, ModScanStage
 from pist.mod_scan import ModScanner, map_sort_key
@@ -24,6 +27,26 @@ def test_display_sort_groups_sides_and_keeps_heart_side_last() -> None:
     assert sorted(paths, key=map_sort_key) == [paths[i] for i in (3, 4, 2, 1, 0, 5)]
 
 
+def test_display_sort_leaves_the_game_scan_snapshot_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mods_dir = tmp_path / 'Mods'
+    mods_dir.mkdir()
+    with ZipFile(mods_dir / 'Example.zip', 'w') as archive:
+        archive.writestr('everest.yaml', '- Name: Example\n  Version: 1.0.0\n')
+        archive.writestr('Maps/Example/Map-B.bin', b'')
+        archive.writestr('Maps/Example/Map.bin', b'')
+    original = backend.ModScanner(tmp_path).scan()
+    monkeypatch.setattr(backend.ModScanner, 'scan', lambda *args, **kwargs: original)
+
+    report = ModScanner(tmp_path).scan()
+
+    assert tuple(path.name for path in original.mods[0].map_files) == ('Map-B.bin', 'Map.bin')
+    assert tuple(path.name for path in report.mods[0].map_files) == ('Map.bin', 'Map-B.bin')
+    assert report.mods[0] is not original.mods[0]
+    assert report.mods[0].dialogs is original.mods[0].dialogs
+
+
 def test_path_notices_skip_noncanonical_maps_and_preserve_severity(tmp_path: Path) -> None:
     mods_dir = tmp_path / 'Mods'
     mods_dir.mkdir()
@@ -35,7 +58,7 @@ def test_path_notices_skip_noncanonical_maps_and_preserve_severity(tmp_path: Pat
         archive.writestr('Maps/../C.bin', b'ignored')
     scanner = ModScanner(tmp_path)
     report = scanner.scan()
-    assert report.mods[0].map_files == [ContentPath('Maps/Pack/A.bin')]
+    assert report.mods[0].map_files == (ContentPath('Maps/Pack/A.bin'),)
     assert len(report.warnings) == 1
     assert report.warnings[0].severity == 'warning'
     assert '连续斜杠' in report.warnings[0].message
@@ -59,7 +82,9 @@ def test_application_scan_recovers_formats_diagnostics_and_sorts(tmp_path: Path)
     report = ModScanner(tmp_path).scan(on_progress=progress.append)
     assert report.mods[0].metadata_name == '_zip_Example'
     assert [path.name for path in report.mods[0].map_files] == ['Map.bin', 'Map-B.bin']
-    assert report.mods[0].dialogs == {'ja': {'title': 'Kept'}}
+    assert {lang: entries.casefolded for lang, entries in report.mods[0].dialogs.items()} == {
+        'ja': {'title': 'Kept'}
+    }
     assert {warning.stage for warning in report.warnings} == {
         ModScanStage.MANIFEST,
         ModScanStage.DIALOG,
@@ -88,7 +113,7 @@ def test_application_scan_keeps_report_diagnostics_independent_between_runs(tmp_
     with ZipFile(source, 'w') as archive:
         archive.writestr('everest.yaml', '- Name: Fixed\n')
     second = scanner.scan()
-    assert second.warnings == []
+    assert second.warnings == ()
     assert len(first.warnings) == 1
 
 

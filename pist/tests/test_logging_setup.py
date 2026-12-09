@@ -1,6 +1,9 @@
 """Default timing files are bounded JSONL and never duplicate handlers."""
 
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -68,3 +71,33 @@ def test_unwritable_log_destination_does_not_block_work(tmp_path: Path) -> None:
     with pytest.warns(RuntimeWarning, match='无法创建性能日志'):
         assert configure_logging(blocked / 'pist.log') is None
     assert not LOGGER.handlers
+
+
+def test_processes_rotate_separate_logs(tmp_path: Path) -> None:
+    script = """
+from pist.logging_setup import configure_logging
+from pist.timing import LOGGER, Measurement
+
+configure_logging()
+LOGGER.handlers[0].maxBytes = 300
+for _ in range(10):
+    with Measurement('sample'):
+        pass
+"""
+    command = [sys.executable, '-c', script]
+    env = {**os.environ, 'PIST_DATA_DIR': str(tmp_path)}
+    with subprocess.Popen(command, env=env) as first, subprocess.Popen(command, env=env) as second:
+        assert first.wait(timeout=15) == second.wait(timeout=15) == 0
+
+    bases = list((tmp_path / 'logs').glob('pist-*.log'))
+    assert len(bases) == 2
+    pids: set[int] = set()
+    for base in bases:
+        pid = int(base.name.split('-')[1])
+        pids.add(pid)
+        files = list(base.parent.glob(f'{base.name}*'))
+        assert len(files) == 4
+        for file in files:
+            entries = [json.loads(line) for line in file.read_text(encoding='utf-8').splitlines()]
+            assert {entry['pid'] for entry in entries} == {pid}
+    assert len(pids) == 2

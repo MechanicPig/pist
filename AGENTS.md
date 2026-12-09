@@ -8,7 +8,7 @@ Pist 用于扫描本地 Celeste 与已启用 Mod，辅助记录地图初见数�
 
 ## 工程约束
 
-- 使用 Python 3.14 及以上版本；依赖、虚拟环境和锁文件统一由 `uv` 管理。
+- 使用 Python 3.15 及以上版本；依赖、虚拟环境和锁文件统一由 `uv` 管理。
 - 公共包 Berries 位于 `berries/src/berries/`，个人应用 Pist 位于 `pist/src/pist/`，两包测试分别位于 `berries/tests/` 与 `pist/tests/`，架构验证位于 `tests/test_arch.py`，共享测试工厂位于 `tests/test_support/`，扫描测试合成数据位于 `berries/tests/data/`；公共共享数据位于 `berries/src/berries/data/`，活动应用数据统一位于 `pist/src/pist/data/`，归档资源随所属模块放入 `pist/src/pist/archive/`，用户可复用的技能位于 `skills/`，设计与分析文档位于 `docs/`。
 - Pist 运行时本地数据位于名为 `.pist` 的目录：源码工作区使用仓库根目录，安装包使用 `platformdirs` 选择的平台用户数据目录；`PIST_DATA_DIR` 可覆盖其完整路径。Berries 单独安装时使用自己的平台用户数据目录和 `BERRIES_DATA_DIR`，在本仓库源码 workspace 中则与 Pist 共用根目录 `.pist/`。开发用检查报告、临时脚本、参考仓库及构建产物仍放在仓库内被忽略的 `.pist/`；其中 `local-data.sqlite3`、扫描报告和构建产物不得手工修改。
 - 仅面向内部开发的本地数据结构变更时，先确认没有进程占用对应的 `.pist/*.sqlite3`，再直接迁移当前数据库；不要在源码中保留一次性迁移或旧字段兼容逻辑。
@@ -21,7 +21,8 @@ Pist 用于扫描本地 Celeste 与已启用 Mod，辅助记录地图初见数�
 - 涉及路径、SID、Dialog key、扩展名等外部标识的比较或派生时，先查 `docs/path-identity-semantics.md`；按实现与平台证据选择 `Path`、`PurePosixPath` 或字符串匹配，`casefold()` 只能用于明确非身份语义。
 - 外部输入在边界处用 Pydantic 校验，内部代码保持精确类型，避免无必要的 `Any` 或 `object`。类型注解应表达接口与数据的意图：仅需要可挂载组件时标为 `Widget`，确实保证或区分具体类型时保留具体类型；不要为了满足 typing 而枚举偶然的实现分支。
 - 容器初始化需要显式类型时，将类型写在变量或属性注解中：内置空容器使用 `values: list[T] = []`、`groups: dict[K, V] = {}`、`items: tuple[T, ...] = ()`；没有字面量的容器使用普通构造器，如 `seen: set[T] = set()`、`members: KeyedDict[K, T] = KeyedDict(key=...)`。不要仅为静态类型提示使用 `list[T]()`、`dict[K, V]()` 等运行时泛型构造；非空初始化能可靠推导出所需类型时省略冗余注解，已声明属性的后续赋值不重复标注。确实消费运行时类型参数的模型或自定义类型按其契约构造，不据此机械移除类型实参。
-- 明确为副作用调用、无需返回值的接口（如容器修改、文件写入或定位、SQL 执行、UI 操作）直接调用；Pyright 的 `reportUnusedCallResult` 仅在 `berries/src` 和 `pist/src` 启用，源码中若触发此警告，在该行使用 `# pyright: ignore[reportUnusedCallResult]`，不以 `_ =` 伪装消费返回值。测试和示例不启用该条警告，不添加相应屏蔽注释，其他类型检查照常保留。纯查询、解析或校验不据此一律屏蔽；Pydantic 等明确用于校验且无需保留转换结果的调用，可用 `_ =` 表达丢弃结果。
+- 数据类只查询映射时用 `Mapping[K, V]` 声明字段，接受调用方提供的可变映射，仅使用注解提供的接口。空默认值可直接写成 `frozendict()`，需要隔离后续修改的快照在发布边界冻结，实际会写入的容器使用独立的可变默认值。
+- 明确为副作用的调用直接写成调用语句，Pyright 的 `reportUnusedCallResult` 关闭。纯校验和解析按 [开发技能的边界约定](skills/pist-development/SKILL.md#边界数据与错误) 设计。Pydantic 等框架校验入口返回转换结果时，仅需校验的调用方可用 `_ =` 显式丢弃该结果。
 - Pydantic 模型放在拥有其外部协议、配置或持久化语义的模块；`types.py` 只保留不属于特定领域的共享值类型，不作为模型汇集处。
 - 新增或修改的文本文件统一使用 UTF-8。
 
@@ -72,7 +73,7 @@ uv run --all-packages pytest --basetemp .pist/tests/pytest
 - Textual 的静态样式统一放在 `pist/src/pist/ui/styles/*.tcss`，通过应用的 `CSS_PATH` 加载；不要在 Python 类中定义内联 `CSS`。地图预览的浏览器样式保留在其 `static/*.css` 中。
 - 修改 `README.md` 前须获得用户明确允许；主 README 是项目门面，保留必要的功能介绍与上手步骤，不堆叠实现、测试或交互细节。修改 CLI 参数、命令语义或用户可见工作流后，若需更新 README，先向用户说明并请求允许；若改变了技能涵盖的工作流，也同步更新对应 `skills/*/SKILL.md`。
 - 每次新增一项完整能力后，主动检查它是否让现有模块混入新的稳定职责、让 `__init__.py` 承担实现细节，或使浏览器协议的两端失配；满足任一情况时，应在同一任务中拆分，或在交付时说明暂不拆分的原因与后续边界。
-- 不手改由 `uv`、测试、构建、扫描命令或 TUI 生成的文件。共享规则和模板数据是版本控制下的源数据，修改时应通过审查流程或配套测试验证。
+- 不手改由 `uv`、测试、构建、扫描命令或 TUI 生成的文件。共享规则和模板数据是版本控制下的源数据，修改时应通过审查流程或配套测试验证，使用 Git 审阅和恢复变更。
 - 内部开发阶段的本地数据路径或 schema 变更应直接迁移现有开发数据，并删除旧实现；除非用户明确要求兼容，不保留旧路径探测、双读或长期回退分支。
 - 只修改与当前任务相关的文件；工作区已有的无关改动属于用户，不覆盖、不重置。
 - 主动清理文件或目录时统一移入系统回收站，不使用永久删除命令；回收站由用户自行清空。无法移入系统回收站时，移动到仓库内 `.pist/recycled/` 下的独立位置保留，不覆盖已有内容，由用户最终清理。操作前核实准确路径，不跟随符号链接扩大范围；操作后说明移走的内容及其去向。此约定针对文件清理，不改变正常源码编辑或 pytest 等工具自身的临时文件生命周期。
@@ -100,23 +101,20 @@ uv run --all-packages pytest --basetemp .pist/tests/pytest
 - Codex 协作提交使用仓库本地别名 `git codex-commit`，沿用仓库配置的用户身份作为作者和提交者，并添加 `Co-authored-by: Codex <noreply@openai.com>`；不改写作者身份，不重复添加共同作者 trailer。首次克隆时使用 `git config --local alias.codex-commit 'commit --trailer "Co-authored-by: Codex <noreply@openai.com>"'` 配置入口。
 - 每次修改前先检查工作区；若本次主题与上一次尚未提交的修改不同，先验证并提交上一主题，再开始本次修改。修改完成并通过适用的验证后，默认主动提交当前主题的变更，无需等待用户再次要求；不提交未验证的中间状态，未能提交时说明原因。用户已有的无关改动不得擅自纳入提交。
 - 若当前修改与最近一次提交属于同一主题，且该提交尚未推送、合并不会混入其他主题或用户无关改动，可以使用 `git commit --amend` 合并，并按最终变更更新提交说明；否则创建新提交。
-- `main` 只接收面向发布的压缩提交，`dev` 保留细粒度历史。除上述同主题的本地最新提交合并外，未经用户明确要求，不执行推送、强制更新、重写分支或破坏性 Git 操作。
+- `main` 只接收面向发布的压缩提交，`dev` 保留细粒度历史。发布压缩提交按变更内容选择 Conventional Commits 类型：新增功能用 `feat:`，纯修复用 `fix:`，仅更新版本号、锁文件或发布说明等发版操作时用 `chore(release):`。标题概括主要变化，正文记录版本号和其他变更。除上述同主题的本地最新提交合并外，未经用户明确要求，不执行推送、强制更新、重写分支或破坏性 Git 操作。
 
 ## Pyright 相关
 
 ### Sentinel
 
-项目使用 Pyright 的实验性 Sentinel 支持。以下问题在 1.1.411 和 1.1.414 中均已复现：在包含 Sentinel 的递归类型别名中，未显式标注的容器字面量会重新展开并推断值类型，因而产生不必要的类型错误。
+项目使用 Python 3.15 内置的 `sentinel`。在 Pyright 1.1.414 中，包含哨兵值的递归类型别名遇到未显式标注的容器字面量时，会重新展开并推断值类型，因而产生不必要的类型错误。
 
 以下述类型为例：
 
 ```python
 from collections.abc import Mapping
 
-from typing_extensions import Sentinel
-
-
-UNKNOWN = Sentinel('UNKNOWN')
+UNKNOWN = sentinel('UNKNOWN')
 type Value = int | Mapping[str, Value] | UNKNOWN
 ```
 

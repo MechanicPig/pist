@@ -54,7 +54,7 @@ round-trip／bulk-tree 探针确认它能保留自定义标签、重复映射对
 
 ## 写出补充测量
 
-虽然本次关注读取，当前存档写出还有独立的成本：`YamlDoc._dump()` 使用默认 Python emitter 的 `yaml.serialize()`，并未选择 C emitter。槽位 6 的 Collab 完整领域写出约 987.74 ms，Blender 约 854.99 ms。它们不是读取卡顿的组成部分。
+虽然本次关注读取，当前存档写出还有独立的成本：`YamlFile._dump()` 使用默认 Python emitter 的 `yaml.serialize()`，并未选择 C emitter。槽位 6 的 Collab 完整领域写出约 987.74 ms，Blender 约 854.99 ms。它们不是读取卡顿的组成部分。
 
 同一预先构造的 Node 树，Python／C emitter 对 Collab 分别为 933.17／37.27 ms，对 Blender 分别为 879.16／235.77 ms。另一路普通 Python 值的序列化中，PyYAML CSafeDumper／YAMLRocks 对 Collab 为 40.96／8.64 ms，对 Blender 为 304.66／16.51 ms；后者没有包含领域模型转节点或转普通值的成本，不能与完整领域写出直接比较。
 

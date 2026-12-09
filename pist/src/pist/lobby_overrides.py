@@ -18,6 +18,7 @@ from berries.game.levels import LevelSide
 from berries.models import FrozenModel
 from berries.types import NonEmptyStr
 
+from .local_config import replace_local_text
 from .paths import PIST_DIR, SHARED_DATA_DIR, SOURCE_ROOT
 
 SHARED_COLLAB_LOBBIES_PATH = SHARED_DATA_DIR / 'collab_lobbies.toml'
@@ -190,7 +191,7 @@ class CollabLobbyOverrideStore:
     ) -> CollabLobbyOverrides:
         """Save one complete local projection and return the merged rules."""
         local = self._load_local().with_override(lobby, side, campaigns)
-        self._write(self.local_path, local)
+        self._write_local(local)
         return self.load()
 
     def save_shared(
@@ -203,15 +204,12 @@ class CollabLobbyOverrideStore:
             lobby, side, campaigns
         )
         self._write(self._shared_path, shared)
-        self._write(
-            self.local_path,
-            self._load_local().without_override(lobby, side),
-        )
+        self._write_local(self._load_local().without_override(lobby, side))
         return self.load()
 
     def remove_local(self, lobby: str, side: LevelSide) -> CollabLobbyOverrides:
         """Remove one local projection so the shared or automatic behavior applies."""
-        self._write(self.local_path, self._load_local().without_override(lobby, side))
+        self._write_local(self._load_local().without_override(lobby, side))
         return self.load()
 
     def remove_shared(self, lobby: str, side: LevelSide) -> CollabLobbyOverrides:
@@ -229,11 +227,14 @@ class CollabLobbyOverrideStore:
             else CollabLobbyOverrides()
         )
 
+    def _write_local(self, overrides: CollabLobbyOverrides) -> None:
+        replace_local_text(self.local_path, tomlkit.dumps(overrides.model_dump(mode='json')))
+
     @staticmethod
     def _write(path: Path, overrides: CollabLobbyOverrides) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         data = overrides.model_dump(mode='json')
-        path.write_text(tomlkit.dumps(data), encoding='utf-8')  # pyright: ignore[reportUnusedCallResult]
+        path.write_text(tomlkit.dumps(data), encoding='utf-8')
 
 
 DEFAULT_COLLAB_LOBBY_OVERRIDES = load_collab_lobby_overrides(SHARED_COLLAB_LOBBIES_PATH)

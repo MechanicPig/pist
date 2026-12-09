@@ -124,7 +124,7 @@ class TencentSmartSheetClient:
                 )
             except BaseException:
                 # Forget a possibly deleted/replaced target, but never retry a request here.
-                self._targets.pop(extract_file_id(source), None)  # pyright: ignore[reportUnusedCallResult]
+                self._targets.pop(extract_file_id(source), None)
                 raise
         if fields.total is not None and fields.total > len(fields.fields):
             raise ValueError('主表字段超过本次读取范围，不能安全核对。')
@@ -227,16 +227,7 @@ class TencentSmartSheetClient:
         return tuple(result.records)
 
     async def inspect(self, file_id: str, *, record_limit: int) -> models.InspectionReport:
-        credentials = await self._store.load_credentials()
-        headers = {
-            'Access-Token': credentials.access_token,
-            'Client-Id': credentials.client_id,
-            'Open-Id': credentials.open_id,
-            'Accept': 'application/json',
-        }
-        async with ClientSession(
-            base_url=API_BASE_URL, headers=headers, timeout=REQUEST_TIMEOUT
-        ) as session:
+        async with self._session_scope() as session:
             file_id = await self._resolve_file_id(session, file_id)
             sheets = await self._get_sheets(session, file_id)
             details = await asyncio.gather(

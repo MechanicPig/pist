@@ -64,14 +64,14 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         self._init_indexes()
 
     def _init_indexes(self) -> None:
-        self._mod_index_state = self._create_active_state()
+        self._install_indexes(LevelIndexState(self.campaigns))
+
+    def _install_indexes(self, active: LevelIndexState) -> None:
+        self._mod_index_state = active
         self._recycled_index_state = LevelIndexState(self.recycled_campaigns)
         self._mod_flat_view = LevelIndex(self._mod_index_state)
         self._recycled_flat_view = LevelIndex(self._recycled_index_state)
         self._mods_view = ModsProgressView(self)
-
-    def _create_active_state(self) -> LevelIndexState:
-        return LevelIndexState(self.campaigns)
 
     def model_post_copy(self) -> None:
         self._init_indexes()

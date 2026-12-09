@@ -116,6 +116,11 @@ ZIP 条目的文件和目录不互斥：`Maps/Pack.bin` 和 `Maps/Pack.bin/A.bin
 - 该编码没有转义或额外的 side 字段，因此 `Example_B` 既可能是该 SID 的 A side，也可能是 SID `Example` 的 B side。全量枚举保留原始 protocol key；不得自动剥离后缀并声称已得到唯一的最终身份。
 - 证据：Enders-Blender `Source/EndHelperModule.cs` 的 `mapNameSide_Internal` 构造（约 461–463 行）。
 
+### 房间原名与运行时房间名
+
+- BinaryPacker 房间原名按精确字符串保存和索引。Everest 的 Mod 地图预处理以 `:` 分隔原名和旧式房间标签，并处理可选的 `lvl_` 前缀。Celeste 构造 `LevelData` 时移除该前缀。原版地图跳过 Everest 的房间标签预处理。见 [Everest 的地图预处理入口](https://github.com/EverestAPI/Everest/blob/790e3a54112c5a18f12e51b338ddeac2c6bfcd8e/Celeste.Mod.mm/Patches/MapData.cs#L166-L180) 和 [房间名处理](https://github.com/EverestAPI/Everest/blob/790e3a54112c5a18f12e51b338ddeac2c6bfcd8e/Celeste.Mod.mm/Mod/Core/CoreMapDataProcessor.cs#L136-L143)。
+- Pist 用 `MapRoom.runtime_name` 匹配 Ender's Blender 的房间统计键。匹配前将两边的 CRLF 转成 LF，因为本机 Blender 使用的 YamlDotNet 会在块字符串回读时做此转换。匹配区分其余字符，包括 Blender 的分段后缀。只有能唯一匹配到房间的统计才会显示，无法匹配的房间仍占原编号的位置。房间显示和路线保存使用地图原名。
+
 ### Mod metadata 与 dependency 名称
 
 - metadata 名称与 dependency 名称是 Everest 加载器的身份字符串，不是 Dialog key。

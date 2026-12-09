@@ -23,7 +23,7 @@ class CatalogCache(SQLiteStore):
     def __init__(self, path: Path = LOCAL_DATA_PATH) -> None:
         super().__init__(path)
         with self.connect() as conn:
-            conn.executescript(  # pyright: ignore[reportUnusedCallResult]
+            conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS collab_journal_icons (
                     mod_path TEXT NOT NULL,
@@ -71,7 +71,7 @@ class CatalogCache(SQLiteStore):
         icons: CollabJournalIconPaths,
     ) -> None:
         with self.connect() as conn:
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 """
                 INSERT INTO collab_journal_icons (mod_path, map_files, fingerprint, icons)
                 VALUES (?, ?, ?, ?)
@@ -131,7 +131,7 @@ class CatalogCache(SQLiteStore):
         refs: JournalRefs,
     ) -> None:
         with self.connect() as conn:
-            conn.execute(  # pyright: ignore[reportUnusedCallResult]
+            conn.execute(
                 """
                 INSERT INTO collab_journal_refs (
                     mod_path, map_file, fingerprint, campaign_refs, invalid_count

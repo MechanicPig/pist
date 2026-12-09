@@ -1,7 +1,5 @@
 """Canonical save diffs and explicit unknown-field handling, not lexical preservation."""
 
-from io import BytesIO
-
 import pytest
 from lxml import etree
 
@@ -70,7 +68,7 @@ def test_document_diff_uses_canonical_before_after_and_unknown_input_is_explicit
     with pytest.raises(UnknownSaveFieldError):
         save_type.fromstring(source)
     with pytest.warns(UnknownSaveFieldWarning):
-        document = save_type.read(BytesIO(source.encode()), unknown='warn')
+        document = save_type.frombytes(source.encode(), unknown='warn')
     before = document.tostring()
     assert '<Unknown' not in before
     assert original.find('LevelSets/LevelSetStats/Areas/AreaStats/Unknown') is not None

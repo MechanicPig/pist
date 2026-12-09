@@ -81,7 +81,7 @@ class CampaignProgress:
         path: str = 'LevelSetStats',
     ) -> Self:
         """Decode a complete LevelSetStats element using its stored Name."""
-        schema.check(
+        schema.validate_element(
             root,
             attributes={'Name'},
             children={'Areas', 'Poem', 'UnlockedAreas', 'TotalStrawberries'},
@@ -146,7 +146,7 @@ class CampaignProgress:
         total = xml_tree.child(root, 'TotalStrawberries')
         for field, node in (('UnlockedAreas', unlocked), ('TotalStrawberries', total)):
             if node is not None:
-                schema.check(node, unknown=unknown, path=f'{path}.{field}')
+                schema.validate_element(node, unknown=unknown, path=f'{path}.{field}')
         fields = campaign_codec.CampaignFields.model_validate(
             {
                 'name': name,
@@ -214,8 +214,8 @@ class CampaignProgress:
         """Encode the complete known schema, requiring unresolved members to be repaired."""
         return campaign_codec.encode_progress(self)
 
-    def tostring(self) -> bytes:
-        return etree.tostring(self.to_xml(), encoding='utf-8')
+    def tostring(self) -> str:
+        return etree.tostring(self.to_xml(), encoding='unicode')
 
     def __eq__(self, other: object) -> bool:
         """Compare stored values and member order, excluding index associations."""

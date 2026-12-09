@@ -1,7 +1,7 @@
 """Collab's editable domain values, lazy sessions and opaque extension boundaries."""
 
 from contextlib import nullcontext
-from io import BytesIO
+from io import StringIO
 
 import pytest
 import yaml
@@ -148,8 +148,8 @@ def test_collab_known_shapes_are_validated_without_loading_sessions(data: str) -
 
 
 def test_collab_failed_output_validation_never_updates_the_file() -> None:
-    original = b'SpeedBerryPBs: {Map: 170000}\n'
-    with BytesIO(original) as stream:
+    original = 'SpeedBerryPBs: {Map: 170000}\n'
+    with StringIO(original) as stream:
         doc = CollabUtils2Save.read(stream)
         doc.speed_berry_pbs['Map'] = Duration.from_seconds(1 / 3)
         with pytest.raises(ValueError):

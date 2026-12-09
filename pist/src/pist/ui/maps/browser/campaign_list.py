@@ -44,6 +44,6 @@ class CampaignListToggle(Static):
 
     @on(events.Click)
     def clicked(self, event: events.Click) -> None:
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
+        event.stop()
         if event.button == LEFT_MOUSE_BUTTON:
-            self.post_message(self.Clicked(self.direction))  # pyright: ignore[reportUnusedCallResult]
+            self.post_message(self.Clicked(self.direction))

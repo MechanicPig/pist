@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from terminal_ui import click_button
 from textual.widget import Widget
 from textual.widgets import Button, TabbedContent
 
@@ -69,10 +70,10 @@ def test_runtime_cards_survive_toasts_and_support_individual_copy_and_clear() ->
             assert '[room] 中文错误' in cards[0].text
             await pilot.click(cards[1].query_one('.message-text'), button=3)
             assert isinstance(app.screen, MessageActionScreen)
-            await pilot.click('#message-action-copy')
+            await click_button(pilot, '#message-action-copy')
             assert app.clipboard == cards[1].text
             assert app.screen is screen
-            await pilot.click(cards[1].query_one('.message-clear', Button))
+            await click_button(pilot, cards[1].query_one('.message-clear', Button))
             assert app.diagnostic_count == 1
             assert list(screen.query(MessageCard)) == [cards[0]]
             app.notify('实时新增', severity='warning', timeout=0.01)
@@ -85,10 +86,10 @@ def test_runtime_cards_survive_toasts_and_support_individual_copy_and_clear() ->
             cards = list(app.screen.query(MessageCard).results(MessageCard))
             assert len(cards) == 2
             for card in cards:
-                await pilot.click(card.query_one('.message-clear', Button))
+                await click_button(pilot, card.query_one('.message-clear', Button))
             assert app.diagnostic_count == 0
             assert app.screen.query_one('#runtime-messages-empty').display
-            await pilot.click('#messages-close')
+            await click_button(pilot, '#messages-close')
             assert not isinstance(app.screen, MessagesScreen)
 
     asyncio.run(check())

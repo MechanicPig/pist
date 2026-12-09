@@ -59,7 +59,7 @@ class BackgroundRecordSync:
             # asyncio.wait does not cancel its inputs when this caller is cancelled.
             # Unlike shield in Python 3.14, it does not log a detached exception
             # independently of our result ownership callback.
-            await asyncio.wait((task,))  # pyright: ignore[reportUnusedCallResult]
+            await asyncio.wait((task,))
             task.result()
 
     def _finish_wait(self, task: asyncio.Task[None]) -> None:
@@ -68,7 +68,7 @@ class BackgroundRecordSync:
         if not task.cancelled():
             # Observe detached failures to avoid unhandled-task diagnostics; reading
             # the exception does not prevent active awaiters from receiving it.
-            task.exception()  # pyright: ignore[reportUnusedCallResult]
+            task.exception()
 
     async def _drain(self) -> None:
         try:
@@ -82,11 +82,11 @@ class BackgroundRecordSync:
                 ) as measurement:
                     synced = await self._submit(record)
                     measurement.outcome = 'ok' if synced else 'failed'
-                self._queue.popleft()  # pyright: ignore[reportUnusedCallResult]
+                self._queue.popleft()
                 assert record.local_id is not None
                 self._pending_ids.remove(record.local_id)
                 for screen in self.app.screen_stack:
-                    screen.post_message(RecordSyncChanged())  # pyright: ignore[reportUnusedCallResult]
+                    screen.post_message(RecordSyncChanged())
         except asyncio.CancelledError:
             self.app.notify(
                 f'后台同步被中断，{self.pending} 条记录仍保存在本地，远端结果需重新核对。',

@@ -5,14 +5,13 @@ from enum import StrEnum
 from typing import Literal
 
 from pydantic import AliasChoices, Field
-from typing_extensions import Sentinel as sentinel
 
 from berries.entities.rules import (
     EntityRule,
     EntityRuleLayer,
 )
 from berries.entities.values import TypedAttrsKey
-from berries.game.binmap import AttrValue
+from berries.game.map_data import AttrValue
 from berries.models import ExternalModel, FrozenModel
 
 LOCATION_ATTR_NAMES = frozenset({'id', 'x', 'y', 'width', 'height', 'originX', 'originY'})

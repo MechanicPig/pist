@@ -9,7 +9,7 @@
 | 层次 | 接口与职责 |
 | --- | --- |
 | 公共读取与解释 | GameInstallation、CampaignCatalog、Map/Level/Campaign、Localization、存档 Reader、规则模型与分类、MapLayout、MapPreview。GameBananaClient 只承诺经 WEGFan 按 Mod 元数据名查询，不是完整 GameBanana API。 |
-| 公开底层事实 | BinMap/BinElement、ContentEntry/ContentPath、精确规则和结构化诊断。支持自定义检查器；调用方须遵守身份、可变性和资源所有权约定。Enders 原始映射保留协议键，不保证可无歧义地还原 SID 与 side。 |
+| 公开底层事实 | MapData/MapElement、ContentEntry/ContentPath、精确规则和结构化诊断。支持自定义检查器；调用方须遵守身份、可变性和资源所有权约定。Enders 原始映射保留协议键，不保证可无歧义地还原 SID 与 side。 |
 | 高级预览扩展 | PreviewNavigation 的页面历史与目标加载、PreviewAssets 的资源选择、PreviewSession 的短期 loopback 会话可供应用组合。 |
 | 内部传输与实现 | 预览 HTTP 路由、JSON 字段及请求响应模型（包括 OpenMapReq、EntranceResp 和 entrances() 的序列化适配）、WEGFan 搜索 envelope、ZIP 私有索引缓存、下划线符号。不因可以导入而承诺兼容；前后端或仓库内消费者须同步调整。 |
 
@@ -52,7 +52,103 @@ for item in explain_map_entities(data, rule_set=rules):
     print(item.room, item.element.name, item.status, item.rule)
 ```
 
-`matched` 表示命中非空类别，`excluded` 表示规则明确排除，`unmatched` 表示没有命中规则。解释遍历所有房间的 entities，包含没有编辑器 ID 的实体；不将 triggers 当作实体。结果借用原始 BinElement 与规则对象，不复制内部属性；地图文件身份由调用方持有，房间与元素可定位该文件中的来源。
+`matched` 表示命中非空类别，`excluded` 表示规则明确排除，`unmatched` 表示没有命中规则。解释遍历所有房间的 entities，包含没有编辑器 ID 的实体；不将 triggers 当作实体。结果借用原始 MapElement 与规则对象，不复制内部属性；地图文件身份由调用方持有，房间与元素可定位该文件中的来源。
+
+`MapElement.attrs` 和 `ClassifiedEntity.attrs` 通过 `Mapping` 查询。构造这些数据类可以传入普通字典。需要修改属性做自己的分析时，可用 `dict(entity.attrs)` 取得可编辑副本。
+
+## 读写和编辑地图 BIN
+
+`berries.game.map_data.MapData` 持有完整的地图树。用 `MapData.from_bin(data)`／`data.to_bin()` 处理内存字节，用 `MapData.read(source)`／`data.write(target)` 处理路径或二进制流。编辑树可以用 `dataclasses.replace()` 构造新的 `MapElement`。`children` 按 `Sequence[MapElement]` 使用，解码结果中的非空子序列直接使用列表。合并子节点时可用 `[*old.children, *new.children]` 按顺序构造新列表。完整编码重新生成字符串表和属性的二进制表示，保留节点顺序、属性的领域值及未知节点。浮点按 BinaryPacker 的 binary32 写出。
+
+用 `MapData.transform(visitor)` 编辑深层节点。回调先收到子节点，再收到带有更新后子节点的父节点，同级按照原顺序访问。第二个参数是从根到父节点的原始祖先。返回替换节点、原样返回收到的节点，或返回 `None` 删除当前节点。新增成员可以放进父节点的新 `children`，本轮跳过新添节点。未改动的分支继续共享原对象，回调应将节点、属性和子节点序列视作只读。也可以用 `MapElement.transform()` 处理单个子树，它允许返回 `None`，而完整地图必须保留根节点。
+
+```python
+from dataclasses import replace
+
+from berries.game.map_data import MapData, MapElement
+
+
+def edit(element: MapElement, parents: tuple[MapElement, ...]) -> MapElement | None:
+    if not any(
+        parent.name == 'level' and parent.attrs.get('name') == 'bridge' for parent in parents
+    ):
+        return element
+    if element.name == 'exampleHelper/oldEntity':
+        return None
+    if element.name == 'node' and parents[-1].name == 'exampleHelper/platform':
+        return replace(element, attrs={**element.attrs, 'x': 128})
+    if element.name == 'triggers':
+        trigger = MapElement('exampleHelper/trigger', {'x': 32, 'y': 24}, ())
+        return replace(element, children=(*element.children, trigger))
+    return element
+
+
+MapData.read(source).transform(edit).write(target)
+```
+
+只改部分房间时，可以打开 `BinMapFile`。打开时将 BIN 字节读入内存，先解码文件头和字符串表。首次访问 `rooms` 时扫描全部房间的结构和房名并建立索引。遍历按当前顺序返回房名字符串。进入房间索引的 `level` 节点必须有字符串类型的 `name`。下标读取、`values()` 和 `items()` 按需解码房间。
+
+读取时按 BIN 中的原始房名比较，重复时默认保留第一条。`MapData.from_bin()`／`read()`、`BinMapFile.open()` 和地图加载函数都接受 `on_conflicts(old, new)`。每次冲突依文件顺序传入当前保留的节点和新节点，回调须返回同名的 `level` 元素，结果保留第一条的编排位置。`BinMapFile` 在首次建立房间索引时调用冲突回调，仅解码参与合并的房间。写出会移除已消歧的条目，显式新增或改名造成的重名会报错。
+
+```python
+from berries.game.map_data import MapElement
+from berries.game.map_data.binary import BinMapFile
+
+with BinMapFile.open(source) as map_file:
+    rooms = map_file.rooms
+    rooms.rename('bridge', 'old-bridge')
+    added = rooms.insert_before('old-bridge', MapElement('level', {'name': 'new-room'}, ()))
+    rooms.move('old-bridge', before=added)
+    map_file.write(target)
+```
+
+`rooms[name] = room` 替换现有房间或把新房间追加到末尾，键须与节点的 `name` 完全一致。`rooms.insert_before(anchor, room)` 按现有房名指定位置并返回新房名。`rooms.rename(old, new)` 保留原位置，同时修改映射键和节点的 `name`，其他节点内的房间引用由调用方处理。旧名不存在时抛出 `KeyError`，新名已用于其他房间时抛出 `BadMapBin`。`del rooms[name]` 删除指定房间，`rooms.clear()` 删除全部房间，`rooms.move(name)` 移到末尾。
+
+写出按新顺序拼接房间，原样复制未改动的区段，保留原字符串表索引。写出要求文件是完整的 BinaryPacker 地图，尾随数据会在写入目标前报错。`MapData.write()` 和 `BinMapFile.write()` 都在生成输出后直接覆盖目标文件。需要原子替换时由调用方安排。借用流从当前位置读取或写入，由调用方负责关闭。写入调用一次并忽略底层返回的写入计数，底层异常原样传播。退出上下文释放快照，待写修改只有显式调用 `write()` 才会写出。`read_meta()` 读取第一个根级 `meta` 子树，`read()` 返回包含待写修改的完整 `MapData`。
+
+编辑元数据前，参见 [Everest 地图元数据](map-metadata.md) 中的 BIN／外部 YAML 字段对照、面别作用域和覆写规则。
+
+## 编辑 Dialog 原文
+
+`berries.game.dialog.compose()` 接受字符串或文本流，返回可直接编辑的 `Document`。文本流从当前位置读取，由调用方关闭。`body` 保留定义顺序、重复键及原拼写。每个 `Entry` 持有定义前的注释和空行，以及赋值首行和续行。正文内部的注释和空行随条目移动，最后一个条目之后的内容留在 `footer`。`language`、`font` 等设置使用同一种节点，在数据读取和语义改名时按特殊键处理。
+
+```python
+from pathlib import Path
+
+from berries.game import dialog
+
+path = Path('English.txt')
+document = dialog.compose(path.read_text(encoding='utf-8-sig'))
+dialog.rename(document, 'MAP_TITLE', 'MAP_DISPLAY_NAME')
+document.body.append(
+    dialog.Entry(
+        'MAP_HINT',
+        [dialog.ValueLine(' Follow ', dialog.ref('MAP_DISPLAY_NAME'), dialog.cmd('n'))],
+    )
+)
+Path('English.edited.txt').write_text(dialog.serialize(document), encoding='utf-8', newline='')
+```
+
+`serialize()` 保留节点中的空白、注释、控制命令拼法和末尾空行，统一用 LF 拼接。编码和 BOM 交给文件 I/O。花括号命令使用 `Command`，方括号头像语法使用 `PortraitDisplay`，例如 `dialog.PortraitDisplay('madeline ', dialog.ref('FACE'))`。两种节点都可以包含引用。`rename()` 和 `rename_many()` 支持原地修改 `Document` 或 `Dialog` 的定义与引用。批量替换接收 `CaseFoldDict` 或 `FrozenCaseFoldDict`，全部按修改前的名称匹配，目标键冲突时按数据映射的原迭代顺序以后者为准。直接改 `entry.key` 只改定义。
+
+只提取数据时使用 `loads()` 或 `load()`，它们和 `load_dir()` 都接受 `mode`。`'raw'` 保留值行空白、续行缩进及空首行。`'normalized'` 处理空白、头像简写、转义和隐式换页。`'resolved'` 再展开引用，缺失引用和循环回边使用 `[XXX]`。默认的 `'cleaned'` 最后清除控制命令，`{n}` 输出 LF，`{break}` 输出 FF。若需要与 Everest 的 `Language.Cleaned` 一样把两者都表示为 LF，可在 `'resolved'` 后显式传 `newpage='\n'`。键匹配沿用 `casefold()`，部分 Unicode 键与 .NET `OrdinalIgnoreCase` 有差异。
+
+多目录读取先合并原始或规范化后的定义，再展开引用。这样引用可以找到其他来源的定义，并使用最终覆盖值。`normalize()`、`resolve()` 和 `clean()` 各自处理一个字符串，对应的 `_all` 函数原地处理一个语言映射。
+
+`load_dir()` 和 `merge()` 返回可变的 `Catalog`，其中每种语言是一个 `Dialog`。冻结快照使用 `FrozenCatalog`，其中每种语言是一个 `FrozenDialog`。
+
+读取接口收到未知的 `mode` 时会在读取前抛出 `ValueError`。引用解析沿用 `[XXX]` 截断循环。循环的展开结果可能随起点和遍历顺序变化，单字符串的 `resolve()` 与逐键的 `resolve_all()` 可能得到不同结果。
+
+只写定义映射时用 `dumps(data)` 或 `dump(data, stream)`。默认保留值文本且不额外追加末尾换行。可显式指定续行缩进、分隔符、输出键拼写和排序。要在 Raw 或 Normalized 数据中统一头像的书写形式，可指定 `portrait='display'` 或 `portrait='command'`。可能改变语义的转换保留原拼法。
+
+```python
+from berries.game import dialog
+
+merged = dialog.merge(dialog.load_dir(directory, mode='normalized') for directory in directories)
+for entries in merged.values():
+    dialog.resolve_all(entries)
+    dialog.clean_all(entries)
+```
 
 ## 查询和编辑存档
 
@@ -80,7 +176,7 @@ active = operations.is_in_progress(save, level.sid, LevelSide.A)
 
 `game.saves()` 和 `SavesDir.from_game_dir(game_dir)` 按平台及 `EVEREST_SAVEPATH` 定位活动保存目录；普通 `SavesDir(saves_dir)` 直接接受保存目录。槽位只定位文件，`main()`、`backup()` 和 `mod(SaveType)` 各自一次性读取，不自动加载伴随文件或恢复。数据只保存在内存，读取或编辑均不自动写回。
 
-单文件可以直接读路径、二进制流或文本流；已有文本／字节使用 `fromstring()`，输出文本使用 `tostring()`。字符串传给 `read()` 表示路径，传给 `fromstring()` 表示内容。下面的编辑对比不需要了解 XML 或 YAML：
+单文件可以直接读路径或二进制流。XML 存档从文件内容识别编码，YAML 存档默认识别 UTF-8 和带 BOM 的 UTF-16，也可在 `read()` 中指定 `encoding`。XML 和 YAML 的 `read()` 都接受已解码的文本流。已有文本时用 `fromstring()`，已有字节时用 `frombytes()`，后者可显式指定 `encoding`。下面的编辑对比不需要了解 XML 或 YAML：
 
 ```python
 from berries.game.saves.files.main import MainSave
@@ -94,7 +190,7 @@ show_diff(before, after)
 save.write('edited.celeste')
 ```
 
-`write()` 接受路径、`BytesIO`、`StringIO` 及实际文件流。路径／二进制流写 UTF-8，文本流接收字符串并自行决定编码；XML 文本不携带可能与流编码冲突的声明。借用流不自动定位、截断、刷新或关闭。备份、原子替换、并发检查和 diff 展示由调用方安排，不属于文档生命周期。
+`write()` 接受路径或文本流，XML 存档也可写入二进制流。XML 写路径或二进制流时默认使用 UTF-8，显式传入 `encoding` 时生成匹配的 XML 声明。写入带编码的文本流时使用流自身的编码和换行设置。返回值是目标实际写入的字符数或字节数。借用流不会自动定位、截断、刷新或关闭。只需内容时可调用 `tostring()` 或 `tobytes(encoding)`。备份、原子替换、并发检查和 diff 展示由调用方安排。
 
 Mod 备份及附加数据使用各自类型：
 
@@ -117,7 +213,40 @@ last_saved = blender.last_saved.get(room_key(level.sid, LevelSide.A))
 
 Ender's Blender 的 `first_clear` 与 `last_saved` 为并列的普通字典，不把初见数据作为整个文件的默认查询。按 SID 和 side 查询时先通过 `room_key` 显式编码 Mod 的协议键，再调用字典接口；全量遍历保留原协议键，因为 `_B/_C` 后缀可能与 A-side SID 歧义。Collab 会话通过 `slot.mod(CollabUtils2Save).sessions` 按 SID 查询，首次访问成员的 `.session` 才解析嵌套 XML。
 
-自定义 `ModSave` 可以要求构造参数：`slot.mod(CustomSave, *args, **kwargs)` 会通过该类型的 `read()` 原样转发，默认由通用入口交给构造器。直接调用 `CustomSave.read(path, *args, **kwargs)` 或 `CustomSave.fromstring(contents, *args, **kwargs)` 使用相同约定；路径／内容必须作为位置参数传入。槽位不解释具体格式选项，非法参数由构造器报错，不会先读取文件；通用转发保持具体返回类型，但不提供构造参数签名的静态检查。
+自定义 `ModSave` 用 `ClassVar[str]` 声明 `mod_name`。可配合 `XmlFile`、`YamlFile` 和通用的 `TextDocIOMixin`，也可以直接实现接收路径的 `read()`。`slot.mod()` 和具体格式的 `read()` 都能检查必选参数、参数类型和关键字拼写，并推导出具体存档类型。
+
+```python
+from typing import ClassVar, Self
+
+from berries.game.saves import SaveSlot
+from berries.game.saves.files import ModSave
+from berries.text_doc_io import TextDocIOMixin
+
+
+class ExampleSave(TextDocIOMixin, ModSave):
+    mod_name: ClassVar[str] = 'Example'
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    @classmethod
+    def fromstring(cls, data: str, /, prefix: str, *, uppercase: bool) -> Self:
+        return cls(prefix + (data.upper() if uppercase else data))
+
+    def tostring(self) -> str:
+        return self.text
+
+
+slot = SaveSlot('Saves', 0)
+save = slot.mod(ExampleSave, 'room: ', uppercase=True)  # 推导为 ExampleSave
+
+# 以下调用会被类型检查器拒绝。
+# slot.mod(ExampleSave, 'room: ')                         # 缺少 uppercase
+# slot.mod(ExampleSave, 'room: ', uppercase='yes')        # uppercase 应为 bool
+# slot.mod(ExampleSave, 'room: ', uppercase=True, upper_case=True)  # 未知关键字
+```
+
+以前基类声明了只接收 `data` 的抽象 `fromstring()`，类型检查器会拒绝子类新增必选的 `prefix` 或 `uppercase`。现在读取入口根据具体格式的 `fromstring()` 推导参数，必选参数可以直接写进解析签名。
 
 ### 原版 ID、最佳成绩与检查点
 
@@ -248,4 +377,4 @@ catalog = game.load_catalog(on_scan_error=scan_errors.append, on_error=dialog_er
 
 回调返回表示接受继续；回调抛出则中止。错误对象保留来源和原因，应用负责展示，不应丢弃列表后将部分结果描述为完整加载。`catalog.issues` 另行记录依赖、保留地图集身份和隐藏设置等已读取内容的领域问题，与读取错误不是同一来源。单图读取失败以 `ValueError` 报告，配置加载也可能失败；应在应用边界处理，避免把失败当成空地图。
 
-`load_map_data()` 内部按上下文打开并关闭来源；自行调用 `map_file.open_content()` 时使用 `with`，不要保留未关闭的 ZIP。GameInstallation 是只读访问入口，不代表返回对象递归不可变；目录结果代表本次加载，不自动跟踪文件变化，重新调用 `load_catalog()` 获取新的加载结果。
+`load_map_data()` 内部按上下文打开并关闭来源；借用地图文件条目时使用 `with map_file.open() as entry`，可在上下文内调用 `entry.read_bytes()`，退出时会关闭来源。GameInstallation 是只读访问入口，不代表返回对象递归不可变；目录结果代表本次加载，不自动跟踪文件变化，重新调用 `load_catalog()` 获取新的加载结果。

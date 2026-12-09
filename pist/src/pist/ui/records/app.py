@@ -54,7 +54,7 @@ class RecordBrowserApp(RefreshableCssApp[None]):
         self.exit()
 
     def on_mount(self) -> None:
-        self.push_screen(  # pyright: ignore[reportUnusedCallResult]
+        self.push_screen(
             RecordListScreen(
                 self.controller,
                 max_widths=self._record_list_max_widths,
@@ -75,7 +75,7 @@ async def browse_records(
     with record_writer_lock():
         async with AsyncExitStack() as stack:
             if isinstance(client, TencentSmartSheetClient):
-                await stack.enter_async_context(client)  # pyright: ignore[reportUnusedCallResult]
+                await stack.enter_async_context(client)
             await RecordBrowserApp(
                 RecordStore(),
                 client=client,

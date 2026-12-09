@@ -90,8 +90,8 @@ class RecordTable(DataTable[Text]):
                 )
                 self._suppress_click = True
                 self.capture_mouse()
-                event.stop()  # pyright: ignore[reportUnusedCallResult]
-                event.prevent_default()  # pyright: ignore[reportUnusedCallResult]
+                event.stop()
+                event.prevent_default()
                 return
 
     def on_mouse_move(self, event: events.MouseMove) -> None:
@@ -105,8 +105,8 @@ class RecordTable(DataTable[Text]):
                 drag.active = True
             if drag.active:
                 self._preview_row_drag(self._row_at(event))
-                event.stop()  # pyright: ignore[reportUnusedCallResult]
-                event.prevent_default()  # pyright: ignore[reportUnusedCallResult]
+                event.stop()
+                event.prevent_default()
             return
         offset = event.get_content_offset(self)
         if offset is None or offset.y >= self.header_height:
@@ -130,8 +130,8 @@ class RecordTable(DataTable[Text]):
             self.cancel_row_drag()
             if drag.active:
                 self._suppress_click = True
-                event.stop()  # pyright: ignore[reportUnusedCallResult]
-                event.prevent_default()  # pyright: ignore[reportUnusedCallResult]
+                event.stop()
+                event.prevent_default()
                 keys = [row.key.value for row in self.ordered_rows]
                 if (
                     self.reorder_enabled
@@ -143,7 +143,7 @@ class RecordTable(DataTable[Text]):
                 ):
                     source_index = keys.index(drag.key)
                     self.move_cursor(row=source_index, scroll=False)
-                    self.post_message(  # pyright: ignore[reportUnusedCallResult]
+                    self.post_message(
                         self.RowMoveRequested(drag.key, row[1], before=row[0] < source_index)
                     )
             return
@@ -154,16 +154,16 @@ class RecordTable(DataTable[Text]):
 
     def on_click(self, event: events.Click) -> None:
         if self._suppress_click:
-            event.stop()  # pyright: ignore[reportUnusedCallResult]
-            event.prevent_default()  # pyright: ignore[reportUnusedCallResult]
+            event.stop()
+            event.prevent_default()
             self._suppress_click = False
 
     def on_key(self, event: events.Key) -> None:
         if event.key == 'escape' and self._row_drag is not None:
             self.cancel_row_drag()
             self._suppress_click = True
-            event.stop()  # pyright: ignore[reportUnusedCallResult]
-            event.prevent_default()  # pyright: ignore[reportUnusedCallResult]
+            event.stop()
+            event.prevent_default()
 
     def _row_at(self, event: events.MouseEvent) -> tuple[int, str] | None:
         """Resolve a visible row, excluding headers, blank space and outside drops."""
@@ -208,7 +208,7 @@ class RecordTable(DataTable[Text]):
         # DataTable's public sort API receives cells, not row keys. Match the
         # existing cell objects, never their possibly duplicated/truncated text.
         ranks = {id(self.get_row(key)[0]): i for i, key in enumerate(keys)}
-        self.sort(key=lambda cells: ranks[id(cells[0])])  # pyright: ignore[reportUnusedCallResult]
+        self.sort(key=lambda cells: ranks[id(cells[0])])
 
     def cancel_row_drag(self) -> None:
         """Restore display order and release capture without changing stored data."""
@@ -227,6 +227,6 @@ class RecordTable(DataTable[Text]):
         )
         if finished or width != self._drag.last_width:
             self._drag.last_width = width
-            self.post_message(self.ColumnResized(self._drag.key, width, finished=finished))  # pyright: ignore[reportUnusedCallResult]
-        event.stop()  # pyright: ignore[reportUnusedCallResult]
-        event.prevent_default()  # pyright: ignore[reportUnusedCallResult]
+            self.post_message(self.ColumnResized(self._drag.key, width, finished=finished))
+        event.stop()
+        event.prevent_default()

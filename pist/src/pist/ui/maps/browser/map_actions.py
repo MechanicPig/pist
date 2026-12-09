@@ -36,7 +36,7 @@ def lobby_campaign_choices(
     )
     choices = {camp.ref: map_names.campaign_name(camp, dialogs, lang) for camp in candidates}
     for ref in initial:
-        choices.setdefault(ref, f'{ref}（当前未找到）')  # pyright: ignore[reportUnusedCallResult]
+        choices.setdefault(ref, f'{ref}（当前未找到）')
     return tuple(choices.items())
 
 
@@ -73,7 +73,7 @@ class MapActionScreen(ContextMenuScreen[MapAction | None]):
                 action = MapAction.EDIT_LOBBY
             case _:
                 return
-        self.dismiss(action)  # pyright: ignore[reportUnusedCallResult]
+        self.dismiss(action)
 
 
 class LobbyCampaignEditTarget(StrEnum):
@@ -165,10 +165,10 @@ class LobbyCampaignEditorScreen(ModalScreen[LobbyCampaignEdit | None]):
                     if event.button.id == 'lobby-campaign-save-local'
                     else LobbyCampaignEditTarget.SHARED
                 )
-                self.dismiss(LobbyCampaignEdit(target, camps))  # pyright: ignore[reportUnusedCallResult]
+                self.dismiss(LobbyCampaignEdit(target, camps))
             case 'lobby-campaign-remove':
-                self.dismiss(LobbyCampaignEdit(LobbyCampaignEditTarget.RESET_LOCAL))  # pyright: ignore[reportUnusedCallResult]
+                self.dismiss(LobbyCampaignEdit(LobbyCampaignEditTarget.RESET_LOCAL))
             case 'lobby-campaign-remove-shared':
-                self.dismiss(LobbyCampaignEdit(LobbyCampaignEditTarget.RESET_SHARED))  # pyright: ignore[reportUnusedCallResult]
+                self.dismiss(LobbyCampaignEdit(LobbyCampaignEditTarget.RESET_SHARED))
             case _:
-                self.dismiss(None)  # pyright: ignore[reportUnusedCallResult]
+                self.dismiss(None)

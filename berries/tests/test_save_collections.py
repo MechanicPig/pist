@@ -4,8 +4,8 @@ from copy import copy, deepcopy
 from operator import attrgetter
 
 import pytest
+from collex import KeyedDict
 
-from berries.containers import KeyedDict
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.progress import Session

@@ -2,7 +2,7 @@
 
 用于快速记录 Celeste Mod 地图初见数据，并同步到[腾讯智能表格](https://docs.qq.com/smartsheet/DV05RU0tncXp6T1dG)。
 
-完整变更请见[更新日志](CHANGELOG.md)。
+完整变更请见[更新日志](pist/CHANGELOG.md)。
 
 ## 界面预览
 
@@ -28,7 +28,7 @@
 
 ## 快速开始
 
-需要 Python 3.14+ 和 uv。在源码目录执行：
+需要 Python 3.15+ 和 uv。在源码目录执行：
 
 ```sh
 uv sync --all-packages --frozen

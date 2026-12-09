@@ -50,13 +50,13 @@ Everest 的活动区和回收区都是 List，没有数据库式唯一约束，�
 
 ### 索引和修改契约
 
-活动区只建立一个 LevelIndexState：其字典将每个 Mod SID 映射到实际持有该关卡的 LevelMembers，原版通过绑定的 VanillaProgressView 访问当前 LevelMembers；两块共同接受唯一性预检与成员注册。根 LevelIndex 组合两块查询，Mod LevelIndex 只访问 Mod 索引，两者均不保存成员快照。组合范围先遍历原版，再遍历 Mod，各块内部保留成员顺序；popitem 按此顺序取最后一项。长度为两块长度之和，SID 查询最多检查两块，不构造去重集合。范围内重复必须在加载或修改预检时报错，不采用 ChainMap 的遮蔽语义。回收区另建独立协调状态，允许与活动区保留同 SID 的历史。
+主存档活动区使用一个 CombinedLevelIndexState，维护 Mod SID 到实际 LevelMembers 的索引，并通过绑定的 VanillaProgressView 检查原版 SID 冲突和协调原版成员注册。根 CombinedLevelIndex 组合两块查询，Mod LevelIndex 只访问同一状态中的 Mod 索引，两者均不保存成员快照。组合范围先遍历原版，再遍历 Mod，各块内部保留成员顺序；popitem 按此顺序取最后一项。长度为两块长度之和，SID 查询最多检查两块。范围内重复必须在加载或修改预检时报错。回收区和独立 Mod 备份各使用只绑定 CampaignMembers 的 LevelIndexState，允许回收区与活动区保留同 SID 的历史。
 
 活动区（原版及活动 Mod）和回收区独立管理。每个分区内 Campaign 名称唯一、Level SID 唯一；跨区允许同名 Campaign 和同 SID 的独立历史。`flat_levels` 和 `recycled_flat_levels` 的新增分别在各自分区查找目标 Campaign。从已有 CampaignMembers 构造时默认沿用源分区，从成员迭代对象构造时默认使用活动 Mod 分区。同分区复制保留宽松读取的数据，跨分区构造按目标分区重新校验。严格加载拒绝区内重复和归属不符；宽松加载在加载边界通过独立构造参数 `on_campaign_conflict`／`on_level_conflict` 逐项消歧，查询直接使用已建索引。宽松读取允许观察唯一但错放的记录，写出仍拒绝归属不符；新增和替换不得引入新的归属错误。
 
 Campaign 持有其成员字典，Mod 的分区 SID 索引记录实际所属集合，通过该集合读取 Level，原版直接使用已有 LevelMembers，不另存扁平字典，必须满足 `campaign.levels[sid] is save.flat_levels[sid]`。直接修改 Level 字段无需同步；增删、替换成员则由成员管理逻辑预检并同步所有相关索引。不能让原始 dict 或普通 KeyedDict 成为绕过协调的写入路径。
 
-MainSave 的 `flat_levels`、`recycled_flat_levels` 为 property，前者覆盖原版和活动 Mod，后者仅回收区；mods 视图的对应属性仅覆盖 Mod 两区。根对象的 `flat_levels` 表示该存档包含的全部活动 Level。MainSaveData 创建活动区协调状态时附上原版视图，沿用基类 property 获取组合范围；ModsProgressView 只接受 owner，获取同一状态的 Mod 范围视图，不保存单独的索引引用。vanilla／mods 是根字段的绑定视图，不可整体赋值；标量及受控集合变动直接作用于根字段，安装准备好的进度后既有视图继续投影新数据。扁平集合提供 Mapping 查询及 add／adddefault／replace／update／del／pop／clear 等受控写入；已有 Campaign 的 levels 同样支持写入，两种入口使用相同协调机制。扁平新增由 SID 推导父 Campaign，父不存在时报 KeyError，不隐式创建。访问 side 使用 `save.flat_levels[sid].maps[side]`，缺项和 None 由调用方显式处理。
+MainSave 的 `flat_levels`、`recycled_flat_levels` 为 property，前者覆盖原版和活动 Mod，后者仅回收区；mods 视图的对应属性仅覆盖 Mod 两区。根对象的 `flat_levels` 表示该存档包含的全部活动 Level。MainSaveData 创建活动区协调状态时附上原版视图，沿用基类 property 获取组合范围；ModsProgressView 只接受 owner，获取同一状态的 Mod 范围视图，不保存单独的索引引用。vanilla／mods 是根字段的绑定视图，不可整体赋值；标量及受控集合变动直接作用于根字段，安装准备好的进度后既有视图继续投影新数据。扁平集合提供 Mapping 查询及 add／adddefault／replace／update／del／pop／clear 等受控写入；已有 Campaign 的 levels 同样支持写入，两种入口使用相同协调机制。扁平新增由 SID 推导父 Campaign，父不存在时报 KeyError，不隐式创建。访问 side 使用 `save.flat_levels[sid].maps[side]`，列表下标越界由调用方显式处理。
 
 LevelMembers 和 CampaignMembers 保存有序进度，同类容器之间的值比较包含成员顺序，以及 LevelMembers 的名称或 CampaignMembers 的分区，避免展开为根字段后忽略存档中的顺序变化；与普通 Mapping 比较时仍采用映射值语义，类似 OrderedDict。根构造检查原版成员容器的 Celeste 身份及 Mod 容器所属分区；宽松读取保留的成员归属问题仍可观察和修复，不因容器身份检查而丢弃。
 
@@ -80,7 +80,7 @@ Pist 的浏览统计仍需要展示禁用地图历史，因此由应用显式遍
 
 `CampaignMembers.update_together((members, campaign), ...)` 为跨存档安装集中预检多个容器的候选。同一关联索引只生成一次覆盖整批变更的增量，通过后才安装成员及索引。
 
-CampaignMembers 和 LevelMembers 分别实现自身的领域 Mapping，使用 KeyedOrderedDict 保存成员。CampaignMembers 安装 Campaign 时检查名称及其 Level 归属，LevelMembers 安装 Level 时检查 SID，两者各自调用分区协调器的预检入口。私有模块 `_level_index_state.py` 中的 LevelIndexState 维护索引和成员归属，存档对象创建并持有各个 LevelIndex 视图。LevelIndex 直接查询当前原版章节集合与 Mod SID 索引。新增根据 SID 推导目标 Campaign，删除则查询该 SID 的实际归属，因此能移除宽松模式下保留在错误 Campaign 中的 Level。清空逐个操作实际的成员集合，所有写入均经成员集合更新关联索引。
+CampaignMembers 和 LevelMembers 分别实现自身的领域 Mapping，使用 KeyedOrderedDict 保存成员。CampaignMembers 安装 Campaign 时检查名称及其 Level 归属，LevelMembers 安装 Level 时检查 SID，两者各自调用分区协调器的预检入口。私有模块 `_level_index_state.py` 中的 LevelIndexState 负责 Mod 索引和成员归属，CombinedLevelIndexState 另协调主存档的原版成员，存档对象创建并持有相应的查询视图。新增根据 SID 推导目标 Campaign，删除则查询该 SID 的实际归属，因此能移除宽松模式下保留在错误 Campaign 中的 Level。清空逐个操作实际的成员集合，所有写入均经成员集合更新关联索引。
 
 成员归属校验由对应容器的 validate_member／validate_ownership 方法负责。替换 Campaign.levels 时，LevelMembers._prepare_replacement 返回以关联索引为键、预检增量为值的内部映射，调用方通过预检后将增量提交给对应索引。解码实现通过私有的 LevelMembers._from_decoded／CampaignMembers._from_decoded 装配已经处理身份与冲突的输入，宽松读取可以保留错放成员；这两个类方法是内部装配约定，不是公共 API，不替代普通新增、替换或根安装时的归属校验。
 

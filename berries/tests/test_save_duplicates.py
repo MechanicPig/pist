@@ -1,7 +1,7 @@
 """Resolve progress duplicates incrementally, without silently retaining raw duplicates."""
 
 from copy import deepcopy
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Never, cast
 
@@ -66,19 +66,17 @@ def test_campaign_duplicates_use_current_result_and_write_only_resolved_values(
         return old.progress
 
     content = f'<{group}>' + ''.join(_campaign(i) for i in (1, 2, 3)) + f'</{group}>'
-    buffer = BytesIO(_document(save_type, content))
-    save = save_type.read(buffer, strict=False, on_campaign_conflict=merge)
+    save = save_type.frombytes(
+        _document(save_type, content), strict=False, on_campaign_conflict=merge
+    )
     collection = save.mods.campaigns if group == 'LevelSets' else save.mods.recycled_campaigns
     assert len(collection) == 1 and collection['Pack'].total_strawberries == 6
     assert calls == [(1, 2), (3, 3)]
-    buffer.seek(0)
-    save.write(buffer)
-    buffer.truncate()
-    root = etree.fromstring(buffer.getvalue())
+    serialized = save.tostring()
+    root = etree.fromstring(serialized)
     assert len(root.findall(f'{group}/LevelSetStats')) == 1
     assert root.findtext(f'{group}/LevelSetStats/UnlockedAreas') == '1'
-    buffer.seek(0)
-    restored = save_type.read(buffer)
+    restored = save_type.fromstring(serialized)
     collection = (
         restored.mods.campaigns if group == 'LevelSets' else restored.mods.recycled_campaigns
     )
@@ -111,17 +109,15 @@ def test_level_duplicates_can_select_incoming_and_preserve_its_numeric_identity(
 
     areas = ''.join(_area(i) for i in (1, 2, 3))
     content = f'<{group}>{_campaign(0, areas)}</{group}>'
-    buffer = BytesIO(_document(save_type, content))
-    save = save_type.read(buffer, strict=False, on_level_conflict=latest)
-    buffer.seek(0)
-    save.write(buffer)
-    buffer.truncate()
+    save = save_type.frombytes(
+        _document(save_type, content), strict=False, on_level_conflict=latest
+    )
+    serialized = save.tostring()
     assert calls == [(1, 2), (2, 3)]
-    nodes = etree.fromstring(buffer.getvalue()).findall(f'{group}/LevelSetStats/Areas/AreaStats')
+    nodes = etree.fromstring(serialized).findall(f'{group}/LevelSetStats/Areas/AreaStats')
     assert len(nodes) == 1
     assert nodes[0].get('ID') == '3'
-    buffer.seek(0)
-    restored = save_type.read(buffer)
+    restored = save_type.fromstring(serialized)
     collection = (
         restored.mods.campaigns if group == 'LevelSets' else restored.mods.recycled_campaigns
     )
@@ -146,7 +142,7 @@ def test_combined_level_conflict_retains_each_candidates_actual_partition(keep_n
         f'<Areas>{_area(1, sid)}</Areas><LevelSets><LevelSetStats Name="Wrong"><Areas>'
         f'{_area(2, sid)}</Areas></LevelSetStats></LevelSets>',
     )
-    save = MainSave.fromstring(data, strict=False, on_level_conflict=choose)
+    save = MainSave.frombytes(data, strict=False, on_level_conflict=choose)
     assert len(calls) == 1
     assert save.vanilla.levels[sid] is calls[0][int(keep_new)]
     assert sid not in save.mods.campaigns['Wrong'].levels
@@ -160,7 +156,7 @@ def test_duplicates_default_to_bad_progress_save(strict: bool, levels: bool) -> 
     if strict:
         data = normal_save_xml(data).encode()
     with pytest.raises(BadProgressSave, match=r'Duplicate.*Pack'):
-        ModBackupSave.read(BytesIO(data), strict=strict)
+        ModBackupSave.frombytes(data, strict=strict)
 
 
 @pytest.mark.parametrize('levels', [True, False])
@@ -176,9 +172,9 @@ def test_only_the_matching_conflict_callback_handles_a_duplicate(levels: bool) -
 
     def load() -> None:
         if levels:
-            ModBackupSave.fromstring(data, strict=False, on_campaign_conflict=unexpected)
+            ModBackupSave.frombytes(data, strict=False, on_campaign_conflict=unexpected)
         else:
-            ModBackupSave.fromstring(data, strict=False, on_level_conflict=unexpected)
+            ModBackupSave.frombytes(data, strict=False, on_level_conflict=unexpected)
 
     with pytest.raises(BadProgressSave, match='Duplicate'):
         load()
@@ -205,7 +201,7 @@ def test_campaign_and_level_callbacks_are_independent_within_one_load(
         save_type,
         f'<{group}>{_campaign(0, _area(1) + _area(2))}{_campaign(3)}</{group}>',
     )
-    save = save_type.fromstring(
+    save = save_type.frombytes(
         data,
         strict=False,
         on_campaign_conflict=choose_campaign,
@@ -217,13 +213,9 @@ def test_campaign_and_level_callbacks_are_independent_within_one_load(
 
 
 @pytest.mark.parametrize('kind', ['campaign', 'level'])
-@pytest.mark.parametrize('invalid', ['short', 'nil'])
-def test_resolved_progress_can_be_repaired_after_loading(kind: str, invalid: str) -> None:
+def test_resolved_progress_can_be_repaired_after_loading(kind: str) -> None:
     level = LevelProgress('Pack/Map')
-    if invalid == 'short':
-        level.maps.pop()
-    else:
-        level.maps[1] = None
+    level.maps.pop()
 
     def choose_campaign(
         old: CampaignConflictContext, new: CampaignConflictContext
@@ -237,38 +229,28 @@ def test_resolved_progress_can_be_repaired_after_loading(kind: str, invalid: str
         _campaign(1) + _campaign(2) if kind == 'campaign' else _campaign(0, _area(1) + _area(2))
     )
     data = _document(ModBackupSave, f'<LevelSets>{content}</LevelSets>')
-    save = ModBackupSave.fromstring(
+    save = ModBackupSave.frombytes(
         data,
         strict=False,
         on_campaign_conflict=choose_campaign,
         on_level_conflict=choose_level,
     )
     assert save.flat_levels['Pack/Map'] is level
-    buffer = BytesIO(b'unchanged')
+    buffer = StringIO('unchanged')
     with pytest.raises(BadProgressSave):
         save.write(buffer)
-    assert buffer.getvalue() == b'unchanged'
-    if invalid == 'short':
-        level.maps.append(MapProgress())
-    else:
-        level.maps[1] = MapProgress()
+    assert buffer.getvalue() == 'unchanged'
+    level.maps.append(MapProgress())
     restored = ModBackupSave.fromstring(save.tostring())
     assert len(restored.flat_levels['Pack/Map'].maps) == 3
 
 
 @pytest.mark.parametrize('save_type', [MainSave, ModBackupSave])
 @pytest.mark.parametrize('kind', ['campaign', 'level', 'cross_campaign'])
-@pytest.mark.parametrize('invalid', ['short', 'nil'])
 def test_selecting_loaded_candidate_preserves_incomplete_maps(
-    save_type: type[MainSave | ModBackupSave], kind: str, invalid: str
+    save_type: type[MainSave | ModBackupSave], kind: str
 ) -> None:
-    modes = '<AreaModeStats Deaths="7"/>'
-    if invalid == 'nil':
-        modes += (
-            '<AreaModeStats xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
-            'xsi:nil="true"/><AreaModeStats/>'
-        )
-    area = f'<AreaStats SID="Pack/Map"><Modes>{modes}</Modes></AreaStats>'
+    area = '<AreaStats SID="Pack/Map"><Modes><AreaModeStats Deaths="7"/></Modes></AreaStats>'
     if kind == 'campaign':
         campaigns = _campaign(1) + _campaign(2, area)
     elif kind == 'level':
@@ -287,7 +269,7 @@ def test_selecting_loaded_candidate_preserves_incomplete_maps(
     def latest_level(old: LevelConflictContext, new: LevelConflictContext) -> LevelProgress:
         return new.progress
 
-    save = save_type.fromstring(
+    save = save_type.frombytes(
         _document(save_type, f'<LevelSets>{campaigns}</LevelSets>'),
         strict=False,
         on_campaign_conflict=latest_campaign,
@@ -295,16 +277,10 @@ def test_selecting_loaded_candidate_preserves_incomplete_maps(
     )
     level = save.flat_levels['Pack/Map']
     assert require_map(level.maps[0]).deaths == 7
-    if invalid == 'short':
-        assert len(level.maps) == 1
-    else:
-        assert level.maps[1] is None
+    assert len(level.maps) == 1
     with pytest.raises(BadProgressSave):
         save.tostring()
-    if invalid == 'short':
-        level.maps.extend([MapProgress(), MapProgress()])
-    else:
-        level.maps[1] = MapProgress()
+    level.maps.extend([MapProgress(), MapProgress()])
     restored = save_type.fromstring(save.tostring())
     assert require_map(restored.flat_levels['Pack/Map'].maps[0]).deaths == 7
 
@@ -317,7 +293,7 @@ def test_campaign_resolution_preserves_unrelated_misplaced_level_for_repair() ->
         ModBackupSave,
         f'<LevelSets>{_campaign(1)}{_campaign(2, _area(7, "Other/Only"))}</LevelSets>',
     )
-    save = ModBackupSave.fromstring(data, strict=False, on_campaign_conflict=latest)
+    save = ModBackupSave.frombytes(data, strict=False, on_campaign_conflict=latest)
     level = save.mods.campaigns['Pack'].levels['Other/Only']
     assert save.flat_levels[level.sid] is level
     with pytest.raises(BadProgressSave):
@@ -334,7 +310,7 @@ def test_strict_rejects_duplicates_without_invoking_resolver() -> None:
 
     data = _document(ModBackupSave, f'<LevelSets>{_campaign(1)}{_campaign(2)}</LevelSets>')
     with pytest.raises(BadProgressSave, match='Duplicate'):
-        ModBackupSave.read(BytesIO(data), on_campaign_conflict=unexpected)
+        ModBackupSave.frombytes(data, on_campaign_conflict=unexpected)
 
 
 def test_active_and_recycled_names_are_independent() -> None:
@@ -343,7 +319,7 @@ def test_active_and_recycled_names_are_independent() -> None:
         f'<LevelSets>{_campaign(1)}</LevelSets>'
         f'<LevelSetRecycleBin>{_campaign(2)}</LevelSetRecycleBin>',
     )
-    save = ModBackupSave.read(BytesIO(data))
+    save = ModBackupSave.frombytes(data)
     assert save.mods.campaigns['Pack'].total_strawberries == 1
     assert save.mods.recycled_campaigns['Pack'].total_strawberries == 2
 
@@ -359,8 +335,8 @@ def test_resolver_cannot_change_identity_or_type(
 
     data = _document(ModBackupSave, f'<LevelSets>{_campaign(1)}{_campaign(2)}</LevelSets>')
     with pytest.raises(BadProgressSave, match='Invalid duplicate result'):
-        ModBackupSave.read(
-            BytesIO(data), strict=False, on_campaign_conflict=cast(CampaignConflictResolver, wrong)
+        ModBackupSave.frombytes(
+            data, strict=False, on_campaign_conflict=cast(CampaignConflictResolver, wrong)
         )
 
 
@@ -398,7 +374,7 @@ def test_callback_exception_propagates_without_writing(
                 buffer, strict=False, on_campaign_conflict=stop, on_level_conflict=stop
             )
         elif entry == 'fromstring':
-            ModBackupSave.fromstring(
+            ModBackupSave.frombytes(
                 data, strict=False, on_campaign_conflict=stop, on_level_conflict=stop
             )
         else:
@@ -432,7 +408,7 @@ def test_cross_campaign_resolution_does_not_reinstall_unique_misplaced_or_short_
         assert old.progress.sid == new.progress.sid == 'Pack/Map'
         return new.progress
 
-    save = ModBackupSave.fromstring(data, strict=False, on_level_conflict=latest)
+    save = ModBackupSave.frombytes(data, strict=False, on_level_conflict=latest)
     wrong = save.mods.campaigns['Wrong']
     assert list(wrong.levels) == ['Elsewhere/Only']
     level = wrong.levels['Elsewhere/Only']
@@ -502,18 +478,14 @@ def test_mapped_vanilla_duplicate_can_return_an_independent_merged_level() -> No
     data = _document(
         MainSave, '<Areas>' + area + _area(3, 'Celeste/1-ForsakenCity') + '</Areas>', complete=False
     )
-    buffer = BytesIO(data)
-    save = MainSave.read(buffer, strict=False, on_level_conflict=merge)
+    save = MainSave.frombytes(data, strict=False, on_level_conflict=merge)
     assert require_map(save.vanilla.levels['Celeste/1-ForsakenCity'].maps[0]).deaths == 5
     # Duplicate resolution does not implicitly repair a partial vanilla layout.
     levels = MainSave().vanilla.levels
     levels.replace(save.vanilla.levels['Celeste/1-ForsakenCity'])
     save.vanilla.levels = levels
-    buffer.seek(0)
-    save.write(buffer)
-    buffer.truncate()
-    root = etree.fromstring(buffer.getvalue())
+    serialized = save.tostring()
+    root = etree.fromstring(serialized)
     assert len(root.findall('Areas/AreaStats')) == 11
-    buffer.seek(0)
-    save = MainSave.read(buffer)
+    save = MainSave.fromstring(serialized)
     assert require_map(save.vanilla.levels['Celeste/1-ForsakenCity'].maps[0]).deaths == 5

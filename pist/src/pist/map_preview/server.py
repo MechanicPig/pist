@@ -1,6 +1,7 @@
 """Personal map preview with route editing and first-clear overlays."""
 
 import sqlite3
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -10,14 +11,17 @@ from pydantic import Field, PositiveInt
 
 from berries import map_layout
 from berries.entities import rules as entity_rules
-from berries.game.binmap import AttrValue, MapStringDecodeWarning
 from berries.game.content import ContentPath
 from berries.game.duration import GAME_TIMER_SECONDS_FORMAT, Duration
 from berries.game.levels import Level, LevelSide, MapKey, local_sid_for_map_file
+from berries.game.map_data.binary import (
+    MapStringDecodeWarning,
+)
 from berries.game.maps import Map, split_map_side_suffix
 from berries.game.saves.rooms import RoomStats
 from berries.map_entrances import MapEntranceRules
 from berries.map_preview.navigation import EntranceResp, OpenMapReq, PreviewNavigation
+from berries.map_preview.responses import PreviewEntityResp, PreviewRoomResp
 from berries.map_preview.session import PreviewAssets, PreviewSession
 from berries.models import FrozenModel, StrictModel
 from pist import entity_stats, map_names
@@ -51,32 +55,12 @@ class _PreviewEntitySummary(FrozenModel):
     value: str | None = None
 
 
-class _PreviewEntityResp(FrozenModel):
-    """One entity projected into the browser preview protocol."""
-
-    x: int | float
-    y: int | float
-    kind: str
-    key: str | None = None
+class _PreviewEntityResp(PreviewEntityResp):
     excluded: bool | None = None
-    sprite: str | None = None
-    entity_id: str | None = Field(default=None, serialization_alias='entityId')
-    attrs: dict[str, AttrValue] | None = None
     summary: _PreviewEntitySummary | None = None
 
 
-class _PreviewRoomResp(FrozenModel):
-    """One room and its rendered content in the browser preview protocol."""
-
-    name: str
-    x: int | None
-    y: int | None
-    width: int | None
-    height: int | None
-    background: tuple[str, ...]
-    solids: tuple[str, ...]
-    entities: tuple[_PreviewEntityResp, ...]
-    respawns: tuple[map_layout.MapRespawn, ...]
+class _PreviewRoomResp(PreviewRoomResp[_PreviewEntityResp]):
     respawn_count: int = Field(serialization_alias='respawnCount')
     room_count: int = Field(serialization_alias='roomCount')
     first_clear_death: int | None = Field(default=None, serialization_alias='firstClearDeath')
@@ -93,13 +77,24 @@ class _MapPreviewStateResp(FrozenModel):
     title: str
     rooms: tuple[_PreviewRoomResp, ...]
     selected: tuple[str, ...]
-    first_clear_rooms: tuple[str, ...] = Field(serialization_alias='firstClearRooms')
+    first_clear_rooms: tuple[str | None, ...] = Field(serialization_alias='firstClearRooms')
     entrances: tuple[EntranceResp, ...]
     can_back: bool = Field(serialization_alias='canBack')
     can_forward: bool = Field(serialization_alias='canForward')
     can_home: bool = Field(serialization_alias='canHome')
     read_only: bool = Field(serialization_alias='readOnly')
     initial_mode: MapPreviewMode = Field(serialization_alias='initialMode')
+
+
+def _blender_room_key(name: str) -> str:
+    """Account for line endings normalized by Blender's YAML storage."""
+    return name.replace('\r\n', '\n')
+
+
+def _unique_blender_room_keys[T](items: Iterable[tuple[str, T]]) -> dict[str, T]:
+    entries = [(_blender_room_key(name), value) for name, value in items]
+    counts = Counter(key for key, _ in entries)
+    return {key: value for key, value in entries if key and counts[key] == 1}
 
 
 @dataclass(slots=True)
@@ -110,11 +105,54 @@ class _MapPreviewPage:
     title: str
     layout: map_layout.MapLayout
     selected: frozenset[str]
-    room_counts: dict[str, int]
+    room_counts: Mapping[str, int]
     excluded_entities: frozenset[str]
-    first_clear_rooms: tuple[str, ...]
-    first_clear_room_deaths: dict[str, int]
-    first_clear_room_times: dict[str, Duration]
+    first_clear_rooms: tuple[str | None, ...]
+    first_clear_room_deaths: Mapping[str, int]
+    first_clear_room_times: Mapping[str, Duration]
+
+    @classmethod
+    def from_layout(
+        cls,
+        map_file: ContentPath,
+        title: str,
+        layout: map_layout.MapLayout,
+        saved_route: routes.MapRoute | None,
+        first_clear_rooms: Iterable[str],
+        stats: RoomStats | None,
+    ) -> _MapPreviewPage:
+        """Translate Blender's room keys to the original names used by the preview."""
+        room_names = layout.room_names
+        room_names_by_key = _unique_blender_room_keys(
+            (room.runtime_name, room.name) for room in layout.rooms
+        )
+        order = tuple(room_names_by_key.get(_blender_room_key(name)) for name in first_clear_rooms)
+        deaths = {} if stats is None else _unique_blender_room_keys(stats.room_deaths.items())
+        times = {} if stats is None else _unique_blender_room_keys(stats.room_times.items())
+        defaults = order if saved_route is None else saved_route.rooms
+        return cls(
+            map_file,
+            title,
+            layout,
+            frozenset(room for room in defaults if room is not None and room in room_names),
+            {}
+            if saved_route is None
+            else {
+                room: count for room, count in saved_route.room_counts.items() if room in room_names
+            },
+            frozenset() if saved_route is None else saved_route.excluded_entities,
+            order,
+            {
+                room_names_by_key[key]: death
+                for key, death in deaths.items()
+                if key in room_names_by_key
+            },
+            {
+                room_names_by_key[key]: time
+                for key, time in times.items()
+                if key in room_names_by_key
+            },
+        )
 
     @property
     def first_clear_cumulative_times(self) -> dict[str, Duration]:
@@ -122,6 +160,8 @@ class _MapPreviewPage:
         elapsed = Duration()
         cumulative: dict[str, Duration] = {}
         for room in self.first_clear_rooms:
+            if room is None:
+                break
             if room in cumulative:
                 continue
             room_time = self.first_clear_room_times.get(room)
@@ -161,28 +201,14 @@ class MapPreview:
         self._dialogs = {} if dialogs is None else dialogs
         self._first_clear_lookup = first_clear_lookup
         self._first_clear_cache: dict[MapKey, RoomStats | None] = {}
-        room_names = layout.room_names
-        first_clear = tuple(first_clear_rooms)
-        defaults = saved_route.rooms if saved_route is not None else first_clear
         self._navigation = PreviewNavigation(
-            _MapPreviewPage(
+            _MapPreviewPage.from_layout(
                 map_file,
-                title or map_names.map_title(map_file, self._dialogs),
+                map_names.map_title(map_file, self._dialogs) if title is None else title,
                 layout,
-                frozenset(room for room in defaults if room in room_names),
-                (
-                    {
-                        room: count
-                        for room, count in saved_route.room_counts.items()
-                        if room in room_names
-                    }
-                    if saved_route is not None
-                    else {}
-                ),
-                frozenset() if saved_route is None else saved_route.excluded_entities,
-                first_clear,
-                self._first_clear_room_deaths(map_file, layout, level_side),
-                self._first_clear_room_times(map_file, layout, level_side),
+                saved_route,
+                first_clear_rooms,
+                self._first_clear_stats(map_file, level_side),
             ),
             dialogs=self._dialogs,
             maps=routable_maps,
@@ -346,8 +372,6 @@ class MapPreview:
             stats = self._first_clear_stats(target.file_path, target_level_side)
         except ValueError as error:
             return web.json_response({'error': str(error)}, status=400)
-        first_clear_rooms = () if stats is None else tuple(stats.room_order)
-        room_names = layout.room_names
         try:
             saved_route = (
                 self._route_store.load(target.file_path.as_posix())
@@ -356,26 +380,14 @@ class MapPreview:
             )
         except ValueError as error:
             return web.json_response({'error': str(error)}, status=400)
-        defaults = saved_route.rooms if saved_route is not None else first_clear_rooms
         self._navigation.append(
-            _MapPreviewPage(
+            _MapPreviewPage.from_layout(
                 target.file_path,
                 map_names.display_name(target_level, target_side, self._dialogs, 'zh-cn'),
                 layout,
-                frozenset(room for room in defaults if room in room_names),
-                (
-                    {
-                        room: count
-                        for room, count in saved_route.room_counts.items()
-                        if room in room_names
-                    }
-                    if saved_route is not None
-                    else {}
-                ),
-                frozenset() if saved_route is None else saved_route.excluded_entities,
-                first_clear_rooms,
-                self._first_clear_room_deaths(target.file_path, layout, target_level_side),
-                self._first_clear_room_times(target.file_path, layout, target_level_side),
+                saved_route,
+                () if stats is None else stats.room_order,
+                stats,
             )
         )
         return self._state_response()
@@ -476,31 +488,3 @@ class MapPreview:
         if key not in self._first_clear_cache:
             self._first_clear_cache[key] = self._first_clear_lookup(sid, side)
         return self._first_clear_cache[key]
-
-    def _first_clear_room_deaths(
-        self,
-        map_file: ContentPath,
-        layout: map_layout.MapLayout,
-        level_side: tuple[Level, LevelSide] | None = None,
-    ) -> dict[str, int]:
-        if (stats := self._first_clear_stats(map_file, level_side)) is None:
-            return {}
-        return {
-            room.name: death
-            for room in layout.rooms
-            if (death := stats.room_deaths.get(room.name)) is not None
-        }
-
-    def _first_clear_room_times(
-        self,
-        map_file: ContentPath,
-        layout: map_layout.MapLayout,
-        level_side: tuple[Level, LevelSide] | None = None,
-    ) -> dict[str, Duration]:
-        if (stats := self._first_clear_stats(map_file, level_side)) is None:
-            return {}
-        return {
-            room.name: time
-            for room in layout.rooms
-            if (time := stats.room_times.get(room.name)) is not None
-        }

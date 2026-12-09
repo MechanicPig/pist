@@ -1,7 +1,5 @@
 """Unknown YAML tags survive rebuilt known fields and lazy record materialization."""
 
-from io import BytesIO
-
 import pytest
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -29,8 +27,7 @@ def test_blender_known_containers_keys_and_scalars_preserve_custom_tags(material
         b'mapDict_roomStatCustomNameDict: !names {Map: !room-names {room: !name Before}}\n'
         b'mapDict_roomStat_colorIndex: !colors {Map: !indices {room: !color 1}}\n'
     )
-    output = BytesIO(data)
-    save = EndersBlenderSave.read(output)
+    save = EndersBlenderSave.frombytes(data)
     if materialize:
         save.first_clear['Map'].room_deaths['room'] = 3
         save.first_clear['Map'].room_order.insert(0, 'new')
@@ -38,10 +35,7 @@ def test_blender_known_containers_keys_and_scalars_preserve_custom_tags(material
         save.first_clear['Map'].room_times['new'] = Duration()
         save.room_names['Map']['room'] = 'After'
         save.room_colors['Map']['room'] = 2
-    output.seek(0)
-    save.write(output)
-    output.truncate()
-    root = yaml.compose(output.getvalue())
+    root = yaml.compose(save.tostring())
     assert root is not None
     deaths = _member(root, 'mapDict_roomStat_firstClear_death')
     rooms = _member(deaths, 'Map')
@@ -68,20 +62,17 @@ def test_blender_known_containers_keys_and_scalars_preserve_custom_tags(material
 
 @pytest.mark.parametrize('edit', [False, True])
 def test_collab_known_mapping_sequence_and_scalar_tags_survive_edits(edit: bool) -> None:
-    output = BytesIO(
+    data = (
         b'SpeedBerryPBs: !pbs {!sid Map: !ticks 170000}\n'
         b'OpenedMiniHeartDoors: !doors [!door z]\n'
         b'LearnedTech: !tech {Collab: !set [!move WaveDash]}\n'
     )
-    save = CollabUtils2Save.read(output)
+    save = CollabUtils2Save.frombytes(data)
     if edit:
         save.speed_berry_pbs['Map'] = Duration.from_timer_frames(2)
         save.opened_mini_heart_doors.add('a')
         save.learned_tech['Collab'].add('Hyper')
-    output.seek(0)
-    save.write(output)
-    output.truncate()
-    root = yaml.compose(output.getvalue())
+    root = yaml.compose(save.tostring())
     assert root is not None
     pbs = _member(root, 'SpeedBerryPBs')
     assert pbs.tag == '!pbs' and _member(pbs, 'Map').tag == '!ticks'
@@ -101,13 +92,10 @@ def test_collab_known_mapping_sequence_and_scalar_tags_survive_edits(edit: bool)
 
 
 def test_removed_tagged_members_are_not_resurrected() -> None:
-    output = BytesIO(b'SpeedBerryPBs: !pbs {Map: !ticks 170000}\n')
-    save = CollabUtils2Save.read(output)
+    data = b'SpeedBerryPBs: !pbs {Map: !ticks 170000}\n'
+    save = CollabUtils2Save.frombytes(data)
     save.speed_berry_pbs.clear()
-    output.seek(0)
-    save.write(output)
-    output.truncate()
-    root = yaml.compose(output.getvalue())
+    root = yaml.compose(save.tostring())
     assert root is not None
     pbs = _member(root, 'SpeedBerryPBs')
     assert pbs.tag == '!pbs' and isinstance(pbs, MappingNode) and not pbs.value
@@ -118,13 +106,10 @@ def test_collab_session_xml_scalar_tag_survives_materialization_and_editing() ->
         '<Session InArea="true" Level="room" Time="0" Deaths="2" DeathsInCurrentLevel="0">'
         '<Area SID="Pack/Map" Mode="Normal"/><OldStats SID="Pack/Map"><Modes><AreaModeStats/><AreaModeStats/><AreaModeStats/></Modes></OldStats></Session>'
     )
-    output = BytesIO(f"SessionsPerLevel: !sessions {{Pack/Map: !xml '{xml}'}}\n".encode())
-    save = CollabUtils2Save.read(output)
+    data = f"SessionsPerLevel: !sessions {{Pack/Map: !xml '{xml}'}}\n".encode()
+    save = CollabUtils2Save.frombytes(data)
     save.sessions['Pack/Map'].session.deaths = 3
-    output.seek(0)
-    save.write(output)
-    output.truncate()
-    root = yaml.compose(output.getvalue())
+    root = yaml.compose(save.tostring())
     assert root is not None
     sessions = _member(root, 'SessionsPerLevel')
     assert sessions.tag == '!sessions'

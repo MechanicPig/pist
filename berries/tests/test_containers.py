@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
 import pytest
-
-from berries.containers import (
+from collex import (
     CaseFoldDict,
     FrozenCaseFoldSet,
     IdentityDict,
@@ -29,7 +28,7 @@ def test_identity_dict_repr_shows_entries_and_handles_recursion() -> None:
     mapping = NamedDict()
     mapping[first] = 'first'
     mapping[second] = mapping
-    assert repr(mapping) == "NamedDict([([1], 'first'), ([1], ...)])"
+    assert repr(mapping) == "NamedDict([([1], 'first'), ([1], NamedDict(...))])"
 
 
 def test_identity_dict_comparison_is_defined_for_identity_dicts() -> None:

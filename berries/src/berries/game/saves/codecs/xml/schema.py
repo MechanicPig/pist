@@ -5,7 +5,7 @@ from collections.abc import Set as AbstractSet
 
 from lxml import etree
 
-from berries.game.saves.unknown import UnknownFieldPolicy, check_fields
+from berries.game.saves.unknown import UnknownFieldPolicy, validate_fields
 from berries.map_entity_id import MapEntityID
 
 from . import fields as xml_fields
@@ -14,7 +14,7 @@ from . import tree
 _EMPTY: frozenset[str] = frozenset()
 
 
-def check(
+def validate_element(
     node: etree.Element,
     *,
     attributes: AbstractSet[str] = _EMPTY,
@@ -22,7 +22,7 @@ def check(
     unknown: UnknownFieldPolicy = 'error',
     path: str,
 ) -> None:
-    check_fields(
+    validate_fields(
         (
             f'@{name}'
             for name in node.attrib
@@ -32,7 +32,7 @@ def check(
         path=path,
         unknown=unknown,
     )
-    check_fields(
+    validate_fields(
         (child.tag for child in node if isinstance(child.tag, str)),
         children,
         path=path,
@@ -49,7 +49,7 @@ def members(
 ) -> Iterator[etree.Element]:
     if group is None:
         return
-    check(group, children={name}, unknown=unknown, path=path)
+    validate_element(group, children={name}, unknown=unknown, path=path)
     if not tree.is_nil(group):
         yield from group.iterchildren(name)
 
