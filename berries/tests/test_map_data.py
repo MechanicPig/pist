@@ -14,7 +14,7 @@ from berries.game.map_data.binary import (
     BadMapBin,
 )
 from berries.game.maps import Map, ModMap, VanillaMap
-from test_support.mod_factory import make_installed_mod
+from berries.game.mods import LocalMod
 
 
 def test_transform_map_edits_members_and_rebuilds_only_changed_ancestors() -> None:
@@ -88,18 +88,9 @@ def _map_source(tmp_path: Path, source: Literal['zip', 'directory', 'game'], dat
         target = path / file_path.as_posix()
         target.parent.mkdir(parents=True)
         target.write_bytes(data)
-    owner = (
-        None
-        if source == 'game'
-        else make_installed_mod(
-            source=source,
-            filename=path.name,
-            path=path,
-            metadata_name='Example',
-            metadata_version=None,
-        )
-    )
-    return VanillaMap(file_path, path) if owner is None else ModMap(file_path, owner)
+    if source == 'game':
+        return VanillaMap(file_path, path)
+    return ModMap(file_path, LocalMod(path))
 
 
 def _source_path(map_file: Map) -> Path:
@@ -117,14 +108,19 @@ def test_map_data_reads_sources_and_allows_trailing_payload(
     data += pack('<HBH', 0, 0, 0) + b'trailing payload'
     loaded_map = _map_source(tmp_path, source, data)
 
-    with loaded_map.open() as entry:
-        assert entry.is_file()
-        assert entry.read_bytes() == data
+    with loaded_map.open_root() as root:
+        assert (root / loaded_map.file_path).is_file()
+    with loaded_map.open() as file:
+        assert file.read(1) == data[:1]
+        file.seek(0)
+        streamed = MapData.read(file, allow_trailing=True)
+        assert not file.closed
+    assert file.closed
 
     active = map_data.load_map_data(loaded_map)
     isolated = map_data.load_map_data_from_path(_source_path(loaded_map), loaded_map.file_path)
 
-    assert active == isolated
+    assert active == isolated == streamed
     assert active.package == 'Example'
     assert active.root.name == 'Map'
     assert collab.JournalRefs.from_map(loaded_map).campaign_refs == ()
@@ -160,13 +156,45 @@ def test_collab_reports_removed_archive(tmp_path: Path) -> None:
     assert _source_path(loaded_map).name in str(caught.value)
 
 
-def test_map_data_rejects_missing_entry(tmp_path: Path) -> None:
-    loaded_map = _map_source(tmp_path, 'zip', b'map')
+@pytest.mark.parametrize('source', ('zip', 'directory'))
+@pytest.mark.parametrize('is_directory', (False, True))
+def test_map_data_reports_unreadable_entry(
+    tmp_path: Path, source: Literal['zip', 'directory'], is_directory: bool
+) -> None:
+    loaded_map = _map_source(tmp_path, source, b'map')
     assert isinstance(loaded_map, ModMap)
     missing = ModMap(ContentPath('Maps/Missing.bin'), loaded_map.mod)
-    with pytest.raises(ValueError, match='Map file does not exist'), missing.open():
-        pytest.fail('Opened a missing map file')
-    with pytest.raises(ValueError, match='Map file does not exist'):
-        map_data.load_map_data(missing)
-    with pytest.raises(ValueError, match='Map file does not exist'):
-        map_data.load_map_data_from_path(missing.mod.path, missing.file_path)
+    if is_directory:
+        if source == 'zip':
+            with ZipFile(missing.mod.path, 'a') as archive:
+                archive.writestr(f'{missing.file_path.as_posix()}/', b'')
+        else:
+            (missing.mod.path / missing.file_path).mkdir()
+
+    with missing.open_root() as root:
+        assert not (root / missing.file_path).is_file()
+    with pytest.raises(ValueError) as open_error, missing.open():
+        pytest.fail('Opened an unreadable map file')
+    assert 'Maps/Missing.bin' in str(open_error.value)
+    assert isinstance(open_error.value.__cause__, OSError)
+    for load in (
+        lambda: map_data.load_map_data(missing),
+        lambda: map_data.load_map_data_from_path(missing.mod.path, missing.file_path),
+    ):
+        with pytest.raises(ValueError) as caught:
+            load()
+        assert 'Maps/Missing.bin' in str(caught.value)
+        error_type = OSError
+        if source == 'zip':
+            error_type = IsADirectoryError if is_directory else FileNotFoundError
+        assert isinstance(caught.value.__cause__, error_type)
+
+
+@pytest.mark.parametrize('source', ('directory', 'zip'))
+@pytest.mark.parametrize('name', ('../outside.bin', '/absolute.bin', 'Maps//A.bin', 'C:map.bin'))
+def test_map_path_rejects_invalid_virtual_names(
+    tmp_path: Path, source: Literal['directory', 'zip'], name: str
+) -> None:
+    loaded = _map_source(tmp_path, source, b'map')
+    with pytest.raises(ValueError, match='Content paths must'):
+        map_data.load_map_data_from_path(_source_path(loaded), name)

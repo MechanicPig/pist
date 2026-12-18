@@ -3,6 +3,8 @@
 > 状态：已完成，当前设计仍有效。本文记录截至 2026-10-20、`106ba99` 的设计演进与判断依据，后续不作为接口维护文档；若核心结论被后续设计取代，再移入 archive。
 > 当前接口以源码、测试及 [存档领域 API](../saves-domain-api.md) 为准；通用容器语义见 [KeyedDict](../keyed-dict.md)。
 
+2026-12-14 接口更新。当前类型名为 `LazySession`。读取 `.value` 保留原文中的 SID，便于检查和修复错放的会话。主动赋值和写出时要求 SID 与外层键一致。写出时仍会校验未访问的会话，不填充其缓存。下文保留演进时的 `SessionInput` 名称和历史接口。
+
 2026-10-20 后续调整：输入与领域对象分离的结论不变；已解析 Session 的 XML 快照及输出统一经过 lxml，不再直接回传原文或承诺逐坐标词法保真。字段变化基准仍用于主文件双会话联动，未求值 SessionInput 仍保留原始输入。下文关于原文直返的说明仅记录当时实现。
 
 ## 背景与最终结论
@@ -169,7 +171,7 @@ Session 是已经解析的可编辑领域值，不再具有 lazy 参数、逐字
 
 可复查的实现与测试：
 
-- [Collab 文件协调](../../berries/src/berries/game/saves/files/collab_utils2.py)、[SessionInput](../../berries/src/berries/game/saves/session_input.py)、[Session](../../berries/src/berries/game/saves/progress/session.py)。
+- [Collab 文件协调](../../berries/src/berries/game/saves/files/collab_utils2.py)、[LazySession](../../berries/src/berries/game/saves/lazy_session.py)、[Session](../../berries/src/berries/game/saves/progress/session.py)。
 - [主存档会话协调](../../berries/src/berries/game/saves/files/main.py)、[公共进行中查询](../../berries/src/berries/game/saves/operations/edit.py)、[Pist 进行中查询](../../pist/src/pist/saves.py)。
 - [Collab 领域回归](../../berries/tests/test_collab_save_domain.py)、[对象转换回归](../../berries/tests/test_save_object_codecs.py)、[文件保真回归](../../berries/tests/test_save_files.py)、[Pist 读取回归](../../pist/tests/test_save_reader.py)。
 

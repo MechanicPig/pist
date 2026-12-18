@@ -3,7 +3,7 @@
 import asyncio
 import re
 import sqlite3
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import AsyncExitStack, contextmanager
 from dataclasses import replace
 from html import unescape
@@ -18,7 +18,6 @@ from textual.widgets import (
     Button,
     Footer,
     Header,
-    ListItem,
     ListView,
     Static,
 )
@@ -32,8 +31,8 @@ from berries.entities.classification import (
 )
 from berries.game import campaigns
 from berries.game.content import MAPS_DIR, ContentPath
-from berries.game.levels import Level, LevelSide, MapKey
-from berries.game.localization import Localization, select_translation
+from berries.game.levels import Level, LevelRef, LevelSide, MapKey
+from berries.game.localizer import LocalizedDialogs, Localizer, select_translation
 from berries.game.map_data.binary import (
     MapStringDecodeWarning,
     map_string_warnings,
@@ -43,6 +42,7 @@ from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.rooms import room_key
 from berries.gamebanana import GameBananaClient, GameBananaLookupError, GameBananaSubmission
 from berries.map_preview.session import MapPreviewError
+from berries.utils import format_error
 from pist import entity_stats, map_names
 from pist.campaign_catalog import journal_messages, missing_ref_messages
 from pist.data_stores import DataStores
@@ -87,6 +87,8 @@ from pist.ui.tui import RefreshableCssApp
 from . import campaign_list, catalog, collab_list, map_actions, map_list
 from .collab_order import CollabMapOrderController
 from .save_switch import SaveSlotSwitch
+
+_DEFAULT_SETTINGS = PistSettings()
 
 CAMPAIGN_LIST_ID = 'campaign-list'
 CAMPAIGN_LIST_HEADER_ID = 'campaign-list-header'
@@ -141,12 +143,12 @@ def _blocking_collected_entity_issues(
 
 def _unique_campaign_map_groups(
     camps: Iterable[campaigns.Campaign],
-) -> tuple[tuple[tuple[Level, LevelSide], ...], ...]:
+) -> tuple[tuple[LevelRef, ...], ...]:
     """Preserve journal Campaign groups while removing duplicate Level sides."""
-    result: list[tuple[tuple[Level, LevelSide], ...]] = []
+    result: list[tuple[LevelRef, ...]] = []
     seen: set[MapKey] = set()
     for camp in camps:
-        group: list[tuple[Level, LevelSide]] = []
+        group: list[LevelRef] = []
         for level, side in camp.iter_sides():
             key = (level.sid, side)
             if key not in seen:
@@ -155,19 +157,6 @@ def _unique_campaign_map_groups(
         if group:
             result.append(tuple(group))
     return tuple(result)
-
-
-def _is_source_collab_map(
-    level: Level,
-    side: LevelSide,
-) -> bool:
-    """Return whether a map is inside its source Mod's declared Collab root."""
-    map_file = level[side]
-    return (
-        isinstance(map_file, ModMap)
-        and map_file.mod.collab_id is not None
-        and map_file.file_path.is_relative_to(MAPS_DIR / map_file.mod.collab_id)
-    )
 
 
 class MapBrowserApp(RefreshableCssApp[None]):
@@ -190,12 +179,12 @@ class MapBrowserApp(RefreshableCssApp[None]):
         self,
         campaign_catalog: campaigns.CampaignCatalog,
         *,
+        data_stores: DataStores,
         diagnostics: tuple[str, ...] = (),
-        settings: PistSettings | None = None,
+        settings: PistSettings = _DEFAULT_SETTINGS,
         settings_store: SettingsStore | None = None,
         save_reader: SaveProgressReader | None = None,
         save_slot: SaveProgress | None = None,
-        data_stores: DataStores | None = None,
         gamebanana_client: GameBananaClient | None = None,
         inspection_report: InspectionReport | None = None,
         sheet_client: TencentSmartSheetClient | None = None,
@@ -204,13 +193,11 @@ class MapBrowserApp(RefreshableCssApp[None]):
         collab_lobby_overrides: CollabLobbyOverrides = DEFAULT_COLLAB_LOBBY_OVERRIDES,
         collab_lobby_store: CollabLobbyOverrideStore | None = None,
     ) -> None:
-        """Use an already loaded catalog and explicit or stored UI settings.
+        """Use the supplied catalog, stores and in-memory presentation settings.
 
         Theme changes are persisted only when ``settings_store`` is supplied.
         """
         super().__init__()
-        if settings is None:
-            settings = settings_store.load() if settings_store is not None else PistSettings()
         configure_theme(self, settings, settings_store)
         self._dialog_lang = settings.dialog_lang
         self._settings_store = settings_store
@@ -228,7 +215,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
             )
         )
         self._save_reader = save_reader
-        self._data_stores = data_stores or DataStores()
+        self._data_stores = data_stores
         self._gamebanana_client = gamebanana_client
         self._entity_audit_store = entity_audit_store
         self._collab_lobby_overrides = collab_lobby_overrides
@@ -252,14 +239,14 @@ class MapBrowserApp(RefreshableCssApp[None]):
             for camp in (*self._campaigns, *self._hidden_campaigns)
             if isinstance(camp, campaigns.ModCampaign)
         }
-        self._lobby_campaign_cache: dict[MapKey, tuple[campaigns.Campaign, ...]] = {}
+        self._lobby_campaign_cache: dict[MapKey, list[campaigns.Campaign]] = {}
         self._routable_maps = {
             level.sid: (level, LevelSide.A)
             for camp in (*self._campaigns, *self._hidden_campaigns)
             for level in camp.levels
         }
         self._dialogs = self._campaign_catalog.dialogs
-        self._localization = Localization(self._dialogs, self._dialog_lang)
+        self._localizer = Localizer(self._dialogs, self._dialog_lang)
         self._browser_warnings = diagnostics
         self._showing_hidden_campaigns = not self._campaigns and bool(self._hidden_campaigns)
         self._selected_campaign = next(iter(self._displayed_campaigns), None)
@@ -331,9 +318,22 @@ class MapBrowserApp(RefreshableCssApp[None]):
             label.append(f'  [{source_count} 个 Mod]', style='yellow')
         return label
 
+    def _source_name(self, map_file: Map) -> str:
+        return map_names.source_name(map_file, self._campaign_catalog)
+
+    def _is_source_collab_map(self, level: Level, side: LevelSide) -> bool:
+        """Return whether a map is inside its source Mod's declared Collab root."""
+        map_file = level[side]
+        snapshot = self._campaign_catalog.mod_for(map_file)
+        return (
+            snapshot is not None
+            and snapshot.collab_id is not None
+            and map_file.file_path.is_relative_to(MAPS_DIR / snapshot.collab_id)
+        )
+
     def _campaign_source_names(self, camp: campaigns.Campaign) -> tuple[str, ...]:
         """Return physical source names in stable first-map order."""
-        return tuple(map_names.source_name(map_file) for map_file in camp.iter_maps())
+        return tuple(self._source_name(map_file) for map_file in camp.iter_maps())
 
     @property
     def _displayed_campaigns(self) -> tuple[campaigns.Campaign, ...]:
@@ -401,19 +401,17 @@ class MapBrowserApp(RefreshableCssApp[None]):
     @timed
     def _map_list(
         self,
-        maps: Iterable[tuple[Level, LevelSide]],
+        maps: Iterable[LevelRef],
         *,
-        item_factory: map_list.MapItemFactory | None = None,
-        extra_items: Iterable[ListItem] = (),
+        item_factory: map_list.MapItemFactory = map_list.default_map_item,
     ) -> map_list.MapList:
         return map_list.MapList(
             catalog.maps_by_path(maps),
             self._dialog_lang,
             self._dialogs,
             self._save_slot,
-            map_names.source_name,
+            self._source_name,
             item_factory=item_factory,
-            extra_items=extra_items,
         )
 
     def on_mount(self) -> None:
@@ -481,16 +479,14 @@ class MapBrowserApp(RefreshableCssApp[None]):
             level: Level,
             sides: map_list.SideGroup,
             lang: str,
-            dialogs: Mapping[str, Mapping[str, str]],
+            dialogs: LocalizedDialogs,
             save_slot: SaveProgress | None,
-            source_name_for: Callable[[Map], str],
+            source_name_for: map_list.MapSourceName,
         ) -> map_list.MapItem:
             if not level.is_lobby:
-                if len(sides) > 1:
-                    return map_list.SideMapItem(
-                        level, sides, lang, dialogs, save_slot, source_name_for
-                    )
-                return map_list.MapItem(level, sides[0], lang, dialogs, save_slot, source_name_for)
+                return map_list.default_map_item(
+                    level, sides, lang, dialogs, save_slot, source_name_for
+                )
             submission_maps = Vertical(classes='lobby-maps')
             if len(sides) > 1:
                 return collab_list.SideLobbyMapItem(
@@ -543,7 +539,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
                     self._dialog_lang,
                     self._dialogs,
                     self._save_slot,
-                    map_names.source_name,
+                    self._source_name,
                 )
             )
             self._collab_order.start(self.query_one(f'#{MAP_DETAIL_ID}', Vertical))
@@ -555,7 +551,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
         lobby: Level,
         side: LevelSide,
         loaded_map: Map,
-    ) -> tuple[campaigns.Campaign, ...]:
+    ) -> list[campaigns.Campaign]:
         """Resolve one lobby projection from config or its lazily scanned journals."""
         cache_key = (lobby.sid, side)
         camps = self._lobby_campaign_cache.get(cache_key)
@@ -576,7 +572,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
                         )
                 except (OSError, ValueError) as error:
                     self.notify(f'无法读取大厅日志：{error}', severity='warning')
-                    return ()
+                    return []
                 else:
                     camps, missing = campaigns.resolve_campaign_refs(
                         self._campaigns_by_dir, refs.campaign_refs
@@ -662,25 +658,23 @@ class MapBrowserApp(RefreshableCssApp[None]):
 
     def _campaign_map_list(
         self,
-        maps: Iterable[tuple[Level, LevelSide]],
+        maps: Iterable[LevelRef],
         *,
-        extra_items: Iterable[ListItem] = (),
         use_collab_order: bool = False,
     ) -> Widget:
         """Use Collab's journal ordering for known Collab map collections."""
         loaded_maps = tuple(maps)
         if any(not isinstance(level[side], ModMap) for level, side in loaded_maps):
-            return self._map_list(loaded_maps, extra_items=extra_items)
-        if use_collab_order or all(_is_source_collab_map(*item) for item in loaded_maps):
+            return self._map_list(loaded_maps)
+        if use_collab_order or all(self._is_source_collab_map(*item) for item in loaded_maps):
             return collab_list.CollabMapList(
                 (loaded_maps,),
                 self._dialog_lang,
                 self._dialogs,
                 self._save_slot,
-                map_names.source_name,
-                extra_items=extra_items,
+                self._source_name,
             )
-        return self._map_list(loaded_maps, extra_items=extra_items)
+        return self._map_list(loaded_maps)
 
     @on(ListView.Highlighted)
     async def on_campaign_highlighted(self, event: ListView.Highlighted) -> None:
@@ -772,7 +766,10 @@ class MapBrowserApp(RefreshableCssApp[None]):
         if not isinstance(active_map, ModMap):
             self.notify('原版地图不支持创建本地初见记录。', severity='warning')
             return
-        mod = active_map.mod
+        mod = self._campaign_catalog.mod_for(active_map)
+        if mod is None:
+            self.notify('缺少 Mod 扫描信息，无法创建本地初见记录。', severity='warning')
+            return
         save_slot = self._save_slot
         if save_slot is None:
             self.notify('当前没有加载存档，不能创建初见记录。', severity='warning')
@@ -842,7 +839,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
                     self.notify(
                         '未找到与 Everest 元数据名精确匹配的 GameBanana 提交。', severity='warning'
                     )
-        author_text = self._localization.get(f'{level.dialog_key}_author')
+        author_text = self._localizer.get(f'{level.dialog_key}_author')
         author_source: records.AuthorSource = gamebanana
         if (
             mod.collab_id
@@ -914,7 +911,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
 
     def _collab_tags(self, level: Level) -> str | None:
         """Return localized collab tags for their dedicated record-grid field."""
-        tags = self._localization.get(f'{level.dialog_key}_collabcreditstags')
+        tags = self._localizer.get(f'{level.dialog_key}_collabcreditstags')
         return tags if tags is not None and tags.strip() else None
 
     async def _record_source(
@@ -1099,7 +1096,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
                     first_clear_rooms = () if stats is None else tuple(stats.room_order)
             except ValueError as error:
                 enders_blender_save = None
-                self.notify(str(error), severity='warning')
+                self.notify(format_error(error), severity='warning', markup=False)
 
         def save_draft_route(route: routes.MapRoute) -> None:
             if editor is not None and editor in self.screen_stack:
@@ -1120,6 +1117,7 @@ class MapBrowserApp(RefreshableCssApp[None]):
                 initial_mode=initial_mode,
                 title=map_names.display_name(level, side, self._dialogs, self._dialog_lang),
                 dialogs=self._dialogs,
+                lang=self._dialog_lang,
                 level_side=(level, side),
                 routable_maps=self._routable_maps if editor is None else None,
                 classification_rules=classification_rules,
@@ -1184,9 +1182,12 @@ async def browse_maps(
     sheet_source: str | None = None,
     *,
     diagnostics: tuple[str, ...] = (),
+    settings: PistSettings | None = None,
 ) -> None:
-    """Run one exclusive record-writing browser; settings require a supplied store."""
+    """Prepare local stores and any missing settings under the record writer lock."""
     with record_writer_lock():
+        if settings is None:
+            settings = settings_store.load() if settings_store is not None else _DEFAULT_SETTINGS
         collab_lobby_store = CollabLobbyOverrideStore(
             can_write_shared=SHARED_COLLAB_LOBBIES_WRITABLE
         )
@@ -1202,6 +1203,7 @@ async def browse_maps(
             await MapBrowserApp(
                 campaign_catalog,
                 diagnostics=diagnostics,
+                settings=settings,
                 settings_store=settings_store,
                 save_reader=save_reader,
                 save_slot=save_slot,
@@ -1211,4 +1213,5 @@ async def browse_maps(
                 sheet_source=sheet_source,
                 collab_lobby_overrides=collab_lobby_store.load(),
                 collab_lobby_store=collab_lobby_store,
+                data_stores=DataStores(),
             ).run_async()

@@ -8,7 +8,7 @@ from berries.game.saves.errors import BadProgressSave
 
 if TYPE_CHECKING:
     from berries.game.saves.progress.campaign import CampaignProgress
-    from berries.game.saves.progress.views import VanillaProgressView
+    from berries.game.saves.progress.views import AnyCampaignProgress, VanillaProgressView
 
     from .campaign_members import CampaignMembers
     from .level_members import LevelMembers
@@ -97,9 +97,7 @@ class LevelIndexState:
                 levels[sid] = members
         return levels
 
-    def prepare_rebind(
-        self, owner: CampaignProgress | VanillaProgressView, replacement: LevelMembers
-    ) -> IndexDelta:
+    def prepare_rebind(self, owner: AnyCampaignProgress, replacement: LevelMembers) -> IndexDelta:
         # A shallow campaign copy can share members without belonging to this index.
         if owner is not self.campaigns.get(owner.name):
             return IndexDelta()
@@ -149,9 +147,7 @@ class CombinedLevelIndexState(LevelIndexState):
             raise BadProgressSave(f'Duplicate progress SID {sid!r}.')
         return IndexDelta()
 
-    def prepare_rebind(
-        self, owner: CampaignProgress | VanillaProgressView, replacement: LevelMembers
-    ) -> IndexDelta:
+    def prepare_rebind(self, owner: AnyCampaignProgress, replacement: LevelMembers) -> IndexDelta:
         if owner is not self._vanilla:
             return super().prepare_rebind(owner, replacement)
         for sid in replacement:

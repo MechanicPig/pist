@@ -1,7 +1,7 @@
 """Validated XML field groups."""
 
 import math
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import (
     AfterValidator,
@@ -34,13 +34,13 @@ type XmlText = Annotated[
     StrictStr,
     Field(pattern=r'\A[\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\x{10000}-\x{10FFFF}]*\z'),
 ]
-_XML_TEXT_ADAPTER = TypeAdapter(XmlText)
+XML_TEXT_ADAPTER = TypeAdapter(XmlText)
 
 
 def _timer_duration(value: Duration, info: ValidationInfo) -> Duration:
     context = info.context
     if isinstance(context, XmlReadContext) and context.strict:
-        validate_timer_duration(value, path=f'{context.path}.{info.field_name}')
+        validate_timer_duration(value)
     return value
 
 
@@ -70,7 +70,7 @@ def validate_entity_id(value: MapEntityID) -> None:
         or value.entity_id > 2**31 - 1
     ):
         raise ValueError(f'Invalid map entity ID: {value!r}')
-    _ = _XML_TEXT_ADAPTER.validate_python(value.room)
+    _ = XML_TEXT_ADAPTER.validate_python(value.room)
 
 
 def format_entity_id(value: MapEntityID) -> str:
@@ -90,12 +90,6 @@ class XmlFields(XmlModel):
     """Immutable boundary snapshots, unlike editable save domain models."""
 
     model_config = ConfigDict(frozen=True)
-
-
-class EntityItems(XmlFields):
-    values: Annotated[list[XmlEntityID], Xml('EntityID/@Key', encoder=format_entity_id)] = Field(
-        default_factory=list
-    )
 
 
 class StringItems(XmlFields):
@@ -156,8 +150,6 @@ class MapFields(MapFlags):
         for entity_id in self.strawberries:
             validate_entity_id(entity_id)
 
-
-type SideName = Literal['Normal', 'BSide', 'CSide']
 
 SIDE_NAMES = ('Normal', 'BSide', 'CSide')
 SIDES = {name: LevelSide(i) for i, name in enumerate(SIDE_NAMES)}

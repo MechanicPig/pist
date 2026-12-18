@@ -1,7 +1,7 @@
 """Application save projections and explicit recovery using Berries file APIs."""
 
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Self
@@ -16,7 +16,9 @@ from berries.game.saves.paths import mod_save_path, settings_dir
 from berries.game.saves.progress.map import MapProgress
 from berries.game.saves.slot import SaveSlot
 from berries.map_entity_id import MapEntityID
-from pist.timing import Measurement, annotate, timed
+from berries.utils import format_error
+
+from .timing import Measurement, annotate, timed
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,19 +46,43 @@ class MapStats:
         )
 
 
-@dataclass(frozen=True, slots=True)
 class SaveProgress:
-    """An indexed browsing snapshot, not an editable file group or another parser."""
+    """A read-only map index with a per-load cache of failed session lookups."""
 
-    number: int
-    map_stats: Mapping[MapKey, MapStats]
-    current_map: MapKey | None = None
-    collab: CollabUtils2Save | None = field(default=None, repr=False)
-    collab_path: Path | None = field(default=None, repr=False)
-    _failed_sessions: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+    def __init__(
+        self,
+        number: int,
+        map_stats: Mapping[MapKey, MapStats],
+        current_map: MapKey | None = None,
+        collab: CollabUtils2Save | None = None,
+        collab_path: Path | None = None,
+    ) -> None:
+        self._number = number
+        self._map_stats = MappingProxyType(dict(map_stats))
+        self._current_map = current_map
+        self._collab = collab
+        self._collab_path = collab_path
+        self._failed_sessions: set[str] = set()
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, 'map_stats', MappingProxyType(dict(self.map_stats)))
+    @property
+    def number(self) -> int:
+        return self._number
+
+    @property
+    def map_stats(self) -> Mapping[MapKey, MapStats]:
+        return self._map_stats
+
+    @property
+    def current_map(self) -> MapKey | None:
+        return self._current_map
+
+    @property
+    def collab(self) -> CollabUtils2Save | None:
+        return self._collab
+
+    @property
+    def collab_path(self) -> Path | None:
+        return self._collab_path
 
     def iter_map_stats(self) -> Iterator[tuple[str, LevelSide, MapStats]]:
         for (sid, side), stats in self.map_stats.items():
@@ -81,15 +107,19 @@ class SaveProgress:
             pending = self.collab.sessions.get(sid)
             if pending is None:
                 return False
-            session = pending.get_session(
-                observe_decode=lambda xml_length: Measurement(
-                    'save.collab_session.decode', min_ms=50, xml_length=xml_length
-                )
-            )
+            if pending.has_value:
+                session = pending.value
+            else:
+                with Measurement(
+                    'save.collab_session.decode', min_ms=50, xml_length=len(pending.orig_xml)
+                ):
+                    session = pending.value
+            pending.validate_sid(session)
             return session.in_level and session.side is side
         except ValueError as cause:
             error = ValueError(
-                f'无法读取存档 {self.number} 的保留会话 {sid!r}（{self.collab_path}）：{cause}'
+                f'无法读取存档 {self.number} 的保留会话 {sid!r}（{self.collab_path}）：'
+                f'{format_error(cause)}'
             )
             error.__cause__ = cause
             if on_error is None:
@@ -149,7 +179,7 @@ class SaveProgressReader:
         except OSError as cause:
             raise ValueError(f'无法读取存档 {number}（{self.directory.path}）：{cause}') from cause
         except ValueError as cause:
-            details = '\n'.join((str(cause), *getattr(cause, '__notes__', ())))
+            details = format_error(cause)
             raise ValueError(
                 f'无法读取存档 {number} 的地图进度（{self.directory.path}）：{details}'
             ) from cause
@@ -160,10 +190,10 @@ class SaveProgressReader:
     def load_first_clear(self, number: int) -> EndersBlenderSave | None:
         """Read optional first-clear data only when opening a preview."""
         annotate(slot=number)
-        path = mod_save_path(self.directory.path, number, 'EndersBlender')
         try:
             return SaveSlot(self.directory.path, number).mod(EndersBlenderSave)
         except FileNotFoundError:
             return None
         except OSError as cause:
+            path = mod_save_path(self.directory.path, number, 'EndersBlender')
             raise ValueError(f'无法读取初见数据（{path}）：{cause}') from cause

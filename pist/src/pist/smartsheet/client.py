@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from aiohttp import ClientResponse, ClientSession, ClientTimeout, TCPConnector
 from pydantic import BaseModel
 
+from berries.pydantic_types import JsonObject
 from pist.credentials.store import CredentialStore
 from pist.timing import annotate, count_request, timed_async
 
@@ -152,7 +153,7 @@ class TencentSmartSheetClient:
     async def write_record(
         self,
         snapshot: models.MainSheetSnapshot,
-        values: models.JsonObject,
+        values: JsonObject,
         *,
         record_id: str | None,
     ) -> models.SmartSheetRecord:

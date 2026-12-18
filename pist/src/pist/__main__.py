@@ -13,7 +13,8 @@ lazy from getpass import getpass
 lazy from aiohttp import ClientError
 lazy from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 
-lazy from berries.game.mods import ModScanProgress
+lazy from berries.game.mod_scan import ModScanProgress
+lazy from berries.utils import format_error
 
 from .paths import PIST_DIR
 lazy from .credentials.store import CredentialStore
@@ -344,6 +345,7 @@ async def browse_game_maps(
     game_dir: Path,
     save_slot_number: int | None,
     *,
+    settings: PistSettings,
     settings_store: SettingsStore,
     sheet_client: TencentSmartSheetClient,
     sheet_source: str | None,
@@ -351,11 +353,13 @@ async def browse_game_maps(
     temporary_blacklist_path: Path | None,
     whitelist_full_override: bool,
 ) -> None:
+    dialog_languages = {settings.dialog_lang, 'en'}
     scanner = ModScanner(
         game_dir,
         whitelist_path=whitelist_path,
         temporary_blacklist_path=temporary_blacklist_path,
         whitelist_full_override=whitelist_full_override,
+        dialog_languages=dialog_languages,
     )
     with Progress(
         TextColumn('[progress.description]{task.description}'),
@@ -372,11 +376,11 @@ async def browse_game_maps(
                 completed=progress.completed,
                 total=progress.total,
                 filename='' if progress.path is None else progress.path.name,
-                description='正在读取已禁用 Mod' if progress.disabled else '正在扫描 Mod',
+                description='已跳过禁用 Mod' if progress.disabled else '正在扫描 Mod',
             )
 
-        result = scanner.scan(on_progress=update_progress)
-    catalog_result = result.load_catalog(game_dir)
+        result = scanner.scan(read_disabled_metadata=False, on_progress=update_progress)
+    catalog_result = result.load_catalog(game_dir, dialog_languages=dialog_languages)
     save_reader = SaveProgressReader.from_game_dir(game_dir)
     if save_slot_number is None:
         save_slot_number = next(iter(save_reader.available_numbers()), None)
@@ -384,6 +388,7 @@ async def browse_game_maps(
     await browse_maps(
         catalog_result.catalog,
         diagnostics=catalog_result.diagnostics,
+        settings=settings,
         settings_store=settings_store,
         save_reader=save_reader,
         save_slot=save_slot,
@@ -445,6 +450,7 @@ async def async_main(args: argparse.Namespace) -> None:
         await browse_game_maps(
             default_game_dir(args.game_dir, settings),
             args.save_slot,
+            settings=settings,
             settings_store=settings_store,
             sheet_client=TencentSmartSheetClient(store),
             sheet_source=settings.smartsheet_url,
@@ -472,7 +478,7 @@ def main() -> None:
         with Measurement('pist.command', command=args.command):
             asyncio.run(async_main(args))
     except (ClientError, OSError, RuntimeError, ValueError) as error:
-        print(f'Error: {error}', file=sys.stderr)
+        print(f'Error: {format_error(error)}', file=sys.stderr)
         raise SystemExit(1) from error
 
 

@@ -5,11 +5,13 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from pydantic import ValidationError
 
-from berries.game import mods as backend
+from berries.game import mod_scan as backend
 from berries.game.content import ContentPath
-from berries.game.mods import ModScanProgress, ModScanStage
-from pist.mod_scan import ModScanner, map_sort_key
+from berries.game.mod_scan import ModScanProgress, ModScanStage
+from berries.game.mods import parse_manifest
+from pist.mod_scan import ModScanDiagnostic, ModScanner, map_sort_key
 
 
 def test_display_sort_groups_sides_and_keeps_heart_side_last() -> None:
@@ -25,6 +27,13 @@ def test_display_sort_groups_sides_and_keeps_heart_side_last() -> None:
         )
     ]
     assert sorted(paths, key=map_sort_key) == [paths[i] for i in (3, 4, 2, 1, 0, 5)]
+
+
+def test_display_sort_groups_mixed_everest_markers_by_number_and_name() -> None:
+    stems = ['1A-Alpha', '1H-Alpha', '1-Alpha-C', '1-Beta', '1B-Beta', 'ZZ-HeartSide-X']
+    maps = [ContentPath(f'Maps/Pack/{stem}.bin') for stem in stems]
+    shuffled = [maps[i] for i in (5, 3, 1, 4, 2, 0)]
+    assert sorted(shuffled, key=map_sort_key) == maps
 
 
 def test_display_sort_leaves_the_game_scan_snapshot_intact(
@@ -67,6 +76,21 @@ def test_path_notices_skip_noncanonical_maps_and_preserve_severity(tmp_path: Pat
     assert sum(line.startswith('[info]') for line in report.diagnostics) == 2
     assert report.model_dump(mode='json')['infos'][0]['severity'] == 'info'
     assert len(scanner.scan().infos) == 2
+
+
+def test_scan_diagnostics_keep_notes_when_shortening_validation_errors() -> None:
+    with pytest.raises(ValidationError) as caught:
+        parse_manifest('- Name: Example\n  Version: invalid\n')
+    caught.value.add_note('Check the dependency list.')
+    error = backend.ModScanError(
+        Path('Example.zip'), 'everest.yml', ModScanStage.MANIFEST, caught.value
+    )
+    assert str(error).count('Check the dependency list.') == 1
+    error.add_note('Using dummy metadata.')
+    message = ModScanDiagnostic.from_error(error).message
+    assert 'Version' in message and 'input_value' not in message
+    assert message.count('Check the dependency list.') == 1
+    assert message.count('Using dummy metadata.') == 1
 
 
 def test_application_scan_recovers_formats_diagnostics_and_sorts(tmp_path: Path) -> None:
@@ -130,3 +154,41 @@ def test_application_catalog_composes_scan_and_content_loading_diagnostics(tmp_p
     assert len(catalog.diagnostics) == 2
     assert catalog.diagnostics[0] == report.diagnostics[0]
     assert 'English.txt' in catalog.diagnostics[1]
+
+
+@pytest.mark.parametrize(
+    ('data', 'expected', 'detail'),
+    [(b' \r\n', None, '为空'), (b'One\r\nTwo', 'One\nTwo', '多行')],
+)
+def test_collab_id_warning_reaches_inventory_and_catalog(
+    tmp_path: Path, data: bytes, expected: str | None, detail: str
+) -> None:
+    mods_dir = tmp_path / 'Mods'
+    mods_dir.mkdir()
+    with ZipFile(mods_dir / 'Example.zip', 'w') as output:
+        output.writestr('everest.yaml', '- Name: Example')
+        output.writestr('CollabUtils2CollabID.txt', data)
+        output.writestr('Maps/Example/Map.bin', b'')
+    report = ModScanner(tmp_path).scan()
+    assert report.mods[0].collab_id == expected
+    assert report.mods[0].map_files == (ContentPath('Maps/Example/Map.bin'),)
+    (warning,) = report.warnings
+    assert warning.stage == ModScanStage.COLLAB_ID
+    assert warning.severity == 'warning' and not warning.disabled
+    assert detail in warning.message
+    assert json.loads(report.model_dump_json())['warnings'][0]['stage'] == 'collab_id'
+    (message,) = report.load_catalog(tmp_path).diagnostics
+    assert 'Example.zip/CollabUtils2CollabID.txt' in message
+    assert warning.message in message
+
+
+def test_undecodable_collab_id_only_reports_the_read_failure(tmp_path: Path) -> None:
+    package = tmp_path / 'Mods' / 'Example'
+    package.mkdir(parents=True)
+    (package / 'everest.yaml').write_text('- Name: Example', encoding='utf-8')
+    (package / 'CollabUtils2CollabID.txt').write_bytes(b'\xff')
+    report = ModScanner(tmp_path).scan()
+    assert report.mods[0].collab_id is None
+    (warning,) = report.warnings
+    assert warning.stage == ModScanStage.TEXT
+    assert warning.file_path == 'CollabUtils2CollabID.txt'

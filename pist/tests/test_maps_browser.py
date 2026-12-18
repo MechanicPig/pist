@@ -30,11 +30,12 @@ from berries.entities.rules import EntityRules
 from berries.game import collab as game_collab
 from berries.game.campaigns import CampaignCatalog
 from berries.game.content import ContentPath
-from berries.game.dialog import key_from_map_file
+from berries.game.dialog_keys import map_file_key
 from berries.game.duration import Duration
 from berries.game.everest import Dependency, Version
 from berries.game.levels import (
     Level,
+    LevelRef,
     LevelSide,
     assemble_mod_levels,
     local_sid_for_map_file,
@@ -45,7 +46,8 @@ from berries.game.map_data.binary import (
     parse_map_bin,
 )
 from berries.game.maps import Map, ModMap
-from berries.game.mods import InstalledMod
+from berries.game.mod_scan import ScannedMod
+from berries.game.mods import LocalMod
 from berries.game.saves.files.main import MainSave
 from berries.gamebanana import GameBananaClient, GameBananaSubmission
 from berries.map_entity_id import MapEntityID
@@ -85,7 +87,7 @@ from pist.ui.maps.browser.map_list import MapSideButton, SideMapItem
 from pist.ui.messages import MessageCard, MessagesScreen
 from pist.ui.records.controller import EditorFactory, RecordEditorController
 from pist.ui.records.editor import RECORD_FIELD_ORDER, RecordRefSummary
-from test_support.mod_factory import make_installed_mod
+from test_support.mod_factory import make_scanned_mod
 from test_support.save_docs import normal_save_xml
 from test_support.saves import MemorySaveReader, make_save_progress
 
@@ -103,17 +105,10 @@ def test_map_save_stats_uses_game_timer_format(milliseconds: int, display: str) 
     )
 
 
-type LevelSelection = tuple[Level, LevelSide]
-
-
-@pytest.fixture(autouse=True)
-def isolated_browser_stores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep presentation tests on real SQLite stores without touching personal data."""
-
-    def create_stores() -> DataStores:
-        return DataStores(tmp_path / 'browser.sqlite3')
-
-    monkeypatch.setattr('pist.ui.maps.browser.app.DataStores', create_stores)
+@pytest.fixture
+def browser_stores(tmp_path: Path) -> DataStores:
+    """Give each direct browser invocation an isolated set of real stores."""
+    return DataStores(tmp_path / 'browser.sqlite3')
 
 
 async def _wait_for_save_switch(app: browser.MapBrowserApp) -> None:
@@ -187,9 +182,7 @@ def test_route_save_refreshes_open_record_room_count_without_losing_edits(
     expected: int | None,
 ) -> None:
     info = ContentPath('Maps/Example/Map.bin')
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
+    mod = make_scanned_mod(
         path=tmp_path / 'Example',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -270,9 +263,7 @@ def test_first_clear_records_are_loaded_or_warn_without_blocking_preview(
     )
     reader = SaveProgressReader(tmp_path)
     info = ContentPath('Maps/Example/Map.bin')
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
+    mod = make_scanned_mod(
         path=tmp_path / 'Example',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -308,6 +299,16 @@ def test_first_clear_records_are_loaded_or_warn_without_blocking_preview(
             await pilot.pause()
             assert opened
             assert app.diagnostic_count == (0 if valid else 1)
+            if not valid:
+                await pilot.press('f2')
+                screen = await _wait_for_screen(
+                    app, MessagesScreen, ready='#runtime-message-list MessageCard'
+                )
+                message = screen.query_one(MessageCard).text
+                assert (
+                    'Example/Map' in message and 'mapDict_roomStat_firstClear_roomOrder' in message
+                )
+                assert message.count('0-modsave-EndersBlender.celeste') == 1
 
     asyncio.run(run())
 
@@ -321,9 +322,7 @@ def test_navigation_retains_real_target_decode_warning(
     (target_dir / 'Target.bin').write_bytes(
         b'\x0bCELESTE MAP\x01\xff' + pack('<H', 1) + b'\x03Map' + pack('<HBH', 0, 0, 0)
     )
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
+    mod = make_scanned_mod(
         path=mod_path,
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -387,9 +386,7 @@ def test_navigation_retains_real_target_decode_warning(
 def test_map_decode_warnings_are_retained_without_swallowing_other_warnings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
+    mod = make_scanned_mod(
         path=str(tmp_path / 'Example'),
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -469,7 +466,7 @@ def test_new_collected_variant_is_available_for_audit_before_refresh(
 
         monkeypatch.setattr(audit, 'collect_entities', fail_collection)
     entity = MapElement('strawberry', {'id': 509, 'moon': True, 'delay': 0.29999998211860657}, ())
-    room = MapElement('level', {'name': 'room'}, (MapElement('entities', {}, (entity,)),))
+    room = MapElement('level', {'name': 'lvl_room:cp'}, (MapElement('entities', {}, (entity,)),))
     map_data = MapData(
         'Example/Map',
         MapElement(
@@ -488,9 +485,7 @@ def test_new_collected_variant_is_available_for_audit_before_refresh(
     )
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path=str(tmp_path / 'Example.zip'),
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -539,7 +534,9 @@ def test_new_collected_variant_is_available_for_audit_before_refresh(
             assert variant.attrs['delay'] == 0.29999998211860657
             occurrences = audit.occurrences('strawberry')
             assert any(
-                item.entity_id == 509 and item.source.mod_file == str(tmp_path / 'Example.zip')
+                item.entity_id == 509
+                and item.room == 'lvl_room:cp'
+                and item.source.mod_file == str(tmp_path / 'Example.zip')
                 for item in occurrences
             )
             occurrences_before = audit.occurrences('strawberry')
@@ -595,9 +592,7 @@ def test_record_editor_retains_warning_for_duplicate_map_entity_ids(
         'pist.records.entities.config.load_entity_rule_layers', lambda **kwargs: rules
     )
     source = MapEntityRecordSource(map_data, frozenset())
-    mod = make_installed_mod(
-        source='directory',
-        filename='Test',
+    mod = make_scanned_mod(
         path=tmp_path / 'Test',
         metadata_name='Test',
         metadata_version='1.0.0',
@@ -632,8 +627,8 @@ def test_record_editor_retains_warning_for_duplicate_map_entity_ids(
     asyncio.run(check())
 
 
-def _map_ref(mod: InstalledMod, map_info: ContentPath) -> tuple[Level, LevelSide]:
-    loaded_map = ModMap(map_info, mod)
+def _map_ref(mod: ScannedMod, map_info: ContentPath) -> LevelRef:
+    loaded_map = ModMap(map_info, mod.mod)
     level = Level(
         sid=local_sid_for_map_file(map_info),
         maps=(loaded_map,),
@@ -641,11 +636,11 @@ def _map_ref(mod: InstalledMod, map_info: ContentPath) -> tuple[Level, LevelSide
     return level, LevelSide.A
 
 
-def _map_infos(maps: Iterable[tuple[Level, LevelSide]]) -> tuple[ContentPath, ...]:
+def _map_infos(maps: Iterable[LevelRef]) -> tuple[ContentPath, ...]:
     return tuple(level[side].file_path for level, side in maps)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass
 class StubMapEntityStats:
     record_values: RecordValues
     select_conflicts: tuple[object, ...] = ()
@@ -668,13 +663,13 @@ class StubMapEntityStats:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass
 class StubMapEntityRecordReview:
     stats: StubMapEntityStats
     collected_issues: tuple[CollectedEntityReviewIssue, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass
 class StubMapEntityRecordSource:
     load_review: Callable[[], StubMapEntityRecordReview]
     variant_review_loaders: list[VariantReviewLoader] = field(default_factory=list)
@@ -713,18 +708,16 @@ def write_map_with_icon(path: Path, icon: str) -> None:
     path.write_bytes(data)
 
 
-def test_browser_consolidates_startup_warnings_behind_a_summary_button() -> None:
-    visible = make_installed_mod(
-        source='zip',
-        filename='Visible.zip',
+def test_browser_consolidates_startup_warnings_behind_a_summary_button(
+    browser_stores: DataStores,
+) -> None:
+    visible = make_scanned_mod(
         path='C:/Celeste/Mods/Visible.zip',
         metadata_name='Visible',
         metadata_version='1.0.0',
         maps=[ContentPath('Maps/Visible/Map.bin')],
     )
-    unavailable = make_installed_mod(
-        source='zip',
-        filename='Unavailable.zip',
+    unavailable = make_scanned_mod(
         path='C:/Celeste/Mods/Unavailable.zip',
         metadata_name='Unavailable',
         metadata_version='1.0.0',
@@ -738,7 +731,9 @@ def test_browser_consolidates_startup_warnings_behind_a_summary_button() -> None
             "Mod 扫描 Broken.zip/Dialog/English.txt：无法解码文本 [type=string_type, input_value='1', input_type=str]",
         ),
     )
-    app = browser.MapBrowserApp(loaded.catalog, diagnostics=loaded.diagnostics)
+    app = browser.MapBrowserApp(
+        loaded.catalog, data_stores=browser_stores, diagnostics=loaded.diagnostics
+    )
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -766,7 +761,9 @@ def test_browser_consolidates_startup_warnings_behind_a_summary_button() -> None
     asyncio.run(check())
 
 
-def test_browser_displays_info_and_warning_path_notices(tmp_path: Path) -> None:
+def test_browser_displays_info_and_warning_path_notices(
+    browser_stores: DataStores, tmp_path: Path
+) -> None:
     mods_dir = tmp_path / 'Mods'
     mods_dir.mkdir()
     with ZipFile(mods_dir / 'Example.zip', 'w') as archive:
@@ -775,7 +772,9 @@ def test_browser_displays_info_and_warning_path_notices(tmp_path: Path) -> None:
         archive.writestr('Maps/./Ignored.bin', b'ignored')
         archive.writestr('Maps/Example//A.bin', b'ignored')
     loaded = ModScanner(tmp_path).scan().load_catalog(tmp_path)
-    app = browser.MapBrowserApp(loaded.catalog, diagnostics=loaded.diagnostics)
+    app = browser.MapBrowserApp(
+        loaded.catalog, data_stores=browser_stores, diagnostics=loaded.diagnostics
+    )
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -797,9 +796,7 @@ def test_browser_retains_warning_when_accessing_uninstalled_mod(
 ) -> None:
     mod_path = tmp_path / 'Removed.zip'
     map_info = ContentPath('Maps/Removed/Map.bin')
-    mod = make_installed_mod(
-        source='zip',
-        filename=mod_path.name,
+    mod = make_scanned_mod(
         path=mod_path,
         metadata_name='Removed',
         metadata_version=None,
@@ -851,18 +848,20 @@ def test_ref_summary_normalizes_all_whitespace() -> None:
     ],
 )
 def test_dialog_author_path_heuristic_excludes_lobbies_and_gyms(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, use_dialog: bool
+    browser_stores: DataStores,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    use_dialog: bool,
 ) -> None:
     map_file = ContentPath(path)
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
+    mod = make_scanned_mod(
         path=tmp_path / 'Example',
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='ExampleCollab',
         maps=[map_file],
-        dialogs={'en': {f'{key_from_map_file(map_file)}_author': 'Dialog Author'}},
+        dialogs={'en': {f'{map_file_key(map_file)}_author': 'Dialog Author'}},
     )
     level, side = _map_ref(mod, map_file)
     submission = GameBananaSubmission.model_validate(
@@ -887,6 +886,7 @@ def test_dialog_author_path_heuristic_excludes_lobbies_and_gyms(
     )
     app = browser.MapBrowserApp(
         make_campaign_catalog(mods=[mod], game_dir=tmp_path),
+        data_stores=browser_stores,
         save_slot=make_save_progress(0, {(level.sid, side): MapStats(Duration.from_seconds(1), 1)}),
         gamebanana_client=Client(),
     )
@@ -908,12 +908,10 @@ def test_dialog_author_path_heuristic_excludes_lobbies_and_gyms(
 
 
 def test_record_ref_and_collab_tags_are_shown_in_their_own_fields(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    browser_stores: DataStores, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     map_info = ContentPath('Maps/Example/Map.bin')
-    collab_mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    collab_mod = make_scanned_mod(
         path='C:/Celeste/Mods/Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -944,6 +942,7 @@ def test_record_ref_and_collab_tags_are_shown_in_their_own_fields(
     )
     app = browser.MapBrowserApp(
         make_campaign_catalog(mods=[collab_mod], game_dir=tmp_path),
+        data_stores=browser_stores,
         gamebanana_client=Client(),
         save_slot=make_save_progress(
             0, {('Example/Map', 0): MapStats(Duration.from_seconds(1), 1)}
@@ -972,7 +971,7 @@ def test_record_ref_and_collab_tags_are_shown_in_their_own_fields(
     asyncio.run(check())
 
 
-def test_record_ref_opens_full_text_on_double_click() -> None:
+def test_record_ref_opens_full_text_on_double_click(browser_stores: DataStores) -> None:
     record = MapRecord.model_validate(
         {
             'created_at': '2026-09-04T12:00:00Z',
@@ -984,7 +983,7 @@ def test_record_ref_opens_full_text_on_double_click() -> None:
             'save_slot': 0,
         }
     )
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[]))
+    app = browser.MapBrowserApp(make_campaign_catalog(mods=[]), data_stores=browser_stores)
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -997,7 +996,7 @@ def test_record_ref_opens_full_text_on_double_click() -> None:
     asyncio.run(check())
 
 
-def test_record_author_value_reopens_its_source_selector() -> None:
+def test_record_author_value_reopens_its_source_selector(browser_stores: DataStores) -> None:
     record = MapRecord.model_validate(
         {
             'created_at': '2026-09-04T12:00:00Z',
@@ -1018,7 +1017,7 @@ def test_record_author_value_reopens_its_source_selector() -> None:
             'credits': [{'groupName': 'Creator', 'authors': [{'name': 'Alice'}]}],
         }
     )
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[]))
+    app = browser.MapBrowserApp(make_campaign_catalog(mods=[]), data_stores=browser_stores)
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -1036,7 +1035,7 @@ def test_record_author_value_reopens_its_source_selector() -> None:
     asyncio.run(check())
 
 
-def test_record_main_room_field_opens_route_editor() -> None:
+def test_record_main_room_field_opens_route_editor(browser_stores: DataStores) -> None:
     record = MapRecord.model_validate(
         {
             'created_at': '2026-09-04T12:00:00Z',
@@ -1052,7 +1051,7 @@ def test_record_main_room_field_opens_route_editor() -> None:
     opened: list[None] = []
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test() as pilot:
             app.push_screen(
                 browser.RecordEditorScreen(record, edit_route=lambda: opened.append(None))
@@ -1080,7 +1079,7 @@ def test_record_main_room_field_opens_route_editor() -> None:
     assert opened == [None]
 
 
-def test_record_confirmation_prefills_saved_manual_values() -> None:
+def test_record_confirmation_prefills_saved_manual_values(browser_stores: DataStores) -> None:
     record = MapRecord.model_validate(
         {
             'created_at': '2026-09-04T12:00:00Z',
@@ -1102,7 +1101,7 @@ def test_record_confirmation_prefills_saved_manual_values() -> None:
         ManualRecordField('评分', 2),
         ManualRecordField('备注', 1),
     )
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[]))
+    app = browser.MapBrowserApp(make_campaign_catalog(mods=[]), data_stores=browser_stores)
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -1120,31 +1119,27 @@ def test_record_confirmation_prefills_saved_manual_values() -> None:
     asyncio.run(check())
 
 
-def test_campaign_list_contains_one_item_per_campaign() -> None:
+def test_campaign_list_contains_one_item_per_campaign(browser_stores: DataStores) -> None:
     campaign_catalog = make_campaign_catalog(mods=[])
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test():
             assert list(app.query_one(browser.CampaignList).query(browser.CampaignItem)) == []
 
     asyncio.run(check())
 
 
-def test_campaign_list_merges_maps_from_multiple_mod_sources() -> None:
+def test_campaign_list_merges_maps_from_multiple_mod_sources(browser_stores: DataStores) -> None:
     first_map = ContentPath('Maps/Pack/First.bin')
     second_map = ContentPath('Maps/Pack/Second.bin')
-    first = make_installed_mod(
-        source='zip',
-        filename='First.zip',
+    first = make_scanned_mod(
         path='C:/Celeste/Mods/First.zip',
         metadata_name='First',
         metadata_version='1.0.0',
         maps=[first_map],
     )
-    second = make_installed_mod(
-        source='zip',
-        filename='Second.zip',
+    second = make_scanned_mod(
         path='C:/Celeste/Mods/Second.zip',
         metadata_name='Second',
         metadata_version='1.0.0',
@@ -1153,48 +1148,41 @@ def test_campaign_list_merges_maps_from_multiple_mod_sources() -> None:
     campaign_catalog = make_campaign_catalog(mods=[first, second])
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test():
             assert len(app.query_one(browser.CampaignList).query(browser.CampaignItem)) == 1
             active_maps = [item.map for item in app.query(browser.MapItem)]
             assert all(isinstance(active_map, ModMap) for active_map in active_maps)
-            assert [
-                active_map.mod for active_map in active_maps if isinstance(active_map, ModMap)
-            ] == [
-                first,
-                second,
-            ]
+            assert [campaign_catalog.mod_for(asset) for asset in active_maps] == [first, second]
 
     asyncio.run(check())
 
 
-def test_browser_groups_helper_hidden_campaigns_in_a_collapsible() -> None:
+def test_browser_groups_helper_hidden_campaigns_in_a_collapsible(
+    browser_stores: DataStores,
+) -> None:
     helper_map = ContentPath('Maps/Helper/Test.bin')
     visible_map = ContentPath('Maps/Visible/Map.bin')
-    helper = make_installed_mod(
-        source='zip',
-        filename='Helper.zip',
+    helper = make_scanned_mod(
         path='C:/Celeste/Mods/Helper.zip',
         metadata_name='AltSidesHelper',
         metadata_version='1.0.0',
         maps=[helper_map],
     )
-    visible = make_installed_mod(
-        source='zip',
-        filename='Visible.zip',
+    visible = make_scanned_mod(
         path='C:/Celeste/Mods/Visible.zip',
         metadata_name='Visible',
         metadata_version='1.0.0',
         maps=[visible_map],
     )
-    hider = make_installed_mod(
-        source='zip',
-        filename='HelperTestMapHider.zip',
+    hider = make_scanned_mod(
         path='C:/Celeste/Mods/HelperTestMapHider.zip',
         metadata_name='HelperTestMapHider',
         metadata_version='1.0.0',
     )
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[helper, visible, hider]))
+    app = browser.MapBrowserApp(
+        make_campaign_catalog(mods=[helper, visible, hider]), data_stores=browser_stores
+    )
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -1243,24 +1231,22 @@ def test_browser_groups_helper_hidden_campaigns_in_a_collapsible() -> None:
     asyncio.run(check())
 
 
-def test_browser_keeps_an_only_hidden_campaign_browsable() -> None:
+def test_browser_keeps_an_only_hidden_campaign_browsable(browser_stores: DataStores) -> None:
     helper_map = ContentPath('Maps/Helper/Test.bin')
-    helper = make_installed_mod(
-        source='zip',
-        filename='Helper.zip',
+    helper = make_scanned_mod(
         path='C:/Celeste/Mods/Helper.zip',
         metadata_name='AltSidesHelper',
         metadata_version='1.0.0',
         maps=[helper_map],
     )
-    hider = make_installed_mod(
-        source='zip',
-        filename='HelperTestMapHider.zip',
+    hider = make_scanned_mod(
         path='C:/Celeste/Mods/HelperTestMapHider.zip',
         metadata_name='HelperTestMapHider',
         metadata_version='1.0.0',
     )
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[helper, hider]))
+    app = browser.MapBrowserApp(
+        make_campaign_catalog(mods=[helper, hider]), data_stores=browser_stores
+    )
 
     async def check() -> None:
         async with app.run_test():
@@ -1272,27 +1258,27 @@ def test_browser_keeps_an_only_hidden_campaign_browsable() -> None:
     asyncio.run(check())
 
 
-def test_browser_renders_hidden_collab_group_as_its_direct_map_list() -> None:
+def test_browser_renders_hidden_collab_group_as_its_direct_map_list(
+    browser_stores: DataStores,
+) -> None:
     lobby = ContentPath('Maps/Example/0-Lobbies/1-Maps.bin')
     visible_map = ContentPath('Maps/Example/1-Maps/Visible.bin')
     hidden_map = ContentPath('Maps/Example/1-Submissions/Hidden.bin')
-    collab = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    collab = make_scanned_mod(
         path='C:/Celeste/Mods/Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='Example',
         maps=[lobby, visible_map, hidden_map],
     )
-    collab_utils = make_installed_mod(
-        source='zip',
-        filename='CollabUtils2.zip',
+    collab_utils = make_scanned_mod(
         path='C:/Celeste/Mods/CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
     )
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[collab, collab_utils]))
+    app = browser.MapBrowserApp(
+        make_campaign_catalog(mods=[collab, collab_utils]), data_stores=browser_stores
+    )
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -1329,34 +1315,32 @@ def test_browser_renders_hidden_collab_group_as_its_direct_map_list() -> None:
     asyncio.run(check())
 
 
-def test_browser_selects_a_visible_campaign_before_hidden_campaigns() -> None:
+def test_browser_selects_a_visible_campaign_before_hidden_campaigns(
+    browser_stores: DataStores,
+) -> None:
     helper_map = ContentPath('Maps/Helper/Test.bin')
     visible_map = ContentPath('Maps/Visible/Map.bin')
-    helper = make_installed_mod(
-        source='zip',
-        filename='Helper.zip',
+    helper = make_scanned_mod(
         path='C:/Celeste/Mods/Helper.zip',
         metadata_name='AltSidesHelper',
         metadata_version='1.0.0',
         maps=[helper_map],
     )
-    visible = make_installed_mod(
-        source='zip',
-        filename='Visible.zip',
+    visible = make_scanned_mod(
         path='C:/Celeste/Mods/Visible.zip',
         metadata_name='Visible',
         metadata_version='1.0.0',
         maps=[visible_map],
     )
-    hider = make_installed_mod(
-        source='zip',
-        filename='HelperTestMapHider.zip',
+    hider = make_scanned_mod(
         path='C:/Celeste/Mods/HelperTestMapHider.zip',
         metadata_name='HelperTestMapHider',
         metadata_version='1.0.0',
     )
 
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[helper, visible, hider]))
+    app = browser.MapBrowserApp(
+        make_campaign_catalog(mods=[helper, visible, hider]), data_stores=browser_stores
+    )
 
     async def check() -> None:
         async with app.run_test():
@@ -1365,14 +1349,14 @@ def test_browser_selects_a_visible_campaign_before_hidden_campaigns() -> None:
     asyncio.run(check())
 
 
-def test_browser_separates_vanilla_and_ungrouped_mod_maps(tmp_path: Path) -> None:
+def test_browser_separates_vanilla_and_ungrouped_mod_maps(
+    browser_stores: DataStores, tmp_path: Path
+) -> None:
     content_maps = tmp_path / 'Content' / 'Maps'
     content_maps.mkdir(parents=True)
     (content_maps / '0-Intro.bin').touch()
     loose_map = ContentPath('Maps/Loose.bin')
-    loose_mod = make_installed_mod(
-        source='zip',
-        filename='Loose.zip',
+    loose_mod = make_scanned_mod(
         path='C:/Celeste/Mods/Loose.zip',
         metadata_name='Loose',
         metadata_version='1.0.0',
@@ -1380,7 +1364,7 @@ def test_browser_separates_vanilla_and_ungrouped_mod_maps(tmp_path: Path) -> Non
     )
     campaign_catalog = make_campaign_catalog(mods=[loose_mod], game_dir=tmp_path)
 
-    app = browser.MapBrowserApp(campaign_catalog)
+    app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
 
     async def check() -> None:
         async with app.run_test():
@@ -1405,9 +1389,7 @@ def test_collab_campaign_expands_lobby_from_journal_reference(
     gym = ContentPath('Maps/Example/0-Gyms/1-Easy.bin')
     easy_map = ContentPath('Maps/Example/1-Easy/Map.bin')
     hard_map = ContentPath('Maps/Example/2-Hard/Map.bin')
-    mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    mod = make_scanned_mod(
         path='C:/Celeste/Mods/Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -1415,9 +1397,7 @@ def test_collab_campaign_expands_lobby_from_journal_reference(
         dialogs={'en': {'Example_Easy': 'Easy', 'Example_Hard': 'Hard'}},
         maps=[prologue, lobby, gym, easy_map, hard_map],
     )
-    collab_utils = make_installed_mod(
-        source='zip',
-        filename='CollabUtils2.zip',
+    collab_utils = make_scanned_mod(
         path='C:/Celeste/Mods/CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -1581,18 +1561,14 @@ def test_collab_lobby_override_replaces_journal_lookup(
     lobby = ContentPath('Maps/Example/0-Lobbies/1-Easy.bin')
     automatic_map = ContentPath('Maps/Example/1-Easy/Map.bin')
     configured_map = ContentPath('Maps/Example/2-Hard/Map.bin')
-    mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    mod = make_scanned_mod(
         path=str(tmp_path / 'Example.zip'),
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='Example',
         maps=[lobby, automatic_map, configured_map],
     )
-    collab_utils = make_installed_mod(
-        source='zip',
-        filename='CollabUtils2.zip',
+    collab_utils = make_scanned_mod(
         path=str(tmp_path / 'CollabUtils2.zip'),
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -1638,26 +1614,20 @@ def test_collab_lobby_orders_journal_maps_from_multiple_source_mods(
     lobby = ContentPath('Maps/Example/0-Lobbies/1-Easy.bin')
     base_map = ContentPath('Maps/Example/1-Easy/Base.bin')
     addon_map = ContentPath('Maps/Example/1-Easy/Addon.bin')
-    base_mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    base_mod = make_scanned_mod(
         path=str(tmp_path / 'Example.zip'),
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='Example',
         maps=[lobby, base_map],
     )
-    addon_mod = make_installed_mod(
-        source='zip',
-        filename='ExampleAddon.zip',
+    addon_mod = make_scanned_mod(
         path=str(tmp_path / 'ExampleAddon.zip'),
         metadata_name='ExampleAddon',
         metadata_version='1.0.0',
         maps=[addon_map],
     )
-    collab_utils = make_installed_mod(
-        source='zip',
-        filename='CollabUtils2.zip',
+    collab_utils = make_scanned_mod(
         path=str(tmp_path / 'CollabUtils2.zip'),
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -1676,11 +1646,12 @@ def test_collab_lobby_orders_journal_maps_from_multiple_source_mods(
     )
     icon_calls: list[tuple[str, tuple[str, ...]]] = []
 
-    def fingerprint(mod: InstalledMod, maps: tuple[ContentPath, ...]) -> str:
+    def fingerprint(mod: LocalMod, maps: tuple[ContentPath, ...]) -> str:
+        assert mod is base_mod.mod or mod is addon_mod.mod
         return f'{mod.path}:{",".join(map_info.as_posix() for map_info in maps)}'
 
     def iter_icons(
-        mod: InstalledMod,
+        mod: LocalMod,
         maps: tuple[ContentPath, ...],
         *,
         on_warning: Callable[[ContentPath, MapStringDecodeWarning], None] | None = None,
@@ -1742,18 +1713,14 @@ def test_collab_lobby_sides_resolve_their_own_journal_refs(
     lobby_b = ContentPath('Maps/Example/0-Lobbies/1-Easy-B.bin')
     easy_map = ContentPath('Maps/Example/1-Easy/Map.bin')
     hard_map = ContentPath('Maps/Example/2-Hard/Map.bin')
-    mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    mod = make_scanned_mod(
         path='C:/Celeste/Mods/Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='Example',
         maps=[lobby_a, lobby_b, easy_map, hard_map],
     )
-    collab_utils = make_installed_mod(
-        source='zip',
-        filename='CollabUtils2.zip',
+    collab_utils = make_scanned_mod(
         path='C:/Celeste/Mods/CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -1818,24 +1785,24 @@ def test_collab_lobby_sides_resolve_their_own_journal_refs(
     asyncio.run(check())
 
 
-def test_campaign_detail_exposes_only_overrides_of_its_active_maps() -> None:
-    first = make_installed_mod(
-        source='zip',
-        filename='First.zip',
+def test_campaign_detail_exposes_only_overrides_of_its_active_maps(
+    browser_stores: DataStores,
+) -> None:
+    first = make_scanned_mod(
         path='C:/Celeste/Mods/First.zip',
         metadata_name='First',
         metadata_version='1.0.0',
         maps=[ContentPath('Maps/Pack/Map.bin')],
     )
-    second = make_installed_mod(
-        source='zip',
-        filename='Second.zip',
+    second = make_scanned_mod(
         path='C:/Celeste/Mods/Second.zip',
         metadata_name='Second',
         metadata_version='1.0.0',
         maps=[ContentPath('Maps/Pack/Map.bin')],
     )
-    app = browser.MapBrowserApp(make_campaign_catalog(mods=[first, second]))
+    app = browser.MapBrowserApp(
+        make_campaign_catalog(mods=[first, second]), data_stores=browser_stores
+    )
 
     async def check() -> None:
         async with app.run_test() as pilot:
@@ -1845,13 +1812,11 @@ def test_campaign_detail_exposes_only_overrides_of_its_active_maps() -> None:
     asyncio.run(check())
 
 
-def test_detail_pane_scrolls_with_shortcut() -> None:
+def test_detail_pane_scrolls_with_shortcut(browser_stores: DataStores) -> None:
     maps = [ContentPath(f'Maps/Test/{i}.bin') for i in range(100)]
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -1861,7 +1826,7 @@ def test_detail_pane_scrolls_with_shortcut() -> None:
     )
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test(size=(80, 24)) as pilot:
             detail_scroll = app.query_one(f'#{browser.DETAIL_SCROLL_ID}', VerticalScroll)
             await pilot.press('j')
@@ -1870,7 +1835,9 @@ def test_detail_pane_scrolls_with_shortcut() -> None:
     asyncio.run(check())
 
 
-def test_save_slot_shortcuts_redraw_selected_slot(tmp_path: Path) -> None:
+def test_save_slot_shortcuts_redraw_selected_slot(
+    browser_stores: DataStores, tmp_path: Path
+) -> None:
     saves_dir = tmp_path / 'Celeste' / 'Saves'
     saves_dir.mkdir(parents=True)
     for number in (0, 2):
@@ -1878,9 +1845,7 @@ def test_save_slot_shortcuts_redraw_selected_slot(tmp_path: Path) -> None:
     reader = SaveProgressReader(saves_dir)
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -1890,7 +1855,12 @@ def test_save_slot_shortcuts_redraw_selected_slot(tmp_path: Path) -> None:
     )
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog, save_reader=reader, save_slot=reader.load(0))
+        app = browser.MapBrowserApp(
+            campaign_catalog,
+            data_stores=browser_stores,
+            save_reader=reader,
+            save_slot=reader.load(0),
+        )
         async with app.run_test() as pilot:
             map_list = app.query_one(browser.MapList)
             await pilot.press(']')
@@ -1904,7 +1874,9 @@ def test_save_slot_shortcuts_redraw_selected_slot(tmp_path: Path) -> None:
     asyncio.run(check())
 
 
-def test_save_slot_switch_keeps_selected_campaign_list(tmp_path: Path) -> None:
+def test_save_slot_switch_keeps_selected_campaign_list(
+    browser_stores: DataStores, tmp_path: Path
+) -> None:
     saves_dir = tmp_path / 'Celeste' / 'Saves'
     saves_dir.mkdir(parents=True)
     for number in (0, 1):
@@ -1913,9 +1885,7 @@ def test_save_slot_switch_keeps_selected_campaign_list(tmp_path: Path) -> None:
     map_info = ContentPath('Maps/Test/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -1925,7 +1895,12 @@ def test_save_slot_switch_keeps_selected_campaign_list(tmp_path: Path) -> None:
     )
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog, save_reader=reader, save_slot=reader.load(0))
+        app = browser.MapBrowserApp(
+            campaign_catalog,
+            data_stores=browser_stores,
+            save_reader=reader,
+            save_slot=reader.load(0),
+        )
         async with app.run_test() as pilot:
             map_list = app.query_one(browser.MapList)
             await pilot.press(']')
@@ -1970,9 +1945,7 @@ def test_save_slot_burst_shows_target_and_loading_without_old_statistics(
     monkeypatch.setattr(reader, 'load', read)
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -2022,15 +1995,15 @@ def test_save_slot_burst_shows_target_and_loading_without_old_statistics(
     asyncio.run(check())
 
 
-def test_ordinary_campaign_maps_keep_path_order_when_switching_save_slots() -> None:
+def test_ordinary_campaign_maps_keep_path_order_when_switching_save_slots(
+    browser_stores: DataStores,
+) -> None:
     first = ContentPath('Maps/Test/First.bin')
     second = ContentPath('Maps/Test/Second.bin')
     third = ContentPath('Maps/Test/Third.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -2063,6 +2036,7 @@ def test_ordinary_campaign_maps_keep_path_order_when_switching_save_slots() -> N
     async def check() -> None:
         app = browser.MapBrowserApp(
             campaign_catalog,
+            data_stores=browser_stores,
             save_reader=MemorySaveReader(first_slot, second_slot, third_slot),
             save_slot=first_slot,
         )
@@ -2091,15 +2065,15 @@ def test_ordinary_campaign_maps_keep_path_order_when_switching_save_slots() -> N
     asyncio.run(check())
 
 
-def test_save_slot_switch_restores_highlight_when_selected_map_keeps_its_index() -> None:
+def test_save_slot_switch_restores_highlight_when_selected_map_keeps_its_index(
+    browser_stores: DataStores,
+) -> None:
     first = ContentPath('Maps/Test/First.bin')
     second = ContentPath('Maps/Test/Second.bin')
     third = ContentPath('Maps/Test/Third.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -2129,6 +2103,7 @@ def test_save_slot_switch_restores_highlight_when_selected_map_keeps_its_index()
     async def check() -> None:
         app = browser.MapBrowserApp(
             campaign_catalog,
+            data_stores=browser_stores,
             save_reader=MemorySaveReader(first_slot, second_slot),
             save_slot=first_slot,
         )
@@ -2151,15 +2126,15 @@ def test_save_slot_switch_restores_highlight_when_selected_map_keeps_its_index()
     asyncio.run(check())
 
 
-def test_save_slot_switch_preserves_selected_b_side_and_its_save_slot() -> None:
+def test_save_slot_switch_preserves_selected_b_side_and_its_save_slot(
+    browser_stores: DataStores,
+) -> None:
     a_side = ContentPath('Maps/Test/Map.bin')
     b_side = ContentPath('Maps/Test/Map-B.bin')
     other = ContentPath('Maps/Test/Other.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -2183,6 +2158,7 @@ def test_save_slot_switch_preserves_selected_b_side_and_its_save_slot() -> None:
     async def check() -> None:
         app = browser.MapBrowserApp(
             campaign_catalog,
+            data_stores=browser_stores,
             save_reader=MemorySaveReader(first_slot, second_slot),
             save_slot=first_slot,
         )
@@ -2216,9 +2192,7 @@ def test_save_slot_switch_preserves_selected_b_side_and_its_save_slot() -> None:
 def test_incomplete_map_sides_remain_independent_browser_levels(
     sides: tuple[Literal['B', 'C'] | None, ...],
 ) -> None:
-    mod = make_installed_mod(
-        source='zip',
-        filename='Test.zip',
+    mod = make_scanned_mod(
         path='C:/Celeste/Mods/Test.zip',
         metadata_name='Test',
         metadata_version='1.0.0',
@@ -2226,7 +2200,7 @@ def test_incomplete_map_sides_remain_independent_browser_levels(
     loaded_maps = tuple(
         ModMap(
             ContentPath(f'Maps/Test/Map{("-" + side) if side else ""}.bin'),
-            mod,
+            mod.mod,
         )
         for side in sides
     )
@@ -2246,36 +2220,42 @@ def test_incomplete_map_sides_remain_independent_browser_levels(
     asyncio.run(check())
 
 
-def test_complete_a_b_map_sides_share_one_browser_level() -> None:
-    mod = make_installed_mod(
-        source='zip',
-        filename='Test.zip',
+@pytest.mark.parametrize(
+    'stems', [('Map', 'Map-B'), ('1A-ForsakenSite', '1B-ForsakenSite', '1C-ForsakenSite')]
+)
+def test_complete_map_sides_share_one_browser_level_and_save_sid(stems: tuple[str, ...]) -> None:
+    paths = [ContentPath(f'Maps/Test/{stem}.bin') for stem in stems]
+    mod = make_scanned_mod(
         path='C:/Celeste/Mods/Test.zip',
         metadata_name='Test',
         metadata_version='1.0.0',
+        maps=paths,
     )
-    levels = assemble_mod_levels(
-        (
-            ModMap(ContentPath('Maps/Test/Map.bin'), mod),
-            ModMap(ContentPath('Maps/Test/Map-B.bin'), mod),
-        )
+    campaign = make_campaign_catalog(mods=[mod]).campaigns[0]
+    slot = make_save_progress(
+        4,
+        {
+            (f'Test/{stems[0]}', i): MapStats(Duration.from_seconds(60), 10 + i)
+            for i in range(len(stems))
+        },
     )
-    level = levels[0]
 
     app = App[None](css_path=Path(__file__).parents[1] / 'src/pist/ui/styles/maps_browser.tcss')
 
     async def check() -> None:
         async with app.run_test(size=(120, 40)) as pilot:
-            rows = browser.MapList(
-                ((level, side) for side in level.sides), 'en', {}, None, map_names.source_name
-            )
+            rows = browser.MapList(campaign.iter_sides(), 'en', {}, slot, map_names.source_name)
             await app.screen.mount(rows)
             await pilot.pause()
             assert len(rows.map_items) == 1
             item = rows.query_one(SideMapItem)
-            assert item.level is level and item.side is LevelSide.A
-            assert await pilot.click(list(item.query(MapSideButton))[1])
-            assert item.side is LevelSide.B
+            for i, path in enumerate(paths):
+                if i:
+                    assert await pilot.click(list(item.query(MapSideButton))[1])
+                assert item.side is LevelSide(i)
+                assert item.file_path == path
+                stats = item.query_one('.map-item-save-stats', Static)
+                assert f'死亡 {10 + i}' in str(stats.render())
 
     asyncio.run(check())
 
@@ -2287,9 +2267,7 @@ def test_map_selection_requires_right_click_to_write_record(
     map_info = ContentPath('Maps/Example/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -2395,9 +2373,7 @@ def test_collected_entity_rule_review_controls_record_editing(
     map_info = ContentPath('Maps/Example/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -2488,9 +2464,7 @@ def test_refreshing_collected_entity_rules_resumes_record_editing(
     map_info = ContentPath('Maps/Example/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -2559,9 +2533,7 @@ def test_record_includes_saved_main_room_count(
     map_info = ContentPath('Maps/Example/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -2602,6 +2574,41 @@ def test_record_includes_saved_main_room_count(
     }
 
 
+def test_unreadable_route_stops_initial_preview_with_a_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    info = ContentPath('Maps/Example/Map.bin')
+    mod = make_scanned_mod(
+        path=tmp_path / 'Example',
+        metadata_name='Example',
+        metadata_version=None,
+        maps=[info],
+    )
+    stores = DataStores(tmp_path / 'local.sqlite3')
+    stores.routes.path = tmp_path
+    app = browser.MapBrowserApp(
+        make_campaign_catalog(mods=[mod], game_dir=tmp_path), data_stores=stores
+    )
+    layout = MapLayout((MapRoom('room', 0, 0, 8, 8),))
+    monkeypatch.setattr(MapLayout, 'from_map', lambda *_args, **_kwargs: layout)
+
+    async def unexpected_preview(_preview: MapPreview) -> None:
+        pytest.fail('A route read error must not open an empty preview')
+
+    monkeypatch.setattr(MapPreview, 'preview', unexpected_preview)
+
+    async def check() -> None:
+        async with app.run_test() as pilot:
+            app.query_one(browser.MapList).focus()
+            await pilot.press('p')
+            await app.workers.wait_for_complete()
+            await app.action_show_messages()
+            await pilot.pause()
+            assert any(info.as_posix() in card.text for card in app.screen.query(MessageCard))
+
+    asyncio.run(check())
+
+
 @pytest.mark.parametrize('trigger', ('shortcut', 'context_menu'))
 def test_map_preview_starts_in_preview_mode_without_implicit_save(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trigger: str
@@ -2609,9 +2616,7 @@ def test_map_preview_starts_in_preview_mode_without_implicit_save(
     map_info = ContentPath('Maps/Example/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -2734,9 +2739,7 @@ def test_map_selected_in_detail_edits_credit_authors_from_the_record(
     map_info = ContentPath('Maps/Example/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -2808,9 +2811,7 @@ def test_collab_map_edits_multiple_dialog_authors_from_the_record(
     map_info = ContentPath('Maps/Expert/Example.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -2869,7 +2870,9 @@ def test_collab_map_edits_multiple_dialog_authors_from_the_record(
     assert record.authors == ('Robert Jones',)
 
 
-def test_record_confirmation_saves_optional_manual_main_record_values() -> None:
+def test_record_confirmation_saves_optional_manual_main_record_values(
+    browser_stores: DataStores,
+) -> None:
     record = MapRecord.model_validate(
         {
             'created_at': '2026-09-04T12:00:00Z',
@@ -2896,7 +2899,7 @@ def test_record_confirmation_saves_optional_manual_main_record_values() -> None:
     saved: list[MapRecord] = []
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test() as pilot:
             app.push_screen(
                 browser.RecordEditorScreen(record, manual_fields=manual_fields),
@@ -2948,9 +2951,7 @@ def test_map_without_record_does_not_open_record_confirmation(
     map_info = ContentPath('Maps/Example/Map.bin')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Example.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Example.zip',
                 metadata_name='Example',
                 metadata_version='1.0.0',
@@ -3014,7 +3015,17 @@ def test_browser_entries_share_settings_behavior(
 
     monkeypatch.setattr(browser.MapBrowserApp, 'run_async', check)
     if entry == 'app':
-        asyncio.run(check(browser.MapBrowserApp(campaign_catalog, settings_store=store)))
+        settings = store.load() if store is not None else PistSettings()
+        asyncio.run(
+            check(
+                browser.MapBrowserApp(
+                    campaign_catalog,
+                    data_stores=data_stores,
+                    settings=settings,
+                    settings_store=store,
+                )
+            )
+        )
     else:
         asyncio.run(browse_maps(campaign_catalog, settings_store=store))
     assert ran
@@ -3040,12 +3051,19 @@ def test_explicit_settings_override_stored_presentation(tmp_path: Path) -> None:
     assert store.load().theme == 'textual-light'
 
 
-def test_builtin_theme_picker_persists_selection(tmp_path: Path) -> None:
+def test_builtin_theme_picker_persists_selection(
+    browser_stores: DataStores, tmp_path: Path
+) -> None:
     campaign_catalog = make_campaign_catalog(mods=[])
     settings_store = SettingsStore(tmp_path / 'settings.json')
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog, settings_store=settings_store)
+        app = browser.MapBrowserApp(
+            campaign_catalog,
+            data_stores=browser_stores,
+            settings=settings_store.load(),
+            settings_store=settings_store,
+        )
         async with app.run_test() as pilot:
             assert await pilot.click('HeaderIcon')
             await pilot.press('t', 'h', 'e', 'm', 'e', 'enter')
@@ -3060,7 +3078,7 @@ def test_builtin_theme_picker_persists_selection(tmp_path: Path) -> None:
     assert settings_store.load().theme == 'nord'
 
 
-def test_theme_changes_preserve_game_settings(tmp_path: Path) -> None:
+def test_theme_changes_preserve_game_settings(browser_stores: DataStores, tmp_path: Path) -> None:
     campaign_catalog = make_campaign_catalog(mods=[])
     settings_store = SettingsStore(tmp_path / 'settings.json')
     settings_store.save(
@@ -3071,7 +3089,12 @@ def test_theme_changes_preserve_game_settings(tmp_path: Path) -> None:
     )
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog, settings_store=settings_store)
+        app = browser.MapBrowserApp(
+            campaign_catalog,
+            data_stores=browser_stores,
+            settings=settings_store.load(),
+            settings_store=settings_store,
+        )
         async with app.run_test() as pilot:
             app.theme = 'nord'
             await pilot.pause()
@@ -3122,13 +3145,11 @@ def test_page_keys_do_not_switch_save_slots(tmp_path: Path) -> None:
     asyncio.run(check())
 
 
-def test_campaigns_are_top_level_list_entries() -> None:
+def test_campaigns_are_top_level_list_entries(browser_stores: DataStores) -> None:
     maps = [ContentPath('Maps/TestCollab/1-Beginner/Map.bin')]
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='TestCollab.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/TestCollab.zip',
                 metadata_name='TestCollab',
                 metadata_version='1.0.0',
@@ -3139,7 +3160,7 @@ def test_campaigns_are_top_level_list_entries() -> None:
     )
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test() as pilot:
             await pilot.pause(0.1)
             campaign_list = app.query_one(browser.CampaignList)
@@ -3169,9 +3190,7 @@ def test_collab_map_list_orders_maps_and_reuses_cached_icons(
         strict=True,
     ):
         write_map_with_icon(tmp_path / map_info, icon)
-    mod = make_installed_mod(
-        source='directory',
-        filename='Test',
+    mod = make_scanned_mod(
         path=str(tmp_path),
         metadata_name='Test',
         metadata_version=None,
@@ -3280,9 +3299,7 @@ def test_collab_map_order_sorts_icons_per_campaign_before_progress() -> None:
         ContentPath('Maps/Second/WithoutIcon.bin'),
         ContentPath('Maps/Second/WithIcon.bin'),
     )
-    mod = make_installed_mod(
-        source='zip',
-        filename='Collab.zip',
+    mod = make_scanned_mod(
         path='C:/Celeste/Mods/Collab.zip',
         metadata_name='Collab',
         metadata_version=None,
@@ -3324,7 +3341,7 @@ def test_collab_map_order_sorts_icons_per_campaign_before_progress() -> None:
 
 
 def test_collab_map_list_uses_the_latest_save_slot_after_loading_race(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    browser_stores: DataStores, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     maps = [
         ContentPath('Maps/Test/Hard.bin'),
@@ -3336,9 +3353,7 @@ def test_collab_map_list_uses_the_latest_save_slot_after_loading_race(
         strict=True,
     ):
         write_map_with_icon(tmp_path / map_info, icon)
-    mod = make_installed_mod(
-        source='directory',
-        filename='Test',
+    mod = make_scanned_mod(
         path=str(tmp_path),
         metadata_name='Test',
         metadata_version=None,
@@ -3369,6 +3384,7 @@ def test_collab_map_list_uses_the_latest_save_slot_after_loading_race(
     async def check() -> list[str]:
         app = browser.MapBrowserApp(
             campaign_catalog,
+            data_stores=browser_stores,
             save_slot=first_slot,
             save_reader=MemorySaveReader(first_slot, second_slot),
         )
@@ -3391,6 +3407,7 @@ def test_collab_map_list_uses_the_latest_save_slot_after_loading_race(
 
 
 def test_collab_map_list_keeps_selected_side_and_new_slot_stats_when_reordered(
+    browser_stores: DataStores,
     tmp_path: Path,
 ) -> None:
     a_side = ContentPath('Maps/Test/Map.bin')
@@ -3403,9 +3420,7 @@ def test_collab_map_list_keeps_selected_side_and_new_slot_stats_when_reordered(
         strict=True,
     ):
         write_map_with_icon(tmp_path / map_info, icon)
-    mod = make_installed_mod(
-        source='directory',
-        filename='Test',
+    mod = make_scanned_mod(
         path=str(tmp_path),
         metadata_name='Test',
         metadata_version=None,
@@ -3439,6 +3454,7 @@ def test_collab_map_list_keeps_selected_side_and_new_slot_stats_when_reordered(
     async def check() -> None:
         app = browser.MapBrowserApp(
             campaign_catalog,
+            data_stores=browser_stores,
             save_reader=MemorySaveReader(first_slot, second_slot),
             save_slot=first_slot,
         )
@@ -3473,13 +3489,11 @@ def test_collab_map_list_keeps_selected_side_and_new_slot_stats_when_reordered(
     asyncio.run(check())
 
 
-def test_campaign_switch_replaces_the_detail_map_list() -> None:
+def test_campaign_switch_replaces_the_detail_map_list(browser_stores: DataStores) -> None:
     maps = [ContentPath(f'Maps/Test/{name}/Map.bin') for name in ('Prologue', 'Beginner')]
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='zip',
-                filename='Test.zip',
+            make_scanned_mod(
                 path='C:/Celeste/Mods/Test.zip',
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -3489,7 +3503,7 @@ def test_campaign_switch_replaces_the_detail_map_list() -> None:
     )
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test(size=(100, 40)) as pilot:
             campaign_list = app.query_one(browser.CampaignList)
             campaign_list.index = 1
@@ -3501,7 +3515,9 @@ def test_campaign_switch_replaces_the_detail_map_list() -> None:
     asyncio.run(check())
 
 
-def test_campaign_switch_loads_the_new_collab_map_list(tmp_path: Path) -> None:
+def test_campaign_switch_loads_the_new_collab_map_list(
+    browser_stores: DataStores, tmp_path: Path
+) -> None:
     maps = [
         ContentPath('Maps/Normal/Map.bin'),
         ContentPath('Maps/Test/Map.bin'),
@@ -3509,9 +3525,7 @@ def test_campaign_switch_loads_the_new_collab_map_list(tmp_path: Path) -> None:
     write_map_with_icon(tmp_path / maps[1], 'areas/Test/meters/1-easy')
     campaign_catalog = make_campaign_catalog(
         mods=[
-            make_installed_mod(
-                source='directory',
-                filename='Test.zip',
+            make_scanned_mod(
                 path=str(tmp_path),
                 metadata_name='Test',
                 metadata_version='1.0.0',
@@ -3522,7 +3536,7 @@ def test_campaign_switch_loads_the_new_collab_map_list(tmp_path: Path) -> None:
     )
 
     async def check() -> None:
-        app = browser.MapBrowserApp(campaign_catalog)
+        app = browser.MapBrowserApp(campaign_catalog, data_stores=browser_stores)
         async with app.run_test() as pilot:
             campaign_list = app.query_one(browser.CampaignList)
             campaign_list.index = next(
@@ -3543,3 +3557,20 @@ def test_campaign_switch_loads_the_new_collab_map_list(tmp_path: Path) -> None:
             ] == [maps[1]]
 
     asyncio.run(check())
+
+
+def test_direct_map_browser_uses_settings_store_only_for_changes(
+    tmp_path: Path, browser_stores: DataStores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SettingsStore(tmp_path / 'settings.json')
+
+    def unexpected_read() -> PistSettings:
+        pytest.fail('Constructing the app must not read settings')
+
+    monkeypatch.setattr(store, 'load', unexpected_read)
+    app = browser.MapBrowserApp(
+        make_campaign_catalog(mods=[], game_dir=tmp_path),
+        data_stores=browser_stores,
+        settings_store=store,
+    )
+    assert app.theme == PistSettings().theme

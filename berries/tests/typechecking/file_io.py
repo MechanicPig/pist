@@ -9,6 +9,18 @@ from typing import Self, assert_type
 from berries.file_io import read_binary, read_text, write_binary, write_text
 from berries.game.saves.files.main import MainSave
 from berries.text_doc_io import TextDocIOMixin
+from berries.types import AnyFile, BinaryFile, StrPath, TextFile
+
+
+def check_shared_file_types(
+    path: StrPath, text: TextFile, binary: BinaryFile, source: AnyFile
+) -> None:
+    assert_type(read_binary(path), bytes)
+    assert_type(read_binary(binary), bytes)
+    assert_type(read_text(text), str)
+    assert_type(read_text(source), str)
+    read_binary(text)  # pyright: ignore[reportArgumentType]
+    read_binary(b'file.bin')  # pyright: ignore[reportArgumentType]
 
 
 class ReadOnlyDoc(TextDocIOMixin):

@@ -10,6 +10,7 @@ from multidict import CIMultiDict, CIMultiDictProxy
 from sheet_factory import FakeSheet, make_sheet_fields
 from yarl import URL
 
+from berries.pydantic_types import JsonObject
 from pist.records.batch import RecordSyncBatch
 from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
@@ -17,7 +18,6 @@ from pist.records.sync import RecordSyncService
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.models import (
     FieldsResult,
-    JsonObject,
     MainSheetSnapshot,
     RecordWrite,
     SmartSheetRecord,

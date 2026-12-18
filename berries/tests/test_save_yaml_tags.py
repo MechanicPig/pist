@@ -7,6 +7,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from berries.game.duration import Duration
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.enders_blender import EndersBlenderSave
+from berries.game.saves.unknown import UnknownSaveFieldWarning, unknown_fields_context
 
 
 def _member(node: Node, key: str) -> Node:
@@ -14,6 +15,27 @@ def _member(node: Node, key: str) -> Node:
     return next(
         value for name, value in node.value if isinstance(name, ScalarNode) and name.value == key
     )
+
+
+def test_ignoring_unknown_keys_preserves_known_tags_and_warning_order() -> None:
+    data = (
+        'Z: &times !pbs {!sid Map: !ticks 170000}\n'
+        '!field SpeedBerryPBs: *times\n'
+        'A: !unused [1, 2]\n'
+    )
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as recorded:
+        save = CollabUtils2Save.fromstring(data)
+    assert [w.message.path for w in recorded if isinstance(w.message, UnknownSaveFieldWarning)] == [
+        'CollabUtils2Save.Z',
+        'CollabUtils2Save.A',
+    ]
+    root = yaml.compose(save.tostring())
+    assert isinstance(root, MappingNode)
+    keys = {key.value: key.tag for key, _ in root.value if isinstance(key, ScalarNode)}
+    assert 'Z' not in keys and 'A' not in keys
+    assert keys['SpeedBerryPBs'] == '!field'
+    times = _member(root, 'SpeedBerryPBs')
+    assert times.tag == '!pbs' and _member(times, 'Map').tag == '!ticks'
 
 
 @pytest.mark.parametrize('materialize', [False, True])
@@ -108,7 +130,7 @@ def test_collab_session_xml_scalar_tag_survives_materialization_and_editing() ->
     )
     data = f"SessionsPerLevel: !sessions {{Pack/Map: !xml '{xml}'}}\n".encode()
     save = CollabUtils2Save.frombytes(data)
-    save.sessions['Pack/Map'].session.deaths = 3
+    save.sessions['Pack/Map'].value.deaths = 3
     root = yaml.compose(save.tostring())
     assert root is not None
     sessions = _member(root, 'SessionsPerLevel')

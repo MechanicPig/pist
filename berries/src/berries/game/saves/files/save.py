@@ -2,7 +2,7 @@
 
 from typing import ClassVar
 
-from berries.file_io import TextFile
+from berries.types import TextFile
 
 type SaveFile = TextFile
 

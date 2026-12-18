@@ -10,6 +10,7 @@ from .errors import BadProgressSave as BadProgressSave
 from .errors import ProgressConflictError as ProgressConflictError
 from .errors import UnresolvedLevelIdentityError as UnresolvedLevelIdentityError
 from .errors import UnsupportedProgressError as UnsupportedProgressError
+from .lazy_session import LazySession as LazySession
 from .main_save_data import MainSaveData as MainSaveData
 from .mod_save_data import ModSaveData as ModSaveData
 from .mod_sessions import clear_mod_sessions as clear_mod_sessions
@@ -38,8 +39,7 @@ from .progress.views import ModsProgressView as ModsProgressView
 from .progress.views import VanillaProgressView as VanillaProgressView
 from .rooms import RoomStats as RoomStats
 from .rooms import room_key as room_key
-from .session_input import SessionInput as SessionInput
 from .slot import SaveSlot as SaveSlot
-from .unknown import UnknownFieldPolicy as UnknownFieldPolicy
 from .unknown import UnknownSaveFieldError as UnknownSaveFieldError
 from .unknown import UnknownSaveFieldWarning as UnknownSaveFieldWarning
+from .unknown import unknown_fields_context as unknown_fields_context

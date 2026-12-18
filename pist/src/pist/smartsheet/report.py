@@ -47,7 +47,7 @@ FIELD_SOURCES = {
 MAIN_TABLE_TITLE = '主表'
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ManualRecordField:
     """One editable public record field and its available sheet options."""
 

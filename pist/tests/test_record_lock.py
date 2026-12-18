@@ -9,6 +9,7 @@ from catalog_factory import make_campaign_catalog
 
 from pist import __main__ as cli
 from pist.credentials.store import CredentialStore
+from pist.data_stores import DataStores
 from pist.records.lock import RecordWriterBusyError, record_writer_lock
 from pist.settings import SettingsStore
 from pist.ui.maps.browser import app as browser
@@ -84,6 +85,7 @@ def test_busy_record_entries_stop_before_opening_ui_or_reading_records(
         pytest.fail('A busy entry must stop before accessing records or creating the UI')
 
     monkeypatch.setattr(browser, 'MapBrowserApp', unexpected_access)
+    monkeypatch.setattr(browser, 'DataStores', unexpected_access)
     monkeypatch.setattr(cli, 'RecordStore', unexpected_access)
     monkeypatch.setattr(record_browser, 'RecordStore', unexpected_access)
     campaign_catalog = make_campaign_catalog(mods=[], game_dir=tmp_path)
@@ -103,9 +105,16 @@ def test_browser_holds_record_lock_until_ui_exits(
     monkeypatch.setattr(browser, 'record_writer_lock', lambda: record_writer_lock(tmp_path))
     monkeypatch.setattr(browser.CollabLobbyOverrideStore, 'load', lambda _: None)
 
+    def create_stores() -> DataStores:
+        with pytest.raises(RecordWriterBusyError), record_writer_lock(tmp_path):
+            pytest.fail('Stores must be initialized under the writer lock')
+        return DataStores(tmp_path / 'browser.sqlite3')
+
+    monkeypatch.setattr(browser, 'DataStores', create_stores)
+
     class FakeBrowser:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
+        def __init__(self, *args: object, data_stores: DataStores, **kwargs: object) -> None:
+            assert data_stores.routes.path == tmp_path / 'browser.sqlite3'
 
         async def run_async(self) -> None:
             with pytest.raises(RecordWriterBusyError), record_writer_lock(tmp_path):

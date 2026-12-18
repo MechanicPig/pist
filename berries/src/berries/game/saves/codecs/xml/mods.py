@@ -1,8 +1,8 @@
 """Mod progress protocol names, encoding and Celeste entry constraints."""
 
+import operator as op
 from collections.abc import Mapping
 from copy import copy
-from operator import attrgetter
 from typing import TYPE_CHECKING, TypedDict
 
 from collex import KeyedDict
@@ -20,32 +20,31 @@ from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 from berries.game.saves.progress.members.campaign_members import CampaignMembers
-from berries.game.saves.unknown import UnknownFieldPolicy
 
 from . import schema
 from . import tree as xml_tree
 
 if TYPE_CHECKING:
     from berries.game.saves.mod_save_data import ModSaveData
-    from berries.game.saves.progress.views import VanillaProgressView
+    from berries.game.saves.progress.views import AnyCampaignProgress
 
 FIELDS = ('LevelSets', 'LevelSetRecycleBin', 'LastArea_Safe', 'CurrentSession_Safe')
 
 
-def validate_vanilla_entry(entry: CampaignProgress, *, path: str = 'LevelSetStats') -> None:
+def validate_vanilla_entry(entry: CampaignProgress) -> None:
     """Require the native Celeste entry identity and empty progress lists."""
     if entry.name != 'Celeste':
         raise BadProgressSave('Vanilla entry must be named Celeste.')
     if entry.levels or entry.unresolved_levels:
-        raise BadProgressSave(f'Normal Celeste entry requires empty Areas at {path}.Areas.')
+        raise BadProgressSave('Normal Celeste entry requires empty Areas.')
     if entry.poem:
-        raise BadProgressSave(f'Normal Celeste entry requires empty Poem at {path}.Poem.')
+        raise BadProgressSave('Normal Celeste entry requires empty Poem.')
 
 
 def encode_campaigns(
     progress: ModSaveData,
     *,
-    vanilla: CampaignProgress | VanillaProgressView | None = None,
+    vanilla: AnyCampaignProgress | None = None,
 ) -> dict[str, etree.Element]:
     """Build fresh Campaign partition elements from the owning data model."""
     fields: dict[str, etree.Element] = {}
@@ -58,7 +57,11 @@ def encode_campaigns(
         collection.validate_ownership()
         group = etree.Element(name)
         if entry is not None:
-            validate_vanilla_entry(entry, path=f'{name}.Celeste')
+            try:
+                validate_vanilla_entry(entry)
+            except BadProgressSave as error:
+                error.add_note(f'While writing {name}.Celeste.')
+                raise
             if vanilla is not None:
                 entry = copy(entry)
                 entry.unlocked_levels = vanilla.unlocked_levels
@@ -86,65 +89,48 @@ def decode_campaigns(
     on_campaign_conflict: CampaignConflictResolver | None = None,
     on_level_conflict: LevelConflictResolver | None = None,
     vanilla: CampaignProgress | None = None,
-    unknown: UnknownFieldPolicy = 'error',
     path: str | None = None,
 ) -> CampaignFields:
     """Decode partitions and resolve membership before root indexes are built."""
     path = str(root.tag) if path is None else path
     vanilla_entry = None
-    active: KeyedDict[str, CampaignProgress] = KeyedDict(key=attrgetter('name'))
-    recycled: KeyedDict[str, CampaignProgress] = KeyedDict(key=attrgetter('name'))
+    active: KeyedDict[str, CampaignProgress] = KeyedDict(key=op.attrgetter('name'))
+    recycled: KeyedDict[str, CampaignProgress] = KeyedDict(key=op.attrgetter('name'))
     for name, collection in (('LevelSets', active), ('LevelSetRecycleBin', recycled)):
         partition = ProgressPartition.MODS if name == 'LevelSets' else ProgressPartition.RECYCLED
         group = xml_tree.child(root, name)
-        if group is not None:
-            for i, node in enumerate(
-                schema.members(group, 'LevelSetStats', unknown=unknown, path=f'{path}.{name}')
-            ):
-                campaign_name = node.get('Name', '')
-                member_path = f'{path}.{name}[{i}]'
-                if campaign_name == 'Celeste' and partition is ProgressPartition.MODS:
-                    entry = CampaignProgress.from_xml(
-                        node,
-                        strict=strict,
-                        on_conflict=on_level_conflict,
-                        partition=partition,
-                        unknown=unknown,
-                        path=member_path,
-                    )
-                    if strict:
-                        validate_vanilla_entry(entry, path=member_path)
-                    old = vanilla_entry
-                    if old is not None:
-                        entry = resolve_campaign(
-                            old,
-                            entry,
-                            strict=strict,
-                            on_conflict=on_campaign_conflict,
-                            partition=partition,
-                        )
-                    vanilla_entry = entry
-                    continue
-                campaign = CampaignProgress.from_xml(
-                    node,
+        members = schema.members(group, 'LevelSetStats', path=f'{path}.{name}')
+        for i, node in enumerate(members):
+            member_path = f'{path}.{name}[{i}]'
+            campaign = CampaignProgress.from_xml(
+                node,
+                strict=strict,
+                on_conflict=on_level_conflict,
+                partition=partition,
+                path=member_path,
+            )
+            is_vanilla = campaign.name == 'Celeste' and partition is ProgressPartition.MODS
+            if is_vanilla and strict:
+                try:
+                    validate_vanilla_entry(campaign)
+                except BadProgressSave as error:
+                    error.add_note(f'While reading {member_path}.')
+                    raise
+            previous = vanilla_entry if is_vanilla else collection.get(campaign.name)
+            if previous is not None:
+                campaign = resolve_campaign(
+                    previous,
+                    campaign,
+                    on_conflict=on_campaign_conflict,
                     strict=strict,
-                    on_conflict=on_level_conflict,
                     partition=partition,
-                    unknown=unknown,
-                    path=member_path,
                 )
-                previous = collection.get(campaign_name)
-                if previous is not None:
-                    campaign = resolve_campaign(
-                        previous,
-                        campaign,
-                        on_conflict=on_campaign_conflict,
-                        strict=strict,
-                        partition=partition,
-                    )
-                    collection.replace(campaign)
-                else:
-                    collection.add(campaign)
+            if is_vanilla:
+                vanilla_entry = campaign
+            elif previous is not None:
+                collection.replace(campaign)
+            else:
+                collection.add(campaign)
     _resolve_level_members(
         active if vanilla is None else {'Celeste': vanilla, **active},
         strict=strict,

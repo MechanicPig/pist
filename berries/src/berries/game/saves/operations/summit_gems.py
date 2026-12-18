@@ -4,9 +4,8 @@ from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
-from pydantic import StrictStr, TypeAdapter
-
 from berries.game.levels import LevelSide, MapKey
+from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.xml import summit_gems as gems_codec
 from berries.game.saves.errors import ProgressConflictError
 from berries.game.saves.files.communal_helper import CommunalHelperSave
@@ -16,7 +15,6 @@ from berries.game.saves.progress.level import campaign_name
 type CustomSummitGemIDs = Mapping[MapKey, AbstractSet[str]]
 
 _VANILLA = ('Celeste/7-Summit', LevelSide.A)
-_STRINGS = TypeAdapter(set[StrictStr])
 
 
 def scope_keys(
@@ -45,7 +43,7 @@ class PreparedGems:
 
 
 def _selected(keys: set[MapKey], ids: CustomSummitGemIDs | None) -> set[str]:
-    return _STRINGS.validate_python(
+    return values_codec.STRING_SET_ADAPTER.validate_python(
         set() if ids is None else {value for key in keys for value in ids.get(key, ())}
     )
 
@@ -57,7 +55,7 @@ def _custom_values(
         raise ValueError('Custom gem IDs and the CommunalHelper save must be supplied together.')
     if communal is None or communal.summit_gems is None:
         return None
-    _ = _STRINGS.validate_python(communal.summit_gems)
+    _ = values_codec.STRING_SET_ADAPTER.validate_python(communal.summit_gems)
     return communal.summit_gems
 
 

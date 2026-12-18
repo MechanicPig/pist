@@ -2,7 +2,6 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from os import PathLike
 from pathlib import Path
 from types import MappingProxyType
 from typing import Self
@@ -10,14 +9,13 @@ from typing import Self
 from .entities import classification, config, rules
 from .game import map_data as source
 from .game.map_data import AttrValue, MapData, MapElement, NumericAttrValue
-from .game.maps import Map, VanillaMap
+from .game.maps import Map, VanillaMap, runtime_room_name
 from .map_entrances import (
     MapEntranceRules,
     MapEntranceSource,
     load_default_map_entrance_rules,
 )
-
-type _StrPath = str | PathLike[str]
+from .types import StrPath
 
 LAYER_ENTRANCE_SOURCES = MappingProxyType(
     {
@@ -81,8 +79,7 @@ class MapRoom:
     @property
     def runtime_name(self) -> str:
         """Return the in-game room name, interpreting Everest name tags where applicable."""
-        name = self.name.partition(':')[0] if self._everest_room_tags else self.name
-        return name.removeprefix('lvl_')
+        return runtime_room_name(self.name, everest_room_tags=self._everest_room_tags)
 
     @property
     def has_bounds(self) -> bool:
@@ -90,7 +87,7 @@ class MapRoom:
         return None not in (self.x, self.y, self.width, self.height)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapLayout:
     """The rooms belonging to one decoded map."""
 
@@ -146,7 +143,7 @@ class MapLayout:
     def from_path(
         cls,
         path: Path,
-        map_file: _StrPath,
+        map_file: StrPath,
         *,
         entity_rules: rules.EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,

@@ -14,8 +14,10 @@ from berries.entities.rules import (
     EntityRules,
     EntityRulesForId,
 )
+from berries.game.content import ContentPath
 from berries.game.duration import Duration
 from berries.game.map_data import MapData, MapElement
+from berries.game.maps import VanillaMap
 from berries.map_entity_id import MapEntityID
 from pist.entity_stats import (
     EntityStatAggregation,
@@ -25,6 +27,7 @@ from pist.entity_stats import (
     load_entity_stat_rules,
     map_entity_stats,
 )
+from pist.records.entities import MapEntityRecordSource
 from pist.records.models import MapRecord, MapRecordProgress, map_record_progress
 from pist.records.store import RecordStore
 from pist.saves import MapStats
@@ -32,6 +35,64 @@ from pist.smartsheet.encoding import encode_record_values
 
 SHARED_RULES = load_default_entity_rules()
 STAT_RULES = load_entity_stat_rules(SHARED_RULES)
+
+
+def test_record_matches_saved_berries_but_keeps_raw_route_keys() -> None:
+    entities = MapElement(
+        'entities',
+        {},
+        (
+            MapElement('strawberry', {'id': 1}, ()),
+            MapElement('strawberry', {'id': 2, 'moon': True}, ()),
+            MapElement('strawberry', {'id': 3}, ()),
+        ),
+    )
+    room = MapElement('level', {'name': 'lvl_10zb:cp'}, (entities,))
+    data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
+    collected = frozenset({MapEntityID('10zb', 1), MapEntityID('10zb', 2)})
+    source = MapEntityRecordSource(data, collected, frozenset({'lvl_10zb:cp:3'}))
+    review = source.eval_rules(entity_rules=SHARED_RULES, stat_rules=STAT_RULES)
+
+    assert review.collected_issues == ()
+    assert review.stats.count('strawberry') == review.stats.count('moonberry') == 1
+    save = MapStats(
+        Duration.from_seconds(1), 0, single_run_completed=True, collected_strawberries=collected
+    )
+    assert (
+        map_record_progress(save, review.stats, is_in_progress=False)
+        is MapRecordProgress.COMPLETED_ALL_COLLECTIBLES
+    )
+
+
+def test_runtime_id_collision_with_an_unclassified_entity_prevents_full_collection() -> None:
+    rooms = tuple(
+        MapElement(
+            'level',
+            {'name': room},
+            (MapElement('entities', {}, (MapElement(name, {'id': 1}, ()),)),),
+        )
+        for room, name in [('lvl_10zb', 'strawberry'), ('10zb:cp', 'unknownEntity')]
+    )
+    data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, rooms),)))
+    stats = map_entity_stats(data, entity_rules=SHARED_RULES, stat_rules=STAT_RULES)
+    collected = frozenset({MapEntityID('10zb', 1)})
+    assert stats.duplicate_instance_ids == collected
+    assert not stats.all_instances_collected('strawberry', collected)
+
+
+def test_vanilla_record_source_does_not_interpret_everest_room_tags(tmp_path: Path) -> None:
+    berry = MapElement('strawberry', {'id': 1}, ())
+    room = MapElement('level', {'name': 'lvl_first:cp'}, (MapElement('entities', {}, (berry,)),))
+    data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
+    path = ContentPath('Maps/Test.bin')
+    (tmp_path / 'Maps').mkdir()
+    data.write(tmp_path / path)
+    saved = MapEntityID('first', 1)
+    source = MapEntityRecordSource.from_map(VanillaMap(path, tmp_path), frozenset({saved}))
+    review = source.eval_rules(entity_rules=SHARED_RULES, stat_rules=STAT_RULES)
+    assert review.stats.instance_ids['strawberry'] == {MapEntityID('first:cp', 1)}
+    (issue,) = review.collected_issues
+    assert issue.collected_id == saved and issue.entity_name is None
 
 
 @pytest.mark.parametrize(

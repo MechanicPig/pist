@@ -10,6 +10,8 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from berries.types import StrPath
+
 from .paths import mod_session_path
 from .slot import SaveSlot
 
@@ -21,7 +23,7 @@ def clear_mod_sessions(slot: SaveSlot) -> None:
 
 
 def _copy_replace(
-    source: str | Path, destination: str | Path, *, preserve_metadata: bool = False
+    source: StrPath, destination: StrPath, *, preserve_metadata: bool = False
 ) -> None:
     target = Path(destination)
     with TemporaryDirectory(dir=target.parent) as directory:

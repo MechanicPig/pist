@@ -13,15 +13,15 @@ from pist import __doc__
 from pist import __main__ as cli
 from pist.__main__ import build_parser
 from pist.credentials.store import TencentDocsCredentials
-from pist.settings import SettingsStore
+from pist.settings import PistSettings, SettingsStore
 from pist.smartsheet.client import TencentSmartSheetClient, extract_file_id
 from pist.smartsheet.models import FieldsResult, TencentApiResp
 from test_support.save_docs import normal_save_xml
 
 
-@pytest.mark.parametrize('existing_slot', [None, 1])
+@pytest.mark.parametrize(('existing_slot', 'lang'), [(None, 'en'), (1, 'ja')])
 def test_map_browse_cli_injects_completed_catalog(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_slot: int | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_slot: int | None, lang: str
 ) -> None:
     monkeypatch.setenv('EVEREST_SAVEPATH', str(tmp_path))
     mod_dir = tmp_path / 'Mods' / 'Example'
@@ -29,9 +29,16 @@ def test_map_browse_cli_injects_completed_catalog(
     maps_dir.mkdir(parents=True)
     (mod_dir / 'everest.yaml').write_text('- Name: Example\n  Version: 1.0.0\n', encoding='utf-8')
     (maps_dir / 'Map.bin').touch()
+    mod_dialog_dir = mod_dir / 'Dialog'
+    mod_dialog_dir.mkdir()
+    (mod_dialog_dir / 'English.txt').write_text('NAME=English\n', encoding='utf-8')
+    (mod_dialog_dir / 'Japanese.txt').write_text('NAME={+BASE}\n', encoding='utf-8')
+    (mod_dialog_dir / 'French.txt').write_bytes(b'\xff')
     dialog_dir = tmp_path / 'Content' / 'Dialog'
     dialog_dir.mkdir(parents=True)
     (dialog_dir / 'English.txt').write_bytes(b'\xff')
+    (dialog_dir / 'Japanese.txt').write_text('BASE=日本語\n', encoding='utf-8')
+    (dialog_dir / 'French.txt').write_bytes(b'\xff')
     saves_dir = tmp_path / 'Saves'
     saves_dir.mkdir()
     if existing_slot is not None:
@@ -40,12 +47,14 @@ def test_map_browse_cli_injects_completed_catalog(
         )
     captured: list[CampaignCatalog] = []
     captured_diagnostics: list[tuple[str, ...]] = []
+    settings = PistSettings(dialog_lang=lang)
 
     async def capture_catalog(
         campaign_catalog: CampaignCatalog, *, diagnostics: tuple[str, ...], **kwargs: object
     ) -> None:
         slot = kwargs['save_slot']
         assert getattr(slot, 'number', None) == existing_slot
+        assert kwargs['settings'] is settings
         captured.append(campaign_catalog)
         captured_diagnostics.append(diagnostics)
 
@@ -55,6 +64,7 @@ def test_map_browse_cli_injects_completed_catalog(
         cli.browse_game_maps(
             tmp_path,
             None,
+            settings=settings,
             settings_store=SettingsStore(tmp_path / 'settings.json'),
             sheet_client=Mock(spec=TencentSmartSheetClient),
             sheet_source=None,
@@ -68,10 +78,18 @@ def test_map_browse_cli_injects_completed_catalog(
     assert len(captured_diagnostics) == 1
     assert len(captured_diagnostics[0]) == 1
     assert 'English.txt' in captured_diagnostics[0][0]
+    assert set(captured[0].dialogs) == {lang, 'en'}
+    assert captured[0].dialogs['en']['NAME'] == 'English'
+    if lang == 'ja':
+        assert captured[0].dialogs['ja']['NAME'] == '日本語'
     assert [camp.ref for camp in captured[0].campaigns] == ['Example']
     loaded_map = next(captured[0].campaigns[0].iter_maps())
     assert isinstance(loaded_map, ModMap)
     assert loaded_map.mod.path == mod_dir
+    snapshot = captured[0].mod_for(loaded_map)
+    assert snapshot is not None and snapshot.mod is loaded_map.mod
+    assert set(snapshot.dialogs) == {lang, 'en'}
+    assert set(loaded_map.mod.dialogs) == {'en', 'fr', 'ja'}
 
 
 def test_pkg_loads() -> None:
@@ -110,6 +128,27 @@ def test_cli_parses_args_without_command_dependencies(
 
     assert result.returncode == exit_code, result.stderr
     assert (result.stderr if exit_code else result.stdout).startswith(usage)
+
+
+def test_mod_scan_cli_shows_the_file_list_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mods = tmp_path / 'Mods'
+    mods.mkdir()
+    path = mods / 'blacklist.txt'
+    path.write_bytes(b'\xff')
+    monkeypatch.setattr(cli, 'configure_logging', lambda: None)
+    monkeypatch.setattr(cli, 'MOD_REPORT_DIR', tmp_path / 'reports')
+    monkeypatch.setattr(cli, 'CredentialStore', Mock)
+    monkeypatch.setattr(cli, 'SettingsStore', lambda: SettingsStore(tmp_path / 'settings.json'))
+    monkeypatch.setattr(sys, 'argv', ['pist', 'mods', 'scan', '--game-dir', str(tmp_path)])
+    with pytest.raises(SystemExit) as caught:
+        cli.main()
+    assert caught.value.code == 1
+    assert isinstance(caught.value.__cause__, UnicodeDecodeError)
+    error = capsys.readouterr().err
+    assert error.count(str(path)) == 1 and '0xff' in error
+    assert 'Traceback' not in error
 
 
 def test_entity_audit_is_a_pist_subcommand() -> None:

@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError, model_validator
 from .entities.values import TypedAttrsKey, typed_attrs_key
 from .game.map_data import AttrValue, NumericAttrValue
 from .models import FrozenModel
-from .types import NonEmptyStr
+from .pydantic_types import NonEmptyStr
 
 SHARED_MAP_ENTRANCES_PATH = Path(__file__).parent / 'data' / 'map_entrances.toml'
 
@@ -118,7 +118,10 @@ class MapEntranceRules(FrozenModel):
         self, source: MapEntranceSource, name: str, attrs: Mapping[str, AttrValue]
     ) -> MapEntranceRule | None:
         """Return the first matching rule for a concrete map element."""
-        return next((rule for rule in self.rules if rule.matches(source, name, attrs)), None)
+        for rule in self.rules:
+            if rule.matches(source, name, attrs):
+                return rule
+        return None
 
 
 def parse_map_entrance_rules(data: str) -> MapEntranceRules:

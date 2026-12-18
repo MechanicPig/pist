@@ -182,6 +182,29 @@ def test_invalid_retained_identity_is_reported_only_when_queried(tmp_path: Path,
         saved.is_in_progress('Bad', LevelSide.A)
 
 
+def test_misplaced_session_is_readable_but_not_counted_as_in_progress(tmp_path: Path) -> None:
+    _files(tmp_path, f'SessionsPerLevel:\n  Map: {_session("Other")}\n')
+    saved = SaveProgressReader(tmp_path).load(0)
+    errors: list[ValueError] = []
+    assert not saved.is_in_progress('Map', LevelSide.A, on_error=errors.append)
+    assert not saved.is_in_progress('Map', LevelSide.B, on_error=errors.append)
+    (error,) = errors
+    assert 'Map' in str(error) and 'Other' in str(error)
+    assert saved.collab is not None and saved.collab.sessions['Map'].value.sid == 'Other'
+
+
+def test_retained_session_diagnostic_keeps_the_nested_field_location(tmp_path: Path) -> None:
+    xml = _session('Map').replace('<AreaModeStats/>', '<AreaModeStats Deaths="-1"/>', 1)
+    path = _files(tmp_path, f'SessionsPerLevel:\n  Map: {xml}\n')
+    saved = SaveProgressReader(tmp_path).load(0)
+    errors: list[ValueError] = []
+    assert not saved.is_in_progress('Map', LevelSide.A, on_error=errors.append)
+    (error,) = errors
+    assert 'Deaths' in str(error) and str(path) in str(error)
+    assert "While reading SessionsPerLevel['Map'].OldStats.Modes[0]." in str(error)
+    assert str(error).count("SessionsPerLevel['Map']") == 1
+
+
 def test_native_match_skips_bad_retained_session_and_reload_resets_failed_cache(
     tmp_path: Path,
 ) -> None:

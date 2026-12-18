@@ -8,11 +8,12 @@ from sheet_factory import FakeSheet, observed_sheet_rows
 from sheet_factory import make_sheet_fields as fields
 
 from berries.game.duration import Duration
+from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
 from pist.records.sync import RecordAddRecoveryRequired, RecordSyncConflict, RecordSyncService
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.models import JsonObject, MainSheetSnapshot, SmartSheetRecord
+from pist.smartsheet.models import MainSheetSnapshot, SmartSheetRecord
 
 NOW = datetime(2026, 10, 10, tzinfo=UTC)
 

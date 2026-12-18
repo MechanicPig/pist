@@ -11,11 +11,11 @@ from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.codecs.xml import tree
 from berries.game.saves.codecs.yaml import nodes
+from berries.game.saves.lazy_session import LazySession
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.progress.map import MapProgress, PersonalBests
 from berries.game.saves.progress.session import Session
 from berries.game.saves.rooms import RoomStats, read_records
-from berries.game.saves.session_input import SessionInput
 from test_support.save_docs import parsed_session
 
 
@@ -76,11 +76,11 @@ def test_lazy_session_caches_one_fully_decoded_value(monkeypatch: pytest.MonkeyP
         return original(value)
 
     monkeypatch.setattr(tree, 'parse', parse)
-    pending = SessionInput('Pack/Map', data)
+    pending = LazySession('Pack/Map', data)
     assert pending.orig_xml == data
     assert not parsed
-    session = pending.session
-    assert session is pending.session and parsed == [data]
+    session = pending.value
+    assert session is pending.value and parsed == [data]
     assert session.side is LevelSide.B and session.in_level
     assert session.room == 'start' and session.time_played == Duration.from_timer_frames(1)
     assert session.deaths == 2 and session.room_deaths == 1 and session.respawn == (8, 16)
@@ -137,11 +137,11 @@ def test_session_from_element_is_eager_and_does_not_reparse(
 def test_session_factory_rejects_any_invalid_modeled_field(data: str) -> None:
     with pytest.raises(ValidationError):
         Session.from_xml(tree.parse(data).getroot())
-    pending = SessionInput('Map', data)
+    pending = LazySession('Map', data)
     with pytest.raises(ValueError):
         pending.tostring()
     with pytest.raises(ValueError):
-        pending.session  # noqa: B018
+        pending.value  # noqa: B018
 
 
 def test_respawn_change_query_uses_value_equality() -> None:
@@ -297,7 +297,7 @@ def test_personal_bests_factory_uses_subclass_constructor() -> None:
 def test_room_stats_conversion_preserves_present_empty_fields() -> None:
     root = nodes.compose('room_order: []\nroom_deaths: {}\n')
     assert root is not None
-    stats = RoomStats.from_yaml(nodes.mapping(root), key='Pack/Map', prefix='firstClear')
+    stats = RoomStats.from_yaml(nodes.mapping(root))
     encoded = stats.to_yaml()
     assert set(encoded) == {'room_order', 'room_deaths'}
     assert isinstance(encoded['room_order'], SequenceNode)
@@ -312,8 +312,18 @@ def test_room_stats_conversion_preserves_present_empty_fields() -> None:
 def test_room_record_conversion_rejects_invalid_stats_during_loading() -> None:
     root = nodes.compose('firstClear_death:\n  Pack/Map: {start: invalid}\n')
     assert root is not None
-    with pytest.raises(ValueError, match='Invalid Blender statistics'):
+    with pytest.raises(ValidationError, match=r'room_deaths\.start') as caught:
         read_records(nodes.mapping(root), 'firstClear')
+    assert caught.value.errors()[0]['loc'] == ('room_deaths', 'start')
+    assert caught.value.__notes__ == ["While reading firstClear_death['Pack/Map']."]
+
+
+def test_record_shape_errors_also_identify_the_blender_key() -> None:
+    root = nodes.compose('latestSession_roomOrder:\n  Pack/Map_B: invalid\n')
+    assert root is not None
+    with pytest.raises(ValueError, match='room sequence') as caught:
+        read_records(nodes.mapping(root), 'latestSession')
+    assert caught.value.__notes__ == ["While reading latestSession_roomOrder['Pack/Map_B']."]
 
 
 @pytest.mark.parametrize(

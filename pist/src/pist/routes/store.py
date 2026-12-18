@@ -1,5 +1,6 @@
 """Persist reusable map route templates."""
 
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -42,14 +43,17 @@ class RouteStore(SQLiteStore):
             )
 
     def load(self, map_file: str) -> MapRoute | None:
-        with self.connect() as conn:
-            row = conn.execute(
-                'SELECT payload FROM map_routes WHERE map_file = ?', (map_file,)
-            ).fetchone()
+        try:
+            with self.connect() as conn:
+                row = conn.execute(
+                    'SELECT payload FROM map_routes WHERE map_file = ?', (map_file,)
+                ).fetchone()
+        except (OSError, sqlite3.Error) as error:
+            raise ValueError(f'无法读取地图 {map_file!r} 的路线：{error}') from error
         if row is None:
             return None
         try:
             route = MapRoute.model_validate_json(row[0])
         except (TypeError, ValidationError, ValueError) as error:
-            raise ValueError(f'Invalid saved map route for {map_file!r}.') from error
+            raise ValueError(f'地图 {map_file!r} 的已保存路线数据无效。') from error
         return route if route.map_file == map_file else None

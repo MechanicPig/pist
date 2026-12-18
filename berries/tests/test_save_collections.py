@@ -1,7 +1,7 @@
 """Reference and identity contracts of session and room-statistics collections."""
 
+import operator as op
 from copy import copy, deepcopy
-from operator import attrgetter
 
 import pytest
 from collex import KeyedDict
@@ -103,7 +103,7 @@ def test_room_records_deepcopy_retains_internal_aliases_only() -> None:
 
 def test_session_mapping_is_sid_unique_and_side_matching_is_explicit() -> None:
     session = parsed_session('Pack/Map', LevelSide.B)
-    sessions: KeyedDict[str, Session] = KeyedDict([session], key=attrgetter('sid'))
+    sessions: KeyedDict[str, Session] = KeyedDict([session], key=op.attrgetter('sid'))
     assert sessions['Pack/Map'] is session
     assert sessions['Pack/Map'].side is LevelSide.B
     assert 'Pack/Map' in sessions and sessions.get('Missing') is None
@@ -117,7 +117,7 @@ def test_session_mapping_is_sid_unique_and_side_matching_is_explicit() -> None:
 def test_session_replacement_removal_and_clear_do_not_invalidate_objects() -> None:
     first = parsed_session('One', LevelSide.A)
     second = parsed_session('Two', LevelSide.C)
-    sessions: KeyedDict[str, Session] = KeyedDict([first, second], key=attrgetter('sid'))
+    sessions: KeyedDict[str, Session] = KeyedDict([first, second], key=op.attrgetter('sid'))
     replacement = copy(first)
     replacement.room = 'end'
     sessions.replace(replacement)

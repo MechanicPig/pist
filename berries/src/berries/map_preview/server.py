@@ -9,8 +9,8 @@ from pydantic import Field
 from berries import map_layout
 from berries.entities.rules import EntityRules
 from berries.game.content import ContentPath
-from berries.game.levels import Level, LevelSide
-from berries.game.localization import Localization
+from berries.game.levels import LevelRef
+from berries.game.localizer import LocalizedDialogs
 from berries.game.map_data.binary import (
     MapStringDecodeWarning,
 )
@@ -34,7 +34,7 @@ class _StateResp(FrozenModel):
     can_home: bool = Field(serialization_alias='canHome')
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(eq=False)
 class _PreviewPage:
     map_file: ContentPath
     title: str
@@ -49,23 +49,18 @@ class MapPreview:
         map_source: ContentPath | Map,
         layout: map_layout.MapLayout,
         *,
-        title: str | None = None,
-        dialogs: Mapping[str, Mapping[str, str]] | None = None,
-        routable_maps: Mapping[str, tuple[Level, LevelSide]] | None = None,
+        title: str,
+        dialogs: LocalizedDialogs | None = None,
+        routable_maps: Mapping[str, LevelRef] | None = None,
         extra_entities: Mapping[str, tuple[map_layout.MapPreviewEntity, ...]] | None = None,
         on_map_warning: Callable[[Map, MapStringDecodeWarning], None] | None = None,
         entity_rules: EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
     ) -> None:
         map_file = map_source.file_path if isinstance(map_source, Map) else map_source
-        self._dialogs = {} if dialogs is None else dialogs
         self._navigation = PreviewNavigation(
-            _PreviewPage(
-                map_file,
-                Localization(self._dialogs).map_name(map_file) if title is None else title,
-                layout,
-            ),
-            dialogs=self._dialogs,
+            _PreviewPage(map_file, title, layout),
+            dialogs={} if dialogs is None else dialogs,
             maps=routable_maps,
             on_map_warning=on_map_warning,
             entity_rules=entity_rules,
@@ -148,7 +143,7 @@ class MapPreview:
         self._navigation.append(
             _PreviewPage(
                 target.file_path,
-                self._navigation.localization.level_name(target_level),
+                self._navigation.level_title(target_level),
                 layout,
             )
         )

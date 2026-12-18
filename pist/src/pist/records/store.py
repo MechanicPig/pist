@@ -6,11 +6,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from sqlite3 import Row
 
-from pydantic import JsonValue, PositiveInt, TypeAdapter, ValidationError
+from pydantic import PositiveInt, TypeAdapter, ValidationError
 
 from berries.models import FrozenModel
+from berries.pydantic_types import JsonObject
 from pist.routes.models import MapRoute
 from pist.smartsheet.models import FieldsResult, MainSheetSnapshot
 from pist.sqlite_store import LOCAL_DATA_PATH, SQLiteStore
@@ -20,7 +20,7 @@ from .models import MapRecord
 from .order import RecordOrderPlan
 from .schema import RECORD_TABLE_SQL, record_columns, record_from_row
 
-_VALUES = TypeAdapter(dict[str, JsonValue])
+_VALUES = TypeAdapter(JsonObject)
 
 
 class RecordSyncState(StrEnum):
@@ -50,7 +50,7 @@ class RecordSheetLink(FrozenModel):
     file_id: str
     sheet_id: str
     record_id: str
-    confirmed_values: dict[str, JsonValue] | None = None
+    confirmed_values: JsonObject | None = None
     confirmed_at: datetime | None = None
 
 
@@ -203,7 +203,7 @@ class RecordStore(SQLiteStore):
     def list_records(self) -> tuple[StoredRecord, ...]:
         """Read local records, states and latest confirmation times in formal-number order."""
         with self.connect() as conn:
-            conn.row_factory = Row
+            conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 'SELECT records.*, '
                 '(SELECT MAX(confirmed_at) FROM record_sheet_links WHERE local_id = records.id) '
@@ -269,7 +269,7 @@ class RecordStore(SQLiteStore):
     def load(self, record_id: int) -> MapRecord:
         """Load a record by its internal ID, including its formal number."""
         with self.connect() as conn:
-            conn.row_factory = Row
+            conn.row_factory = sqlite3.Row
             row = conn.execute('SELECT * FROM records WHERE id = ?', (record_id,)).fetchone()
         if row is None:
             raise ValueError(f'No saved local record with id {record_id}.')
@@ -439,7 +439,7 @@ class RecordStore(SQLiteStore):
     def confirm_sheet_record(
         self,
         link: RecordSheetLink,
-        values: dict[str, JsonValue],
+        values: JsonObject,
         *,
         submitted: MapRecord,
         confirmed_at: datetime,
@@ -456,7 +456,7 @@ class RecordStore(SQLiteStore):
         payload = _VALUES.dump_json(_VALUES.validate_python(values)).decode()
         with self.connect() as conn:
             conn.execute('BEGIN IMMEDIATE')
-            conn.row_factory = Row
+            conn.row_factory = sqlite3.Row
             row = conn.execute('SELECT * FROM records WHERE id = ?', (link.local_id,)).fetchone()
             if row is None:
                 raise ValueError(f'No saved local record with id {link.local_id}.')

@@ -1,15 +1,12 @@
 """One-shot I/O for paths and borrowed streams."""
 
+import os
 from collections.abc import Callable
 from contextlib import nullcontext
-from os import PathLike
 from types import FunctionType
 from typing import IO, cast, overload
 
-type StrPath = str | PathLike[str]
-type TextFile = StrPath | IO[str]
-type BinaryFile = StrPath | IO[bytes]
-type AnyFile = StrPath | IO[str] | IO[bytes]
+from .types import AnyFile, BinaryFile, StrPath
 
 
 def _rename[T: FunctionType](name: str) -> Callable[[T], T]:
@@ -21,12 +18,12 @@ def _rename[T: FunctionType](name: str) -> Callable[[T], T]:
 
 
 def read_binary(file: BinaryFile) -> bytes:
-    with open(file, 'rb') if isinstance(file, (str, PathLike)) else nullcontext(file) as fp:
+    with open(file, 'rb') if isinstance(file, (str, os.PathLike)) else nullcontext(file) as fp:
         return fp.read()
 
 
 def write_binary(file: BinaryFile, data: bytes) -> None:
-    with open(file, 'wb') if isinstance(file, (str, PathLike)) else nullcontext(file) as fp:
+    with open(file, 'wb') if isinstance(file, (str, os.PathLike)) else nullcontext(file) as fp:
         fp.write(data)
 
 
@@ -62,7 +59,7 @@ def read_text(file: IO[bytes], encoding: str | None = None) -> str: ...
 
 def read_text(file: AnyFile, *args, **kwargs) -> str:
     """Read text once, decoding paths and binary streams as UTF-8 by default."""
-    if isinstance(file, (str, PathLike)):
+    if isinstance(file, (str, os.PathLike)):
         return _read_text_from_path(file, *args, **kwargs)
     data = file.read()
     if isinstance(data, str):
@@ -104,7 +101,7 @@ def write_text(file: IO[bytes], data: str, encoding: str | None = None) -> int: 
 
 def write_text(file: AnyFile, data: str, *args, **kwargs) -> int:
     """Write text once, encoding paths and binary streams as UTF-8 by default."""
-    if isinstance(file, (str, PathLike)):
+    if isinstance(file, (str, os.PathLike)):
         return _write_text_to_path(file, data, *args, **kwargs)
     elif hasattr(file, 'encoding'):
         return _write_text_to_text_io(cast(IO[str], file), data, *args, **kwargs)

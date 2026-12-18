@@ -1,11 +1,12 @@
 """Formatting helpers for the campaign and map catalog."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 
 from rich.text import Text
 
-from berries.game import campaigns, levels, localization
+from berries.game import campaigns, levels
 from berries.game.duration import GAME_TIMER_SECONDS_FORMAT
+from berries.game.localizer import LocalizedDialogs, select_translation
 from pist import map_names
 from pist.save_progress import is_recorded
 from pist.saves import SaveProgress
@@ -19,15 +20,15 @@ def _add_line(text: Text, label: str, value: object) -> None:
 
 def _alternate_name_lines(names: dict[str, str], lang: str, *, indent: str) -> Text:
     text = Text()
-    display = localization.select_translation(names, lang)
+    display = select_translation(names, lang)
     if lang != 'en' and (name := names.get('en')) is not None and name != display:
         text.append(f'{indent}英文: {name}\n', style='dim')
     return text
 
 
 def maps_by_path(
-    maps: Iterable[tuple[levels.Level, levels.LevelSide]],
-) -> tuple[tuple[levels.Level, levels.LevelSide], ...]:
+    maps: Iterable[levels.LevelRef],
+) -> tuple[levels.LevelRef, ...]:
     """Return maps in a stable path order for ordinary campaigns."""
     return tuple(
         sorted(
@@ -41,7 +42,7 @@ def map_detail_lines(
     level: levels.Level,
     side: levels.LevelSide,
     lang: str,
-    dialogs: Mapping[str, Mapping[str, str]],
+    dialogs: LocalizedDialogs,
     source_name: str,
 ) -> Text:
     """Render slot-independent secondary information for one map item."""
@@ -78,7 +79,7 @@ def map_title(
     level: levels.Level,
     side: levels.LevelSide,
     lang: str,
-    dialogs: Mapping[str, Mapping[str, str]],
+    dialogs: LocalizedDialogs,
     *,
     marker: str = '• ',
 ) -> Text:
@@ -97,7 +98,7 @@ def map_title(
 def format_campaign_summary(
     campaign: campaigns.Campaign,
     lang: str,
-    dialogs: Mapping[str, Mapping[str, str]],
+    dialogs: LocalizedDialogs,
     source_names: Iterable[str],
 ) -> Text:
     """Render the identity and physical sources of one selected campaign."""

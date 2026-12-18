@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 import pytest
 import yaml
 from lxml import etree
+from pydantic import ValidationError
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
@@ -23,7 +24,11 @@ from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.rooms import RoomStats
-from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.game.saves.unknown import (
+    UnknownSaveFieldError,
+    UnknownSaveFieldWarning,
+    unknown_fields_context,
+)
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import (
     BuiltinSave,
@@ -563,8 +568,8 @@ def test_snapshot_warn_policy_drops_opaque_qnames_across_namespace_conflicts(
 </ModSaveData>"""
     with pytest.raises(UnknownSaveFieldError):
         ModBackupSave.fromstring(data)
-    with pytest.warns(UnknownSaveFieldWarning) as warnings:
-        donor = ModBackupSave.fromstring(data, unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as warnings:
+        donor = ModBackupSave.fromstring(data)
     assert len(warnings) == 2
     main = read_save(
         MainSave,
@@ -593,8 +598,8 @@ def test_session_warn_policy_drops_nested_opaque_qnames_and_cdata() -> None:
 </SaveData>""")
     with pytest.raises(UnknownSaveFieldError):
         MainSave.fromstring(data, strict=False)
-    with pytest.warns(UnknownSaveFieldWarning):
-        main = MainSave.fromstring(data, strict=False, unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning):
+        main = MainSave.fromstring(data, strict=False)
     session = main.session
     assert session is not None
     session.deaths = 4
@@ -644,7 +649,7 @@ def test_collab_edit_uses_canonical_session_content_without_source_declaration()
     collab = read_save(CollabUtils2Save, yaml.safe_dump({'SessionsPerLevel': {'Map': session_xml}}))
     pending = collab.sessions.get('Map')
     assert pending is not None
-    session = pending.session
+    session = pending.value
     normalized = session.tostring()
     assert yaml.safe_load(save_bytes(collab))['SessionsPerLevel']['Map'] == normalized
     assert not normalized.startswith('<?xml')
@@ -652,7 +657,7 @@ def test_collab_edit_uses_canonical_session_content_without_source_declaration()
     result = yaml.safe_load(save_bytes(collab))['SessionsPerLevel']['Map']
     assert '<?first a?>' not in result and '<!--after-->' not in result
     assert result.startswith('<Session ')
-    assert read_save(CollabUtils2Save, save_bytes(collab)).sessions['Map'].session.deaths == 4
+    assert read_save(CollabUtils2Save, save_bytes(collab)).sessions['Map'].value.deaths == 4
 
 
 def test_session_nil_respawn_can_be_populated_without_namespace_loss() -> None:
@@ -687,8 +692,9 @@ def test_xml_parser_accepts_arbitrary_root_but_save_formats_validate_their_own()
     )
     # Invalid documents must not enter the lazy cache and bypass validation later.
     for _ in range(2):
-        with pytest.raises(ValueError, match=r"session 'Map'.*validation errors for Session"):
-            collab.sessions['Map'].session.side  # noqa: B018
+        with pytest.raises(ValidationError, match='validation errors for Session') as caught:
+            collab.sessions['Map'].value.side  # noqa: B018
+        assert caught.value.__notes__ == ["While reading SessionsPerLevel['Map']."]
 
 
 def _collab() -> CollabUtils2Save:
@@ -709,21 +715,21 @@ def test_collab_parses_only_requested_identity_and_preserves_mod_payloads() -> N
         save_bytes(collab)
     del collab.sessions['broken']
     original = save_bytes(collab)
-    assert collab.sessions['Map'].session.side is LevelSide.A
-    assert collab.sessions['Map'].session.side is not LevelSide.B
+    assert collab.sessions['Map'].value.side is LevelSide.A
+    assert collab.sessions['Map'].value.side is not LevelSide.B
     assert 'missing' not in collab.sessions
     assert save_bytes(collab) == original
     pending = collab.sessions.get('Map')
     assert pending is not None
-    session = pending.session
+    session = pending.value
     assert session is not None
     copied = reopen_save(collab)
-    changed = copied.sessions['Map'].session
+    changed = copied.sessions['Map'].value
     changed.deaths = 8
     changed.respawn = None
     assert save_bytes(collab) == original and save_bytes(copied) != original
     restored = read_save(CollabUtils2Save, save_bytes(copied))
-    restored_session = restored.sessions['Map'].session
+    restored_session = restored.sessions['Map'].value
     assert restored_session.deaths == 8 and restored_session.respawn is None
     assert restored_session.room == session.room
     assert restored_session.time_played == session.time_played
@@ -747,23 +753,25 @@ def test_collab_index_does_not_require_full_session_fields() -> None:
     session = file.sessions.get('01')
     assert session is not None and session.sid == '01'
     with pytest.raises(ValueError):
-        session.session  # noqa: B018
+        session.value  # noqa: B018
     with pytest.raises(ValueError):
         save_bytes(file)
 
 
 def test_collab_alias_edits_do_not_modify_other_unknown_paths() -> None:
     data = yaml.safe_dump({'Map': SESSION})
-    with pytest.warns(UnknownSaveFieldWarning, match='CollabUtils2Save.Future'):
+    with (
+        unknown_fields_context(warn=True),
+        pytest.warns(UnknownSaveFieldWarning, match='CollabUtils2Save.Future'),
+    ):
         file = CollabUtils2Save.fromstring(
             'SessionsPerLevel: &sessions\n'
             + '\n'.join('  ' + line for line in data.splitlines())
             + '\nFuture: *sessions\n',
-            unknown='warn',
         )
     pending = file.sessions.get('Map')
     assert pending is not None
-    session = pending.session
+    session = pending.value
     session.deaths = 9
     result = yaml.safe_load(save_bytes(file))
     assert 'Future' not in result
@@ -771,12 +779,14 @@ def test_collab_alias_edits_do_not_modify_other_unknown_paths() -> None:
 
 
 def test_unknown_yaml_tags_and_scalars_are_not_reconstructed() -> None:
-    with pytest.warns(UnknownSaveFieldWarning, match='EndersBlenderSave.Future'):
+    with (
+        unknown_fields_context(warn=True),
+        pytest.warns(UnknownSaveFieldWarning, match='EndersBlenderSave.Future'),
+    ):
         file = EndersBlenderSave.fromstring(
             f"""{ORDER}: {{Map: ["01"]}}
 Future: !custom {{leading: 01, boolean: true, literal: "true"}}
 """,
-            unknown='warn',
         )
     stats = file.first_clear.get('Map')
     assert stats is not None

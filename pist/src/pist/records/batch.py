@@ -25,7 +25,7 @@ UPDATE_BATCH_SIZE = 100
 type ConflictResolver = Callable[[MapRecord, RecordSyncCheck], Awaitable[MapRecord | None]]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RecordQueuedUpdate:
     """A saved local update not yet submitted to the remote sheet."""
 

@@ -1,16 +1,17 @@
 """High-level, read-only access to one Celeste installation."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from .game.campaigns import CampaignCatalog
+from .game.content import CONTENT_DIRNAME
 from .game.dialog import DialogReadError
-from .game.mods import ModScanError, ModScanner, ModScanProgress, ModScanReport
+from .game.mod_scan import ModScanError, ModScanner, ModScanProgress, ModScanReport
 from .game.saves.directory import SavesDir
+from .game.vanilla import VanillaContent
+from .types import StrPath
 
 
-@dataclass(frozen=True, slots=True)
 class GameInstallation:
     """Read game, Mod, and save files without modifying the installation.
 
@@ -18,12 +19,23 @@ class GameInstallation:
     objects. Save-directory loads return new editable file groups without writeback.
     """
 
-    path: Path
+    def __init__(self, path: StrPath) -> None:
+        self._path = Path(path)
+        self._vanilla = VanillaContent(self._path / CONTENT_DIRNAME)
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    @property
+    def vanilla(self) -> VanillaContent:
+        return self._vanilla
 
     def scan_mods(
         self,
         *,
         include_disabled: bool = False,
+        read_disabled_metadata: bool = True,
         read_dialogs: bool = True,
         on_error: Callable[[ModScanError], None] | None = None,
         on_progress: Callable[[ModScanProgress], None] | None = None,
@@ -31,6 +43,7 @@ class GameInstallation:
         """Scan game packages with explicit content scope and caller-controlled callbacks."""
         return ModScanner(self.path, on_error=on_error).scan(
             include_disabled=include_disabled,
+            read_disabled_metadata=read_disabled_metadata,
             read_dialogs=read_dialogs,
             on_progress=on_progress,
         )

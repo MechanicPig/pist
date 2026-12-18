@@ -19,7 +19,7 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 from berries.game.saves.progress.map import MapProgress, PersonalBests
-from berries.game.saves.progress.views import VanillaProgressView
+from berries.game.saves.progress.views import AnyCampaignProgress
 from berries.game.saves.rooms import room_key
 from berries.game.vanilla import VANILLA_SIDS
 
@@ -67,7 +67,7 @@ def _merged_map(source: MapProgress, target: MapProgress) -> MapProgress:
 
 
 def _state_ids(
-    campaign: CampaignProgress | VanillaProgressView,
+    campaign: AnyCampaignProgress,
     levels: Iterable[LevelProgress],
     sides: tuple[LevelSide, ...],
     *,
@@ -101,7 +101,7 @@ def _keys(levels: Iterable[LevelProgress], sides: Iterable[LevelSide]) -> set[Ma
 
 
 def _poems(
-    source: CampaignProgress | VanillaProgressView,
+    source: AnyCampaignProgress,
     target: CampaignProgress,
     ids: set[str],
     mode: TransferMode,
@@ -128,7 +128,7 @@ def transfer(
     target_communal: CommunalHelperSave | None = None,
     source_collab: CollabUtils2Save | None = None,
     target_collab: CollabUtils2Save | None = None,
-    discard_collab_session: bool | Mapping[str, bool] | None = None,
+    discard_collab_session: sessions.DiscardCollabSession = None,
     discard_current_session: bool = False,
     mode: TransferMode,
     remove_source: bool,
@@ -182,10 +182,8 @@ def transfer(
         raise ProgressConflictError('Selected target progress is not empty.')
     source_keys = _keys(levels, sides)
     target_keys = source_keys | _keys(replaced, sides)
-    if sid is None and (previous is None or replace):
+    if previous is None or (sid is None and replace):
         merged = CampaignProgress(name, poem=donor.poem)
-    elif previous is None:
-        merged = CampaignProgress(name)
     else:
         merged = preparation.campaign_for_edit(
             previous, edit_poem=sid is None or bool(selected_poems)

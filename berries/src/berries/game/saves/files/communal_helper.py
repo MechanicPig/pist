@@ -1,17 +1,15 @@
 """CommunalHelper's persistent Summit Gem keys, not its current Mod session."""
 
+from collections.abc import Mapping
 from typing import ClassVar
 
-from pydantic import StrictStr, TypeAdapter
-from yaml.nodes import MappingNode, ScalarNode, SequenceNode
+from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
+from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
-from berries.game.saves.unknown import UnknownFieldPolicy
 
 from .save import ModSave
 from .yaml_file import YamlFile
-
-_STRINGS = TypeAdapter(set[StrictStr])
 
 
 class CommunalHelperSave(YamlFile, ModSave):
@@ -23,15 +21,14 @@ class CommunalHelperSave(YamlFile, ModSave):
         self.summit_gems: set[str] | None = None
         self._present = False
 
-    def _read_root(self, root: MappingNode, *, unknown: UnknownFieldPolicy = 'error') -> None:
-        entries = yaml_nodes.mapping(root)
+    def _read_root(self, entries: Mapping[str, Node]) -> None:
         gems = entries.get('SummitGems')
         if gems is None or gems.tag == 'tag:yaml.org,2002:null':
             self.summit_gems: set[str] | None = None
         else:
             if not isinstance(gems, SequenceNode):
                 raise ValueError('Expected a SummitGems YAML sequence.')
-            self.summit_gems = _STRINGS.validate_python(
+            self.summit_gems = values_codec.STRING_SET_ADAPTER.validate_python(
                 [yaml_nodes.scalar(node) for node in gems.value]
             )
         self._present = gems is not None
@@ -39,7 +36,7 @@ class CommunalHelperSave(YamlFile, ModSave):
     def tostring(self) -> str:
         root = MappingNode(yaml_nodes.MAP_TAG, [])
         if self.summit_gems is not None:
-            values = _STRINGS.validate_python(self.summit_gems)
+            values = values_codec.STRING_SET_ADAPTER.validate_python(self.summit_gems)
             gems = SequenceNode(
                 'tag:yaml.org,2002:seq',
                 [ScalarNode(yaml_nodes.STR_TAG, value) for value in sorted(values)],

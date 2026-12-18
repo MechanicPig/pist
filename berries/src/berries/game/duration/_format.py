@@ -23,7 +23,7 @@ class OptionalGroup:
 type Token = str | Directive | OptionalGroup
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass
 class _Part:
     text: str
     numeric: bool = False

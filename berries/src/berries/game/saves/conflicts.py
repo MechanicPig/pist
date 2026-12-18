@@ -9,7 +9,7 @@ from .progress.campaign import CampaignProgress
 from .progress.level import LevelProgress
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class CampaignConflictContext:
     """One campaign candidate and its partition; the progress remains editable."""
 
@@ -17,7 +17,7 @@ class CampaignConflictContext:
     partition: ProgressPartition
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class LevelConflictContext:
     """One editable Level candidate with its actual or resolved enclosing campaign."""
 

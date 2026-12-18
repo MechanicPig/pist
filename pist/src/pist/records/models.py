@@ -7,8 +7,10 @@ from typing import Final, Self
 
 from pydantic import Field, HttpUrl, NonNegativeInt, PositiveInt, field_serializer, field_validator
 
-from berries.game import levels, localization, mods
+from berries.game import levels
 from berries.game.duration import Duration
+from berries.game.localizer import LocalizedDialogs, select_translation
+from berries.game.mod_scan import ScannedMod
 from berries.gamebanana import GameBananaCredit, GameBananaSubmission
 from berries.models import FrozenModel
 from pist import map_names
@@ -198,12 +200,12 @@ def create_map_record(
     level: levels.Level,
     side: levels.LevelSide,
     *,
-    mod: mods.InstalledMod | None,
+    mod: ScannedMod | None,
     save_slot: SaveProgress,
     gamebanana: GameBananaSubmission | None = None,
     authors: tuple[str, ...] = (),
     lang: str = 'zh-cn',
-    dialogs: Mapping[str, Mapping[str, str]] | None = None,
+    dialogs: LocalizedDialogs | None = None,
     statistics: Mapping[str, CellValue | date] | None = None,
     now: datetime | None = None,
 ) -> MapRecord:
@@ -217,7 +219,7 @@ def create_map_record(
     current_dialogs = {} if dialogs is None else dialogs
     names = map_names.localized_names(level, side, current_dialogs)
     fallback_name = map_names.fallback_name(level, side)
-    map_name = localization.select_translation(names, lang) or fallback_name
+    map_name = select_translation(names, lang) or fallback_name
     english_name = names.get('en') or fallback_name
     record = MapRecord(
         created_at=now or datetime.now(tz=UTC),

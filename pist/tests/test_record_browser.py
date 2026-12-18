@@ -499,6 +499,7 @@ def test_drag_column_persists_on_release_and_restores_on_reopen(tmp_path: Path, 
         else MapBrowserApp(
             make_campaign_catalog(mods=[], game_dir=tmp_path),
             data_stores=stores,
+            settings=settings_store.load(),
             settings_store=settings_store,
         )
     )
@@ -583,6 +584,7 @@ def test_record_list_entries_use_persisted_column_widths(tmp_path: Path, entry: 
         app = MapBrowserApp(
             make_campaign_catalog(mods=[], game_dir=tmp_path),
             data_stores=stores,
+            settings=settings_store.load(),
             settings_store=settings_store,
         )
 

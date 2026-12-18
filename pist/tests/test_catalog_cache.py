@@ -5,9 +5,9 @@ import pytest
 from berries.game.collab import JournalRefs
 from berries.game.content import ContentPath
 from berries.game.maps import Map, ModMap
+from berries.game.mods import LocalMod
 from pist import catalog_fingerprint
 from pist.catalog_cache import CatalogCache
-from test_support.mod_factory import make_installed_mod
 
 
 def test_catalog_cache_caches_collab_journal_icons(tmp_path: Path) -> None:
@@ -72,14 +72,7 @@ def test_journal_refs_reuse_persistent_cache_but_do_not_cache_failed_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_first: bool
 ) -> None:
     path = ContentPath('Maps/Example/0-Lobbies/1-Easy.bin')
-    mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
-        path=tmp_path / 'Example.zip',
-        metadata_name='Example',
-        metadata_version='1.0.0',
-        maps=[path],
-    )
+    mod = LocalMod(tmp_path / 'Example.zip')
     map_file = ModMap(path, mod)
     calls = 0
 
@@ -111,14 +104,7 @@ def test_journal_parser_version_invalidates_cached_refs(
     source = tmp_path.joinpath(*path.parts)
     source.parent.mkdir(parents=True)
     source.touch()
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
-        path=tmp_path,
-        metadata_name='Example',
-        metadata_version='1.0.0',
-        maps=[path],
-    )
+    mod = LocalMod(tmp_path)
     map_file = ModMap(path, mod)
     store = CatalogCache(tmp_path / 'catalog.sqlite3')
     _, _, old_fingerprint = catalog_fingerprint.journal_fingerprint(map_file).partition(':')

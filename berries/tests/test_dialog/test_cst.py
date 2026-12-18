@@ -19,9 +19,7 @@ def test_compose_preserves_format_and_assigns_trivia() -> None:
                 'HELLO',
                 [ValueLine(' Hello  ')],
                 indent='\t',
-                leading_lines=[
-                    Comment('  # greeting '),
-                ],
+                leading_lines=[Comment('  # greeting ')],
             ),
             Entry(
                 'WORLD',
@@ -51,18 +49,22 @@ def test_compose_reads_from_the_current_stream_position_without_closing_it() -> 
 
 
 @pytest.mark.parametrize(
-    ('text', 'footer'),
+    ('text', 'header', 'footer'),
     [
-        ('A=', []),
-        ('A=\n', [BlankLine()]),
-        ('A=\n\n', [BlankLine(), BlankLine()]),
-        ('# comment\n \n', [Comment('# comment'), BlankLine(' '), BlankLine()]),
-        ('\n', [BlankLine(), BlankLine()]),
-        ('', []),
+        ('A=', [], []),
+        ('A=\n', [], [BlankLine()]),
+        ('A=\n\n', [], [BlankLine(), BlankLine()]),
+        ('# comment\n \n', [Comment('# comment'), BlankLine(' '), BlankLine()], []),
+        ('unattached\n', [ValueLine('unattached'), BlankLine()], []),
+        ('\n', [BlankLine(), BlankLine()], []),
+        ('', [], []),
     ],
 )
-def test_compose_keeps_final_line_fragments(text: str, footer: list[dialog.Trivia]) -> None:
+def test_compose_keeps_final_line_fragments(
+    text: str, header: list[ValueLine | dialog.Trivia], footer: list[dialog.Trivia]
+) -> None:
     doc = dialog.compose(text)
+    assert doc.header == header
     assert doc.footer == footer
     assert dialog.serialize(doc) == text
     if doc.body:
@@ -76,9 +78,19 @@ def test_compose_splits_only_cr_and_lf() -> None:
     assert dialog.serialize(doc) == text
 
 
-def test_compose_reports_unattached_text() -> None:
-    with pytest.raises(ValueError, match='line 2'):
-        dialog.compose('# heading\nunattached\nA=value')
+def test_compose_assigns_trivia_after_unattached_text_to_first_entry() -> None:
+    text = '# comment 1\ninvalid value line 1\n\n# comment 2\nfirst_entry= hello'
+    doc = dialog.compose(text)
+    assert doc.header == [Comment('# comment 1'), ValueLine('invalid value line 1')]
+    assert doc.body == [
+        Entry(
+            'first_entry',
+            [ValueLine(' hello')],
+            leading_lines=[BlankLine(), Comment('# comment 2')],
+        )
+    ]
+    assert dialog.serialize(doc) == text
+    assert dict(dialog.loads(text, mode='raw')) == {'first_entry': ' hello'}
 
 
 def test_compose_preserves_part_spelling_and_repr() -> None:
@@ -129,13 +141,16 @@ def test_serialize_rejects_unknown_and_nested_command_parts() -> None:
         dialog.serialize(document)
 
 
-def test_serialize_moves_trivia_with_the_entry() -> None:
-    doc = dialog.compose('# about A\nA=one\n# inside A\n  more\n\n# about B\nB=two\n# footer\n')
+def test_serialize_keeps_header_when_moving_entries_and_their_trivia() -> None:
+    doc = dialog.compose(
+        '# heading\n{+A}\n# about A\nA=one\n# inside A\n  more\n\n# about B\nB=two\n# footer\n'
+    )
+    assert doc.header == [Comment('# heading'), ValueLine(ref('A'))]
     doc.body.insert(0, doc.body.pop())
     assert dialog.serialize(doc) == (
-        '\n# about B\nB=two\n# about A\nA=one\n# inside A\n  more\n# footer\n'
+        '# heading\n{+A}\n\n# about B\nB=two\n# about A\nA=one\n# inside A\n  more\n# footer\n'
     )
     copy = deepcopy(doc.body[1])
     del doc.body[1]
-    assert dialog.serialize(doc) == '\n# about B\nB=two\n# footer\n'
+    assert dialog.serialize(doc) == '# heading\n{+A}\n\n# about B\nB=two\n# footer\n'
     assert dialog.serialize(Document([copy])) == '# about A\nA=one\n# inside A\n  more'

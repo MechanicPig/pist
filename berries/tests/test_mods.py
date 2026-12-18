@@ -1,6 +1,9 @@
 import json
 import logging
+import os
 import shutil
+from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -8,44 +11,57 @@ import pytest
 from collex import FrozenCaseFoldDict
 from pydantic import TypeAdapter, ValidationError
 
-from berries import GameInstallation
-from berries.game.content import BadContentEntry, ContentEntry, ContentPath
+import berries.filesystem as fs
+from berries import GameInstallation, LocalMod
+from berries.game.content import BadContentEntry, ContentPath, open_root
 from berries.game.everest import ModMetadata, Version
-from berries.game.maps import MapFilePath, VanillaMap
-from berries.game.mods import (
-    DirMod,
+from berries.game.maps import MapFilePath, ModMap, VanillaMap
+from berries.game.mod_scan import (
     ModScanError,
     ModScanner,
     ModScanProgress,
     ModScanStage,
-    ZipMod,
-    is_mod_dependency,
+    ScannedMod,
 )
+from berries.game.mods import ModManager, is_mod_dependency, parse_manifest
 
 MOD_SCAN_GAME_DATA_DIR = Path(__file__).parent / 'data' / 'mod_scan_game'
 
 
+@pytest.mark.parametrize('archive', [False, True])
 def test_scan_keeps_raw_references_and_reports_decode_errors(
     tmp_path: Path,
+    archive: bool,
 ) -> None:
     mods_dir = tmp_path / 'Mods'
     mods_dir.mkdir()
-    with ZipFile(mods_dir / 'example.zip', 'w') as archive:
-        archive.writestr('everest.yaml', '- Name: Example\n  Version: 1.0.0\n')
-        archive.writestr('Dialog/English.txt', b'\xff')
-        archive.writestr('Dialog/French.txt', 'TITLE={+TITLE}')
-        archive.writestr('Dialog/Japanese.txt', 'TITLE=Kept')
+    package = mods_dir / ('example.zip' if archive else 'example')
+    files = {
+        'everest.yaml': b'- Name: Example\n  Version: 1.0.0\n',
+        'Dialog/English.txt': b'\xff',
+        'Dialog/French.txt': b'TITLE={+TITLE}',
+        'Dialog/Japanese.txt': b'TITLE=Kept',
+    }
+    if archive:
+        with ZipFile(package, 'w') as output:
+            for name, data in files.items():
+                output.writestr(name, data)
+    else:
+        (package / 'Dialog').mkdir(parents=True)
+        for name, data in files.items():
+            (package / name).write_bytes(data)
     failures: list[ModScanError] = []
     report = ModScanner(tmp_path, on_error=failures.append).scan()
     assert {lang: entries.casefolded for lang, entries in report.mods[0].dialogs.items()} == {
         'fr': {'title': '{+TITLE}'},
         'ja': {'title': 'Kept'},
     }
-    assert {error.file_path for error in failures} == {
-        'Dialog/English.txt',
-    }
-    assert all(error.path.name == 'example.zip' for error in failures)
-    assert all(error.stage == ModScanStage.DIALOG for error in failures)
+    assert len(failures) == 1
+    error = failures[0]
+    assert error.path == package
+    assert error.file_path == 'Dialog/English.txt'
+    assert error.stage == ModScanStage.DIALOG
+    assert isinstance(error.cause, UnicodeDecodeError)
 
 
 def materialize_mod_scan_game(destination: Path) -> Path:
@@ -132,8 +148,10 @@ def test_scanner_reads_enabled_zip_and_directory_mods(tmp_path: Path) -> None:
     report = scanner.scan(on_progress=progress.append)
 
     assert [mod.metadata_name for mod in report.mods] == ['EnabledZip', 'DirectoryMod']
-    assert isinstance(report.mods[0], ZipMod)
-    assert isinstance(report.mods[1], DirMod)
+    assert [snapshot.mod for snapshot in report.mods] == [
+        LocalMod(Path(report.mods_dir) / 'enabled.zip'),
+        LocalMod(Path(report.mods_dir) / 'DirectoryMod'),
+    ]
     assert report.disabled_filenames == ('disabled.zip',)
     assert report.disabled_mod_names == ('DisabledZip',)
     assert tuple(report.mods[0].map_files) == _paths('Maps/Test/0_Map.bin')
@@ -165,9 +183,44 @@ def test_scanner_reads_enabled_zip_and_directory_mods(tmp_path: Path) -> None:
 
     exported = json.loads(report.model_dump_json())
     assert exported['mods'] == [mod.model_dump(mode='json') for mod in report.mods]
-    assert all('source' not in mod for mod in exported['mods'])
+    for snapshot, item in zip(report.mods, exported['mods'], strict=True):
+        assert 'source' not in item and 'mod' not in item
+        assert item['path'] == str(snapshot.mod.path)
+        assert item['filename'] == snapshot.mod.filename == snapshot.mod.path.name
     assert exported['mods'][0]['map_files'] == ['Maps/Test/0_Map.bin']
     assert exported['mods'][0]['dialogs']['en']['test_0_map'] == 'English Map'
+
+
+def test_snapshot_keeps_scan_facts_when_the_package_changes(tmp_path: Path) -> None:
+    package = tmp_path / 'Example.zip'
+    write_zip_mod(tmp_path, package.name, 'First')
+    snapshot = ModScanner(tmp_path, dialog_languages=('en',)).read_mod(package)
+    assert snapshot is not None
+    inventory = snapshot.model_dump(mode='json')
+    assert inventory['filename'] == package.name
+    assert inventory['path'] == str(package)
+    assert ScannedMod.model_validate(inventory) == snapshot
+    assert set(inventory['dialogs']) == {'en'}
+
+    with ZipFile(package, 'w') as archive:
+        archive.writestr('everest.yaml', '- Name: Second')
+        archive.writestr('Dialog/English.txt', 'Test_0_Map=Updated')
+        archive.writestr('Maps/Test/0_Map.bin', b'updated map')
+    assert (manifest := snapshot.mod.read_manifest()) and manifest[0].name == 'Second'
+    assert snapshot.mod.dialogs['en']['Test_0_Map'] == 'Updated'
+    map_file = ModMap(snapshot.map_files[0], snapshot.mod)
+    assert map_file.mod is snapshot.mod
+    with map_file.open() as stream:
+        assert stream.read() == b'updated map'
+
+    package.rename(tmp_path / 'Moved.zip')
+    assert snapshot.metadata_name == 'First'
+    assert snapshot.dialogs['en']['Test_0_Map'] == 'English Map'
+    assert json.loads(snapshot.model_dump_json()) == inventory
+    with pytest.raises(ValueError) as caught, map_file.open():
+        pytest.fail('Opened a missing package')
+    assert isinstance(caught.value.__cause__, FileNotFoundError)
+    assert caught.value.__cause__.filename == str(package)
 
 
 @pytest.mark.parametrize('read_dialogs', (False, True))
@@ -254,6 +307,42 @@ def test_installation_scan_exposes_scope_and_callbacks(tmp_path: Path) -> None:
     assert failures == []
 
 
+@pytest.mark.parametrize('include_disabled', [False, True])
+def test_disabled_packages_keep_filenames_independently_of_shared_or_missing_metadata(
+    tmp_path: Path, include_disabled: bool
+) -> None:
+    mods = tmp_path / 'Mods'
+    mods.mkdir()
+    write_zip_mod(mods, 'First.zip', 'Shared')
+    (mods / 'Empty').mkdir()
+    (mods / 'Second').mkdir()
+    (mods / 'Second/everest.yaml').write_text('- Name: Shared\n- Name: Another\n', encoding='utf-8')
+    (mods / 'blacklist.txt').write_text('Second\nFirst.zip\nEmpty\n', encoding='utf-8')
+    report = ModScanner(tmp_path).scan(include_disabled=include_disabled)
+    assert report.disabled_filenames == ('First.zip', 'Empty', 'Second')
+    assert report.disabled_mod_names == ('_dir_Empty', 'Another', 'Shared')
+    assert report.enabled_mods == ()
+
+
+def test_skip_disabled_metadata_preserves_disabled_filenames_and_progress(tmp_path: Path) -> None:
+    mods_dir = tmp_path / 'Mods'
+    mods_dir.mkdir()
+    (mods_dir / 'blacklist.txt').write_text('Disabled.zip\n', encoding='utf-8')
+    (mods_dir / 'Disabled.zip').write_bytes(b'not a ZIP')
+    progress: list[ModScanProgress] = []
+    scanner = ModScanner(tmp_path)
+
+    report = scanner.scan(read_disabled_metadata=False, on_progress=progress.append)
+
+    assert report.disabled_filenames == ('Disabled.zip',)
+    assert report.disabled_mod_names == ()
+    assert report.mods == ()
+    assert progress[-1] == ModScanProgress(1, 1, mods_dir / 'Disabled.zip', disabled=True)
+    with pytest.raises(ModScanError) as caught:
+        scanner.scan()
+    assert caught.value.stage == ModScanStage.PACKAGE and caught.value.disabled
+
+
 def test_scanner_keeps_a_map_that_is_also_a_zip_directory_prefix(tmp_path: Path) -> None:
     archive_path = tmp_path / 'mod.zip'
     with ZipFile(archive_path, 'w') as archive:
@@ -292,16 +381,16 @@ def test_scanner_silently_ignores_hidden_resources_but_not_hidden_mod_roots(
             target = path / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(value, encoding='utf-8')
-    caplog.set_level(logging.INFO, logger='berries.game.mods')
-    mod = ModScanner(tmp_path).read_mod(path)
-    assert mod is not None
-    assert set(mod.map_files) == set(_paths('Maps/Visible/A.bin', 'Maps/Visible/A.extra.bin'))
-    assert {lang: entries.casefolded for lang, entries in mod.dialogs.items()} == {
+    caplog.set_level(logging.INFO, logger='berries.game.mod_scan')
+    snapshot = ModScanner(tmp_path).read_mod(path)
+    assert snapshot is not None
+    assert set(snapshot.map_files) == set(_paths('Maps/Visible/A.bin', 'Maps/Visible/A.extra.bin'))
+    assert {lang: entries.casefolded for lang, entries in snapshot.dialogs.items()} == {
         'en': {'title': 'Kept'}
     }
     assert caplog.records == []
     # The generic content tree still exposes hidden entries; only loading filters them.
-    with mod.open() as root:
+    with snapshot.mod.open_root() as root:
         assert (root / 'Maps/.hidden/A.bin').is_file()
 
 
@@ -348,7 +437,7 @@ def test_default_path_notices_use_logging_levels_without_aborting_scan(
         archive.writestr('everest.yaml', '- Name: Example\n  Version: 1.0.0\n')
         archive.writestr('Maps/./Ignored.bin', b'ignored')
         archive.writestr('Maps/Pack//Ignored.bin', b'ignored')
-    caplog.set_level(logging.INFO, logger='berries.game.mods')
+    caplog.set_level(logging.INFO, logger='berries.game.mod_scan')
     mod = ModScanner(tmp_path).read_mod(archive_path)
     assert mod is not None and mod.map_files == ()
     assert [record.levelno for record in caplog.records] == [logging.INFO, logging.WARNING]
@@ -361,9 +450,9 @@ def test_path_notice_callback_failure_propagates_and_closes_zip(tmp_path: Path) 
         archive.writestr('Maps/./Ignored.bin', b'ignored')
 
     def reject(path: Path, raw: str, severity: str, disabled: bool) -> None:
-        raise RuntimeError('notice rejected')
+        raise PermissionError('notice rejected')
 
-    with pytest.raises(RuntimeError, match='notice rejected'):
+    with pytest.raises(PermissionError, match='notice rejected'):
         ModScanner(tmp_path, on_path_notice=reject).read_mod(archive_path)
     archive_path.unlink()
 
@@ -452,14 +541,17 @@ def test_scanner_matches_everest_platform_and_archive_case_rules(tmp_path: Path)
     directory.mkdir()
     (directory / 'EVEREST.YAML').write_text('- Name: Directory\n', encoding='utf-8')
 
-    with ContentEntry(mods_dir / 'archive.zip') as mod_path:
+    with open_root(mods_dir / 'archive.zip') as mod_path:
         assert (mod_path / 'EVEREST.YAML').is_file()
         assert not (mod_path / 'everest.yaml').exists()
-    assert [mod.metadata_name for mod in ModScanner(tmp_path / 'Celeste').scan().mods] == (
-        ['Directory'] if (directory / 'everest.yaml').is_file() else []
-    )
-    with pytest.raises(BadContentEntry):
-        ContentEntry(uppercase_zip)
+    report = ModScanner(tmp_path / 'Celeste').scan()
+    directory_name = 'Directory' if (directory / 'everest.yaml').is_file() else '_dir_directory'
+    assert [(mod.filename, mod.metadata_name) for mod in report.mods] == [
+        ('archive.zip', '_zip_archive'),
+        ('directory', directory_name),
+    ]
+    with pytest.raises(BadContentEntry), open_root(uppercase_zip):
+        pytest.fail('An uppercase ZIP extension must be rejected')
 
 
 def test_scanner_requires_everests_exact_virtual_bin_extension(tmp_path: Path) -> None:
@@ -527,6 +619,23 @@ def test_scanner_falls_back_to_everest_yml_manifest(tmp_path: Path) -> None:
     assert [mod.metadata_name for mod in report.mods] == ['Fallback', 'Preferred']
 
 
+def test_manifest_directory_does_not_hide_fallback_file(tmp_path: Path) -> None:
+    package = tmp_path / 'Mods' / 'Pack'
+    (package / 'everest.yaml').mkdir(parents=True)
+    (package / 'everest.yml').write_text('- Name: Fallback\n', encoding='utf-8')
+    assert ModScanner(tmp_path).scan_manifests().mods[0].metadata_name == 'Fallback'
+
+
+@pytest.mark.parametrize('has_file', [False, True])
+def test_collab_id_ignores_implicit_zip_directory(tmp_path: Path, has_file: bool) -> None:
+    package = tmp_path / 'Pack.zip'
+    with ZipFile(package, 'w') as archive:
+        archive.writestr('CollabUtils2CollabID.txt/asset', '')
+        if has_file:
+            archive.writestr('CollabUtils2CollabID.txt', 'ID')
+    assert LocalMod(package).read_collab_id() == ('ID' if has_file else None)
+
+
 def test_scanner_warns_and_skips_an_undecodable_manifest(tmp_path: Path) -> None:
     mods_dir = tmp_path / 'Celeste' / 'Mods'
     mods_dir.mkdir(parents=True)
@@ -562,7 +671,7 @@ def test_scanner_warns_but_keeps_a_disabled_mod_with_invalid_metadata(tmp_path: 
 
     assert [mod.metadata_name for mod in report.mods] == ['Working']
     assert report.disabled_filenames == ('broken.zip',)
-    assert report.disabled_mod_names == ()
+    assert report.disabled_mod_names == ('_zip_broken',)
     assert len(failures) == 1
     assert failures[0].path.name == 'broken.zip'
     assert failures[0].file_path == 'everest.yaml'
@@ -651,9 +760,9 @@ def test_manifest_serializes_a_version_as_its_original_text() -> None:
     assert metadata.model_dump(mode='json')['version'] == '1.20.0-preview'
 
 
-def test_installed_mod_requires_a_manifest_entry() -> None:
+def test_scanned_mod_requires_a_manifest_entry() -> None:
     with pytest.raises(ValidationError):
-        ZipMod(filename='Example.zip', path=Path('Example.zip'), manifest=())
+        ScannedMod(mod=LocalMod('Example.zip'), manifest=(), is_archive=True)
 
 
 def test_mod_dependency_excludes_loader_entries() -> None:
@@ -710,7 +819,9 @@ def test_scanner_preserves_content_traversal_order_without_display_sorting(tmp_p
     )
 
 
-def test_scanner_reads_all_supported_dialog_languages(tmp_path: Path) -> None:
+def test_scanner_reads_all_supported_dialog_languages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     mods_dir = tmp_path / 'Celeste' / 'Mods'
     mods_dir.mkdir(parents=True)
     with ZipFile(mods_dir / 'languages.zip', 'w') as archive:
@@ -719,6 +830,13 @@ def test_scanner_reads_all_supported_dialog_languages(tmp_path: Path) -> None:
         archive.writestr('Dialog/English.txt', 'Test_Map=English Map\n')
         archive.writestr('Dialog/Japanese.txt', 'Test_Map=日本語マップ\n')
 
+    iterdir = fs.ZipPath.iterdir
+
+    def iterdir_without_root(entry: fs.ZipPath) -> Iterator[fs.ZipPath]:
+        assert entry.at.parts, 'Dialog lookup should not enumerate the ZIP root'
+        return iterdir(entry)
+
+    monkeypatch.setattr(fs.ZipPath, 'iterdir', iterdir_without_root)
     mod = ModScanner(tmp_path / 'Celeste').scan().mods[0]
 
     assert mod.dialogs['en']['test_map'] == 'English Map'
@@ -840,3 +958,223 @@ def test_scanner_groups_multiple_collab_levelsets_without_reading_lobby_bins(
         'Maps/TestCollab/1-Maps/Map.bin',
         'Maps/TestCollab/1-Submissions/Submission.bin',
     )
+
+
+@pytest.mark.parametrize('failed', ['', 'Maps', 'Maps/Blocked'])
+def test_map_enumeration_errors_have_a_location_and_allow_continuation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed: str
+) -> None:
+    package = tmp_path / 'Example'
+    (package / 'Maps/Blocked').mkdir(parents=True)
+    (package / 'Maps/Visible').mkdir()
+    (package / 'Maps/Visible/A.bin').touch()
+    (package / 'everest.yaml').write_text('- Name: Example\n', encoding='utf-8')
+    denied = package / failed
+    scandir = os.scandir
+
+    def scan(path: str | Path) -> AbstractContextManager[Iterator[os.DirEntry[str]]]:
+        if Path(path) == denied:
+            raise PermissionError(13, 'denied', str(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, 'scandir', scan)
+    errors: list[ModScanError] = []
+    scanner = ModScanner(tmp_path, on_error=errors.append)
+    mod = scanner.read_mod(package, disabled=True, read_dialogs=False)
+    assert mod is not None
+    assert mod.map_files == (_paths('Maps/Visible/A.bin') if failed == 'Maps/Blocked' else ())
+    assert len(errors) == 1
+    error = errors[0]
+    assert error.path == package and error.file_path == (failed or 'Maps')
+    assert error.stage == ModScanStage.MAPS and error.disabled
+    assert isinstance(error.cause, PermissionError)
+    with pytest.raises(ModScanError):
+        ModScanner(tmp_path).read_mod(package, read_dialogs=False)
+
+    def abort(error: ModScanError) -> None:
+        raise PermissionError('callback stopped scan')
+
+    with pytest.raises(PermissionError, match='callback stopped scan'):
+        ModScanner(tmp_path, on_error=abort).read_mod(package, read_dialogs=False)
+
+
+@pytest.mark.parametrize('archive', [False, True])
+@pytest.mark.parametrize(
+    ('raw', 'expected', 'issue'),
+    [
+        (None, None, None),
+        ('  Pack\r\n', 'Pack', None),
+        ('', None, 'empty'),
+        (' \r\n\t', None, 'empty'),
+        (' One\r\nTwo\n', 'One\nTwo', 'multiline'),
+        ('One\rTwo\n\nThree', 'One\nTwo\n\nThree', 'multiline'),
+    ],
+)
+def test_collab_id_notices_preserve_the_complete_trimmed_id(
+    tmp_path: Path,
+    archive: bool,
+    raw: str | None,
+    expected: str | None,
+    issue: str | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    package = tmp_path / ('example.zip' if archive else 'example')
+    files = {'everest.yaml': '- Name: Example\n'}
+    if raw is not None:
+        files['CollabUtils2CollabID.txt'] = raw
+    if archive:
+        with ZipFile(package, 'w') as output:
+            for name, text in files.items():
+                output.writestr(name, text.encode('utf-8-sig'))
+    else:
+        package.mkdir()
+        for name, text in files.items():
+            (package / name).write_bytes(text.encode('utf-8-sig'))
+
+    assert LocalMod(package).read_collab_id() == expected
+    mod = ModScanner(tmp_path).read_mod(package)
+    assert mod is not None and mod.collab_id == expected
+    if issue is None:
+        assert not caplog.records
+    else:
+        assert len(caplog.records) == 2
+        for record in caplog.records:
+            assert record.levelno == logging.WARNING
+            assert package.name in record.message
+            assert 'CollabUtils2CollabID.txt' in record.message
+            assert issue in record.message
+
+    caplog.clear()
+    notices: list[tuple[Path, str, bool]] = []
+    scanner = ModScanner(
+        tmp_path,
+        on_collab_id_notice=lambda path, reason, disabled: notices.append((path, reason, disabled)),
+    )
+    scanned = scanner.read_mod(package, disabled=True)
+    assert scanned is not None and scanned.collab_id == expected
+    assert notices == ([] if issue is None else [(package, issue, True)])
+    assert not caplog.records
+
+
+def test_collab_id_notice_failure_propagates_outside_read_error_handling(tmp_path: Path) -> None:
+    package = tmp_path / 'Example.zip'
+    with ZipFile(package, 'w') as output:
+        output.writestr('everest.yaml', '- Name: Example')
+        output.writestr('CollabUtils2CollabID.txt', b'')
+
+    def abort(path: Path, issue: str, disabled: bool) -> None:
+        raise PermissionError('notice rejected')
+
+    errors: list[ModScanError] = []
+    scanner = ModScanner(tmp_path, on_error=errors.append, on_collab_id_notice=abort)
+    with pytest.raises(PermissionError, match='notice rejected'):
+        scanner.read_mod(package)
+    assert errors == []
+    package.unlink()
+
+
+@pytest.mark.parametrize(
+    'manifest', [None, '', '- Name: [', '- Name: Valid\n- Name: Invalid\n  Version: 1\n']
+)
+def test_full_and_manifest_only_scans_share_fallback_for_the_whole_package(
+    tmp_path: Path, manifest: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    mods = tmp_path / 'Mods'
+    mods.mkdir()
+    with ZipFile(mods / 'Bundle.v1.zip', 'w') as archive:
+        if manifest is not None:
+            archive.writestr('everest.yaml', manifest)
+        archive.writestr('Maps/Example/Map.bin', b'map data')
+    (full,) = ModScanner(tmp_path).scan().mods
+    assert len(caplog.records) == int(bool(manifest))
+    assert full.metadata_names == ('_zip_Bundle.v1',)
+    assert full.metadata_version == '0.0.0-dummy'
+    assert full.map_files == (ContentPath('Maps/Example/Map.bin'),)
+    errors: list[ModScanError] = []
+    (inventory,) = ModScanner(tmp_path, on_error=errors.append).scan_manifests().mods
+    assert inventory.manifest == full.manifest
+    assert not hasattr(inventory, 'map_files')
+    assert [error.stage for error in errors] == ([ModScanStage.MANIFEST] if manifest else [])
+
+
+@pytest.mark.parametrize('archive', [True, False])
+def test_empty_sequence_keeps_package_without_registration_or_content(
+    tmp_path: Path, archive: bool
+) -> None:
+    mods = tmp_path / 'Mods'
+    mods.mkdir()
+    path = mods / ('Empty.zip' if archive else 'Empty')
+    if archive:
+        with ZipFile(path, 'w') as package:
+            package.writestr('everest.yaml', '[]')
+            package.writestr('Dialog/English.txt', b'\xff')
+    else:
+        path.mkdir()
+        (path / 'everest.yaml').write_text('[]', encoding='utf-8')
+        (path / 'CollabUtils2CollabID.txt').write_bytes(b'\xff')
+    errors: list[ModScanError] = []
+    scanner = ModScanner(tmp_path, on_error=errors.append)
+    assert LocalMod(path).read_manifest() == ()
+    inventory = scanner.scan_manifests()
+    (installed,) = inventory.mods
+    assert (
+        installed.primary_metadata is installed.metadata_name is installed.metadata_version is None
+    )
+    assert not scanner.scan().mods and not errors
+    manager = ModManager.from_inventory(inventory)
+    plan = manager.resolve(f'file:{path.name}')
+    assert not plan.issues and not plan.resolution_issues
+    assert plan.selection.enabled == (path.name,)
+    assert not plan.check.loading.mods and not plan.check.loading.providers
+    assert manager.disable(path.name).changes.to_disable == (path.name,)
+
+
+@pytest.mark.parametrize('archive', [True, False])
+@pytest.mark.parametrize('text', ['- Name: [', '- Name: Broken\n  Version: 1\n'])
+def test_manifest_context_belongs_to_the_reader(tmp_path: Path, archive: bool, text: str) -> None:
+    with pytest.raises(ValueError) as raw:
+        parse_manifest(text)
+    assert not getattr(raw.value, '__notes__', ())
+    if archive:
+        package = tmp_path / 'Broken.zip'
+        with ZipFile(package, 'w') as output:
+            output.writestr('everest.yml', text)
+        location = f'{package}!/everest.yml'
+    else:
+        package = tmp_path / 'Broken'
+        package.mkdir()
+        manifest = package / 'everest.yml'
+        manifest.write_text(text, encoding='utf-8')
+        location = str(manifest)
+    with pytest.raises(type(raw.value)) as caught:
+        LocalMod(package).read_manifest()
+    assert str(caught.value) == str(raw.value)
+    assert caught.value.__notes__ == [f'While reading {location}.']
+
+    errors: list[ModScanError] = []
+    ModScanner(tmp_path, on_error=errors.append).read_installed_mod(package)
+    (error,) = errors
+    assert error.path == package and error.file_path == 'everest.yml'
+    assert str(error).count(str(package)) == 1 and 'everest.yaml' not in str(error)
+
+
+def test_manifest_matches_only_exact_yaml_keys_including_nested_declarations() -> None:
+    (entry,) = parse_manifest(
+        '- Name: Test\n  version: 2.1\n  optional_dependencies: [{Name: Absent}]\n'
+        '  Dependencies: [{Name: A, version: 2.1}]\n'
+    )
+    assert entry.version is None and not entry.optional_dependencies
+    assert entry.dependencies[0].name == 'A' and entry.dependencies[0].version is None
+    assert ModMetadata(name='Internal', version=Version.parse('2.1')).name == 'Internal'
+
+
+@pytest.mark.parametrize('raw', ['1.0 ', ' +1. +0 ', '1 .\t0-beta', '0001.0000'])
+def test_system_version_accepts_ascii_integer_whitespace_and_signs(raw: str) -> None:
+    assert Version.parse(raw).numbers == (1, 0, -1, -1)
+    assert str(Version.parse(raw)) == raw
+
+
+@pytest.mark.parametrize('raw', ['１.０', '1.0\u00a0', '1.+ 2', '1.0_0', '1.٢'])
+def test_system_version_rejects_non_ascii_or_non_decimal_components(raw: str) -> None:
+    with pytest.raises(ValueError):
+        Version.parse(raw)

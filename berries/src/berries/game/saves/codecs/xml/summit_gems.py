@@ -7,7 +7,6 @@ from pydantic import Field, StrictBool, TypeAdapter
 
 from berries.game.saves.codecs.values import SaveBool
 from berries.game.saves.errors import BadProgressSave
-from berries.game.saves.unknown import UnknownFieldPolicy
 
 from . import schema
 from . import tree as xml_tree
@@ -30,19 +29,19 @@ def from_xml(
     node: etree.Element,
     *,
     strict: bool = False,
-    unknown: UnknownFieldPolicy = 'error',
     path: str = 'SummitGems',
 ) -> list[bool] | None:
     if xml_tree.is_nil(node):
-        schema.validate_element(node, children={'boolean'}, unknown=unknown, path=path)
+        schema.validate_element(node, children={'boolean'}, path=path)
         return None
     values = []
-    for i, item in enumerate(schema.members(node, 'boolean', unknown=unknown, path=path)):
-        schema.validate_element(item, unknown=unknown, path=f'{path}[{i}]')
+    for i, item in enumerate(schema.members(node, 'boolean', path=path)):
+        schema.validate_element(item, path=f'{path}[{i}]')
         values.append(xml_tree.text(item))
-    result = _READ.validate_python(values)
-    if strict and len(result) != N_GEMS:
-        raise BadProgressSave(f'Normal SummitGems requires {N_GEMS} boolean entries.')
+    with xml_tree.reading(path):
+        result = _READ.validate_python(values)
+        if strict and len(result) != N_GEMS:
+            raise BadProgressSave(f'Normal SummitGems requires {N_GEMS} boolean entries.')
     return result
 
 

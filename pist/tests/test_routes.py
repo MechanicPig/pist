@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -81,3 +82,14 @@ def test_map_route_rejects_non_positive_explicit_room_count() -> None:
             rooms=('start',),
             room_counts={'start': 0},
         )
+
+
+@pytest.mark.parametrize('cause', [OSError, sqlite3.OperationalError])
+def test_route_load_preserves_the_storage_failure(tmp_path: Path, cause: type[Exception]) -> None:
+    store = RouteStore(tmp_path / 'routes.sqlite3')
+    store.path = store.path / 'child.sqlite3' if cause is OSError else tmp_path
+    name = 'Maps/Pack/Example.bin'
+    with pytest.raises(ValueError) as caught:
+        store.load(name)
+    assert name in str(caught.value)
+    assert isinstance(caught.value.__cause__, cause)

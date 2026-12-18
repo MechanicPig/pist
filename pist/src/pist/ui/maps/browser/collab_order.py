@@ -2,7 +2,6 @@
 
 import asyncio
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
 from threading import Event
 from zipfile import BadZipFile
 
@@ -10,7 +9,7 @@ from textual.dom import DOMNode
 
 from berries.game import collab, mods
 from berries.game.content import BadContentEntry, ContentPath
-from berries.game.levels import Level, LevelSide
+from berries.game.levels import LevelRef
 from berries.game.map_data.binary import (
     BadMapBin,
     MapStringDecodeWarning,
@@ -24,18 +23,10 @@ from .collab_list import CollabMapList
 from .map_list import MapItem, MapList, SideMapItem
 
 
-@dataclass(slots=True)
-class _ModMapGroup:
-    """Active Collab maps whose files come from one physical Mod."""
-
-    mod: mods.InstalledMod
-    maps: list[tuple[Level, LevelSide]] = field(default_factory=list)
-
-
 def maps_by_progress(
-    maps: Iterable[tuple[Level, LevelSide]],
+    maps: Iterable[LevelRef],
     save_slot: SaveProgress | None,
-) -> tuple[tuple[Level, LevelSide], ...]:
+) -> tuple[LevelRef, ...]:
     """Order Collab maps by this slot's progress, preserving icon order within ties."""
     if save_slot is None:
         return tuple(maps)
@@ -50,12 +41,12 @@ def maps_by_progress(
 
 
 def maps_by_campaign_icon_order(
-    map_groups: Iterable[Iterable[tuple[Level, LevelSide]]],
+    map_groups: Iterable[Iterable[LevelRef]],
     icons: CollabJournalIconPaths,
-) -> tuple[tuple[Level, LevelSide], ...]:
+) -> tuple[LevelRef, ...]:
     """Order each referenced Campaign independently, then concatenate the groups."""
     content_icons = {ContentPath(path): icon for path, icon in icons.items()}
-    result: list[tuple[Level, LevelSide]] = []
+    result: list[LevelRef] = []
     for group in map_groups:
         group_maps = tuple(group)
         maps_by_file = {level[side].file_path: (level, side) for level, side in group_maps}
@@ -115,16 +106,14 @@ class CollabMapOrderController:
                 self._task = None
 
     async def _load_one(self, map_list: CollabMapList) -> None:
-        groups: dict[int, _ModMapGroup] = {}
+        groups: dict[mods.LocalMod, list[LevelRef]] = {}
         for level, side in map_list.maps:
             source = level[side]
             if not isinstance(source, ModMap):
                 map_list.icon_order = map_list.maps
                 await self._finish_loading(map_list)
                 return
-            mod = source.mod
-            group = groups.setdefault(id(mod), _ModMapGroup(mod))
-            group.maps.append((level, side))
+            groups.setdefault(source.mod, []).append((level, side))
         icons: CollabJournalIconPaths = {}
         completed = 0
         loop = asyncio.get_running_loop()
@@ -138,14 +127,14 @@ class CollabMapOrderController:
             if not cancelled.is_set() and map_list.is_mounted and self._on_map_warning is not None:
                 self._on_map_warning(map_file, warning)
 
-        def read_group(group: _ModMapGroup, start: int) -> CollabJournalIconPaths:
-            loaded_maps = {level[side].file_path: level[side] for level, side in group.maps}
-            group_infos = tuple(level[side].file_path for level, side in group.maps)
+        def read_group(
+            mod: mods.LocalMod, maps: list[LevelRef], start: int
+        ) -> CollabJournalIconPaths:
+            loaded_maps = {level[side].file_path: level[side] for level, side in maps}
+            group_infos = tuple(level[side].file_path for level, side in maps)
             map_files = tuple(path.as_posix() for path in sorted(group_infos))
-            mod_path = str(group.mod.path)
-            fingerprint = catalog_fingerprint.collab_journal_icon_fingerprint(
-                group.mod, group_infos
-            )
+            mod_path = str(mod.path)
+            fingerprint = catalog_fingerprint.collab_journal_icon_fingerprint(mod, group_infos)
             cached = self._cache.load_icons(mod_path, map_files, fingerprint)
             if cached is not None:
                 loop.call_soon_threadsafe(report_progress, start + len(group_infos))
@@ -157,7 +146,7 @@ class CollabMapOrderController:
             group_icons: CollabJournalIconPaths = {}
             for value, (map_file, icon) in enumerate(
                 collab.iter_collab_journal_map_icons(
-                    group.mod,
+                    mod,
                     group_infos,
                     on_warning=on_warning if self._on_map_warning is not None else None,
                 ),
@@ -171,9 +160,9 @@ class CollabMapOrderController:
             return group_icons
 
         try:
-            for group in groups.values():
-                icons.update(await asyncio.to_thread(read_group, group, completed))
-                completed += len(group.maps)
+            for package, maps in groups.items():
+                icons.update(await asyncio.to_thread(read_group, package, maps, completed))
+                completed += len(maps)
         except asyncio.CancelledError:
             cancelled.set()
             raise
@@ -196,7 +185,6 @@ class CollabMapOrderController:
                 map_list.dialogs,
                 map_list.save_slot,
                 map_list.source_name_for,
-                extra_items=map_list.extra_items,
             )
         )
         await self.refresh_list(map_list, map_list.save_slot)
@@ -230,7 +218,6 @@ class CollabMapOrderController:
             collab_map_list.dialogs,
             save_slot,
             collab_map_list.source_name_for,
-            extra_items=collab_map_list.extra_items,
         )
         await collab_map_list.remove_children()
         await collab_map_list.mount(replacement)

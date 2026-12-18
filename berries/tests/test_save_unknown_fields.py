@@ -2,6 +2,7 @@
 
 import warnings
 from collections.abc import Callable
+from contextvars import copy_context
 from io import StringIO
 
 import pytest
@@ -17,9 +18,10 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.session import Session
 from berries.game.saves.unknown import (
-    UnknownFieldPolicy,
     UnknownSaveFieldError,
     UnknownSaveFieldWarning,
+    report_unknown_field,
+    unknown_fields_context,
 )
 
 
@@ -32,39 +34,94 @@ def test_unknown_fields_default_to_error_and_warn_explicitly_drops_them(
     with pytest.raises(UnknownSaveFieldError) as caught:
         save_type.fromstring(data)
     assert caught.value.path == path
-    with pytest.warns(UnknownSaveFieldWarning) as recorded:
-        save = save_type.fromstring(data, unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as recorded:
+        save = save_type.fromstring(data)
     assert len(recorded) == 1
     assert isinstance(recorded[0].message, UnknownSaveFieldWarning)
     assert recorded[0].message.path == path
     assert 'Future' not in yaml.safe_load(save.tostring())
 
 
-def test_warning_filters_can_ignore_or_escalate_without_an_ignore_policy() -> None:
-    with warnings.catch_warnings(record=True) as recorded:
-        warnings.simplefilter('ignore', UnknownSaveFieldWarning)
-        save = CollabUtils2Save.fromstring('Future: 1', unknown='warn')
+def test_unknown_field_warning_points_to_the_reporting_call() -> None:
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as recorded:
+        report_unknown_field('Save.Future')
+    assert recorded[0].filename == __file__
+
+
+def test_filters_only_apply_when_unknown_fields_are_warnings() -> None:
+    with warnings.catch_warnings(record=True, action='ignore') as recorded:
+        with pytest.raises(UnknownSaveFieldError):
+            CollabUtils2Save.fromstring('Future: 1')
+        with unknown_fields_context(warn=True):
+            save = CollabUtils2Save.fromstring('Future: 1')
     assert not recorded and 'Future' not in yaml.safe_load(save.tostring())
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', UnknownSaveFieldWarning)
-        with pytest.raises(UnknownSaveFieldWarning):
-            CollabUtils2Save.fromstring('Future: 1', unknown='warn')
+    with (
+        warnings.catch_warnings(action='error', category=UnknownSaveFieldWarning),
+        pytest.raises(UnknownSaveFieldWarning),
+        unknown_fields_context(warn=True),
+    ):
+        CollabUtils2Save.fromstring('Future: 1')
+    with pytest.raises(UnknownSaveFieldError):
+        CollabUtils2Save.fromstring('Future: 1')
 
 
-@pytest.mark.parametrize('unknown', ['error', 'warn'])
+def test_nested_context_restores_the_outer_policy_after_an_error() -> None:
+    original = copy_context()
+    with unknown_fields_context(warn=True):
+        with pytest.raises(UnknownSaveFieldError), unknown_fields_context(warn=False):
+            CollabUtils2Save.fromstring('Future: 1')
+        with pytest.raises(UnknownSaveFieldError):
+            original.run(CollabUtils2Save.fromstring, 'Future: 1')
+        with pytest.warns(UnknownSaveFieldWarning):
+            CollabUtils2Save.fromstring('Future: 1')
+    with pytest.raises(UnknownSaveFieldError):
+        CollabUtils2Save.fromstring('Future: 1')
+
+
+def test_lazy_session_uses_the_context_at_decode_time_including_output() -> None:
+    xml = (
+        '<Session Level="room" Time="0" Deaths="0" DeathsInCurrentLevel="0">'
+        '<Area SID="Map" Future="1"/><OldStats SID="Map"/></Session>'
+    )
+    data = yaml.safe_dump({'SessionsPerLevel': {'Map': xml}})
+    with unknown_fields_context(warn=True):
+        save = CollabUtils2Save.fromstring(data)
+    pending = save.sessions['Map']
+    with pytest.raises(UnknownSaveFieldError) as caught:
+        pending.value  # noqa: B018
+    assert caught.value.path == "SessionsPerLevel['Map'].Area.@Future"
+    with pytest.raises(UnknownSaveFieldError):
+        save.tostring()
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning):
+        assert 'Future' not in save.tostring()
+    assert not pending.has_value
+
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning):
+        session = pending.value
+    assert pending.value is session
+    assert 'Future' not in save.tostring()
+    del pending.value
+    with pytest.raises(UnknownSaveFieldError):
+        pending.value  # noqa: B018
+
+
+@pytest.mark.parametrize('warn', [False, True])
 @pytest.mark.parametrize('data', ['RevealMap: invalid', 'VisitedLobbyPositions: {Map: []}'])
-def test_unknown_policy_does_not_relax_known_value_validation(
-    unknown: UnknownFieldPolicy, data: str
-) -> None:
-    with pytest.raises(ValueError):
-        CollabUtils2Save.fromstring(data, unknown=unknown)
+def test_unknown_policy_does_not_relax_known_value_validation(warn: bool, data: str) -> None:
+    with unknown_fields_context(warn=warn), pytest.raises(ValueError):
+        CollabUtils2Save.fromstring(data)
 
 
-def test_invalid_policy_is_rejected_without_closing_the_stream() -> None:
-    stream = StringIO('{}')
-    with pytest.raises(ValueError):
-        CollabUtils2Save.read(stream, unknown='ignore')  # pyright: ignore[reportCallIssue, reportArgumentType]
-    assert not stream.closed
+def test_invalid_context_cannot_enable_discarding_unknown_fields() -> None:
+    with pytest.raises(TypeError), unknown_fields_context(warn='error'):  # pyright: ignore[reportArgumentType]
+        pytest.fail('Invalid context accepted')
+
+
+def test_unknown_field_rejection_leaves_the_borrowed_stream_open() -> None:
+    with StringIO('Future: 1') as stream:
+        with pytest.raises(UnknownSaveFieldError):
+            CollabUtils2Save.read(stream)
+        assert not stream.closed
 
 
 def test_known_mod_payloads_are_opaque_strings_not_unknown_fields() -> None:
@@ -119,20 +176,19 @@ def test_quoted_yaml_strings_remain_strings(value: str) -> None:
     assert CollabUtils2Save.fromstring(save.tostring()).visited_lobby_positions == {'Map': value}
 
 
-def _load_nil_unknown(kind: str, unknown: UnknownFieldPolicy) -> None:
+def _load_nil_unknown(kind: str) -> None:
     nil = 'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"'
     extra = 'Future="1"><Future/>'
     if kind == 'SummitGems':
         root = etree.fromstring(MainSave().tostring())
         root.append(etree.fromstring(f'<SummitGems {nil} {extra}</SummitGems>'))
-        MainSave.frombytes(etree.tostring(root), unknown=unknown)
+        MainSave.frombytes(etree.tostring(root))
     elif kind == 'RespawnPoint':
         Session.from_xml(
             tree.parse(
                 '<Session Level="room" Time="0" Deaths="0" DeathsInCurrentLevel="0">'
                 f'<Area SID="Pack/Map"/><RespawnPoint {nil} {extra}</RespawnPoint></Session>'
             ).getroot(),
-            unknown=unknown,
             path='Save',
         )
     else:
@@ -140,7 +196,6 @@ def _load_nil_unknown(kind: str, unknown: UnknownFieldPolicy) -> None:
         LevelProgress.from_xml(
             etree.fromstring(f'<AreaStats SID="Pack/Map">{contents}</AreaStats>'),
             strict=False,
-            unknown=unknown,
             path='Save',
         )
 
@@ -155,10 +210,10 @@ def _load_nil_unknown(kind: str, unknown: UnknownFieldPolicy) -> None:
 )
 def test_nil_nodes_still_enforce_unknown_field_policy(kind: str, path: str) -> None:
     with pytest.raises(UnknownSaveFieldError) as caught:
-        _load_nil_unknown(kind, 'error')
+        _load_nil_unknown(kind)
     assert caught.value.path == f'{path}.@Future'
-    with pytest.warns(UnknownSaveFieldWarning) as recorded:
-        _load_nil_unknown(kind, 'warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as recorded:
+        _load_nil_unknown(kind)
     assert [
         item.message.path for item in recorded if isinstance(item.message, UnknownSaveFieldWarning)
     ] == [f'{path}.@Future', f'{path}.Future']

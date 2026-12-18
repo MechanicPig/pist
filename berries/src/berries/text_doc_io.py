@@ -1,9 +1,10 @@
 """One-shot path and stream adapters for editable text documents."""
 
-from os import PathLike
+import os
 from typing import IO, Protocol, cast, overload
 
-from .file_io import AnyFile, BinaryFile, StrPath, read_binary, write_text
+from .file_io import read_binary, write_text
+from .types import AnyFile, BinaryFile, StrPath
 
 
 class SupportsFromString[**P, T](Protocol):
@@ -48,7 +49,7 @@ class TextDocIOMixin:
     @classmethod
     def read(cls: type, file: AnyFile, /, *args, **kwargs) -> object:
         """Read once and forward parser parameters to the appropriate entry point."""
-        data = read_binary(file) if isinstance(file, (str, PathLike)) else file.read()
+        data = read_binary(file) if isinstance(file, (str, os.PathLike)) else file.read()
         try:
             if isinstance(data, str):
                 return cast(type[SupportsFromString[..., object]], cls).fromstring(

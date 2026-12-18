@@ -16,10 +16,12 @@ loopback 预览的 HTTP 集成测试使用共享辅助工具约束启动与请�
 
 ## 公共 Celeste 能力
 
+`berries.types` 只依赖标准库，集中定义路径和文件流等通用别名。文件读写操作由 `berries.file_io` 提供。`berries.pydantic_types` 定义跨领域复用的校验类型，如 `NonEmptyStr` 和 `DecimalInt`。`berries.models` 提供共享模型基类。具体领域的别名和模型留在对应模块。
+
 - `berries.installation`：面向第三方应用的高层只读入口；
 - `berries.game.*`：游戏、Mod、存档、Campaign、Level、Map 与 Collab 事实读取；
 - `berries.game.map_data`：内存地图树、BinaryPacker 编解码和地图资源读取，供布局解释、实体统计及 Collab 日志共用；
-- `berries.entities.rules`、`berries.entities.classification`：规则模型、匹配与实体分类；`config` 管理用户覆盖，`maintenance` 显式维护共享规则库，`serialization` 输出 TOML；
+- `berries.entities.rules`、`berries.entities.classification` 提供规则模型、匹配与实体分类，`berries.entities.config` 读取并合并指定规则层，`berries.entities.serialization` 输出 TOML。
 - `berries.map_layout`、`berries.map_entrances`：客观地图布局与入口识别；
 - `berries.gamebanana`：外部投稿元数据查询；
 - `berries.map_preview`：只读 loopback 地图预览，以及可组合的会话、地图导航与基础画布能力；
@@ -36,9 +38,17 @@ Celeste 原版格式与磁盘事实
 Everest 激活、覆盖与 Mod 组合语义
 ```
 
-`game.content`、`game.vanilla`、地图二进制格式和原生存档读取属于基础层；`game.everest`、`game.mods` 以及基于加载顺序构建 Campaign 目录的能力建立在基础层之上。共享的 Map、Level 等领域模型不因内容来源而复制。
+`game.content`、`game.vanilla`、地图二进制格式和原生存档读取属于基础层；`game.everest`、`game.mods`、`game.mod_scan` 以及基于加载顺序构建 Campaign 目录的能力建立在基础层之上。共享的 Map、Level 等领域模型不因内容来源而复制。
 
-`CampaignCatalog.from_game_dir()` 负责扫描启用的 Mod、读取原版地图与 Dialog，并协调依赖解析、内容覆盖和地图集组装；扫描与加载诊断统一保留在目录结果中。进度式扫描的调用方可显式传入同一游戏目录的 `scan_report`，避免重复扫描；原始输入组装仅作为内部实现，不提供公共 `from_mods()` 入口。`MapHiderRules` 的默认声明随 Berries 发布，动态目标来自游戏安装目录中的 Helper 设置，不读取 Pist 个人配置；替代规则须由调用方显式提供。
+`game.content` 定义虚拟路径、资源目录名和校验规则，负责打开内容根、选择 Everest ZIP 成员和发现地图及 Dialog 文件。语言文件保留 ZIP 中的资源注册顺序。`game.dialog_keys` 将 SID、地图文件路径和地图集目录转换为查询键。`game.dialog` 负责 Dialog 格式的读写、编辑、合并和求值，使用 `filesystem` 提供的读取能力和诊断位置，不依赖其他 `game` 模块或具体 ZIP 后端。
+
+`game.mods.LocalMod` 和 `game.vanilla.VanillaContent` 是可独立访问的资源来源。`game.dialog.Catalog` 共享来源的原始定义缓存，每个视图独立求值。
+
+`game.mod_scan` 负责发现 Mod、应用启用规则、报告扫描进度与诊断。扫描器复用 `game.mods` 中的清单和 Collab ID 查找与解析逻辑。`InstalledMod` 关联一个 `LocalMod`，保存扫描时取得的清单与物理来源类型。`ScannedMod` 额外保存 Collab ID、地图路径与原始 Dialog。`CampaignCatalog.dialogs` 由实际参与加载的来源快照组成。
+
+`game.mods` 负责本地物理包、Everest 静态加载、依赖求解、启停与增删分析、名单读写。目录和管理命令共用 `resolve_mod_loading()`。管理使用只读清单扫描，`DepGraph` 索引原始声明，`ModManager` 提供加载检查、影响查询、受约束的启停计划及增删预览，`ModView` 按清单条目索引依赖状态。冲突规则和用户操作分开，下载、安装、替换和卸载由使用方负责，`berries mods` 命令按参数显式写入名单。应用层的 `GameInstallation` 仍只提供读取入口。
+
+`CampaignCatalog.from_game_dir()` 负责扫描启用的 Mod、读取原版地图与 Dialog，并协调依赖解析、内容覆盖和地图集组装。目录的 `issues` 保留结构化加载问题，扫描和原版 Dialog 读取失败分别由 `on_scan_error` 与 `on_error` 处理，默认抛出。Pist 将诊断与目录组合成 `CatalogLoadResult`。进度式扫描的调用方可显式传入同一游戏目录的 `scan_report`，避免重复扫描。原始输入组装仅作为内部实现，不提供公共 `from_mods()` 入口。`MapHiderRules` 的默认声明随 Berries 发布，动态目标来自游戏安装目录中的 Helper 设置，不读取 Pist 个人配置。替代规则须由调用方显式提供。
 
 这条边界用于约束依赖和测试，不代表面向两类用户提供两个并列产品。首版不拆分单独的原版发行包，也不增加 `VanillaInstallation` 一类稳定入口。`GameInstallation` 继续返回游戏实际生效的内容；没有启用 Mod 时，其结果自然退化为原版目录。只有出现真实的纯原版消费者后，才重新评估是否公开专用入口。
 
@@ -54,7 +64,7 @@ Everest 激活、覆盖与 Mod 组合语义
 - `pist.catalog_cache`：地图浏览器使用的、可丢弃且可重建的 Collab 扫描缓存；
 - `pist.catalog_fingerprint`：上述缓存使用的物理文件与 ZIP 条目签名，不属于公共内容接口或地图身份；
 - `pist.records.fields`、`pist.smartsheet.fields`：明确的记录字段映射与表格协议校验；
-- `pist.records.sync`：远端核对、冲突检测与写入回读确认，不依赖 UI；
+- `pist.records.sync` 负责远端核对、冲突检测与写入响应确认，不依赖 UI。在线测试另行回读实际保存结果。
 - `pist.records.lock`：同一数据目录的跨进程记录写入锁；
 - `pist.smartsheet.models`、`pist.smartsheet.client`：腾讯表格协议模型与 HTTP 边界，不依赖个人记录；
 - `pist.smartsheet.encoding`、`pist.smartsheet.fields`、`pist.smartsheet.report`：个人记录的单元格转换、字段契约与检查报告；
@@ -62,12 +72,13 @@ Everest 激活、覆盖与 Mod 组合语义
 - `pist.timing`、`pist.logging_setup`：运行时性能计时、阶段关联和日志配置；通过 Berries 的可选观察接口取得解码、缓存及网络事件；
 - `pist.ui.maps`：个人记录工作流。
 
-地图浏览的 CLI 启动阶段负责扫描、构建 `CampaignCatalog` 和读取选定存档，再注入 `browse_maps()` 与 `MapBrowserApp`；浏览器构造函数不扫描游戏目录或组装领域目录。扫描报告只在扫描器与 Catalog 的构建阶段传递，不作为浏览器依赖。
+地图浏览的 CLI 启动阶段负责扫描、构建 `CampaignCatalog` 和读取选定存档，再注入 `browse_maps()`。`browse_maps()` 在记录写锁内创建 `DataStores`，优先使用已传入的设置，缺省时从指定的设置存储读取或采用默认值。`MapBrowserApp` 直接接收目录、数据库服务与内存设置，构造时不读取配置或初始化数据库。直接构造时只传 `settings_store` 会使用默认展示设置，存储仅用于后续更改。扫描报告只在扫描器与 Catalog 的构建阶段传递，不作为浏览器依赖。
 
 记录领域集中在 `pist.records`，调用方直接从职责所属子模块导入；包入口不提前加载统计、存储或网络边界。
 
 ## 实体审计应用
 
+- `pist.entities.config` 发现并保存本地覆盖，`pist.entities.maintenance` 显式维护共享规则库。
 - `pist.entities.audit`：审计数据库与证据模型；
 - 审计库按完整属性、地图元数据和来源增量积累知识，人工结论独立保存；不保留报告或扫描批次层，JSON 报告仅作为导入格式。地图浏览发现实际存在的待审查组合时先收录，再提示审查，不自动确认类别。
 - 审计候选列表标记“未完全覆盖”的实体；刷新时提示补审，但允许忽略提示继续预览并替换完整生成规则层，不针对已有规则特殊处理。

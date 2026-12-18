@@ -26,7 +26,11 @@ from berries.game.saves.operations import (
 )
 from berries.game.saves.progress import CampaignProgress, LevelProgress, PersonalBests
 from berries.game.saves.rooms import RoomStats, room_key
-from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.game.saves.unknown import (
+    UnknownSaveFieldError,
+    UnknownSaveFieldWarning,
+    unknown_fields_context,
+)
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import (
     complete_vanilla,
@@ -473,8 +477,8 @@ def test_unknown_campaign_input_requires_an_explicit_loss_policy_before_transfer
     data = save_bytes(_main()).replace(b'Name="Pack"', b'Name="Pack" extra="keep"')
     with pytest.raises(UnknownSaveFieldError):
         read_save(MainSave, data)
-    with pytest.warns(UnknownSaveFieldWarning):
-        source = MainSave.frombytes(data, strict=False, unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning):
+        source = MainSave.frombytes(data, strict=False)
     target = _main()
     move_campaign_progress(source, target, 'Pack', mode='merge', goldenberry_ids={})
     assert b'extra="keep"' not in save_bytes(target)
@@ -566,12 +570,12 @@ def test_blender_rejections_are_atomic_across_all_supplied_objects(kind: str) ->
     assert tuple(map(save_bytes, (source, target, a, b))) == before
 
 
-def test_map_berry_count_offset_is_not_duplicated_into_a_new_target() -> None:
+def test_move_clears_source_map_offsets_without_transferring_them_to_a_new_target() -> None:
     data = save_bytes(_main()).replace(b'TotalStrawberries="1"', b'TotalStrawberries="6"')
     source = read_save(MainSave, data)
     target = _main(populated=False)
     move_level_progress(source, target, 'Pack/Map', mode='merge', poem_ids={}, goldenberry_ids={})
-    for save, expected in ((source, '5'), (target, '1')):
+    for save, expected in ((source, '0'), (target, '1')):
         root = etree.fromstring(save_bytes(save))
         nodes = root.findall('LevelSets/LevelSetStats/Areas/AreaStats/Modes/AreaModeStats')
         assert [node.get('TotalStrawberries') for node in nodes] == [expected] * 3

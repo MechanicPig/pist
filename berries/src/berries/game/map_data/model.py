@@ -4,7 +4,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Self
 
-from berries.file_io import BinaryFile, read_binary, write_binary
+from berries.file_io import read_binary, write_binary
+from berries.types import BinaryFile
 
 type NumericAttrValue = int | float
 type AttrValue = bool | NumericAttrValue | str
@@ -20,7 +21,10 @@ class MapElement:
 
     def child(self, name: str) -> MapElement | None:
         """Return the first direct child with this exact name, if present."""
-        return next((child for child in self.children if child.name == name), None)
+        for child in self.children:
+            if child.name == name:
+                return child
+        return None
 
     def walk(self) -> Iterator[MapElement]:
         """Yield this element and every descendant in depth-first order."""
@@ -74,7 +78,7 @@ def named_room(element: MapElement) -> str | None:
     return None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapData:
     """A complete map tree, independent of its source and destination."""
 
@@ -105,13 +109,13 @@ class MapData:
         *,
         allow_trailing: bool = False,
         max_depth: int | None = None,
-        on_conflicts: RoomConflictResolver | None = None,
+        on_conflict: RoomConflictResolver | None = None,
     ) -> Self:
         """Decode a complete map. Duplicate room names keep the first room by default."""
         from .binary.reader import BinReader, resolve_rooms
 
         package, root = BinReader(data, max_depth=max_depth).read_map(allow_trailing=allow_trailing)
-        return cls(package, resolve_rooms(root, on_conflicts))
+        return cls(package, resolve_rooms(root, on_conflict))
 
     def to_bin(self, *, max_depth: int | None = None) -> bytes:
         """Encode a complete map for the game's BinaryPacker reader."""
@@ -127,14 +131,14 @@ class MapData:
         *,
         allow_trailing: bool = False,
         max_depth: int | None = None,
-        on_conflicts: RoomConflictResolver | None = None,
+        on_conflict: RoomConflictResolver | None = None,
     ) -> Self:
         """Read a path or consume a borrowed binary stream from its current position."""
         return cls.from_bin(
             read_binary(file),
             allow_trailing=allow_trailing,
             max_depth=max_depth,
-            on_conflicts=on_conflicts,
+            on_conflict=on_conflict,
         )
 
     def write(self, file: BinaryFile, /, *, max_depth: int | None = None) -> None:

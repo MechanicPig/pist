@@ -1,11 +1,12 @@
 """Write Dialog definitions with optional formatting."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import IO, Literal
 
 import regex
 
 from ._syntax import VALUE_PARTS, expand_portrait_displays
+from .types import DialogEntries
 
 type PortraitFormat = Literal['display', 'command']
 
@@ -53,7 +54,7 @@ def _format_portraits(line: str, portrait: PortraitFormat) -> str:
 
 
 def dumps(
-    data: Mapping[str, str],
+    data: DialogEntries,
     /,
     *,
     indent: int | str | None = None,
@@ -88,7 +89,7 @@ def dumps(
 
 
 def dump(
-    data: Mapping[str, str],
+    data: DialogEntries,
     stream: IO[str],
     /,
     *,

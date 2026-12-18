@@ -7,7 +7,7 @@ import berries
 from berries.entities import config
 from berries.entities.rules import EntityKindLayer, EntityRuleLayer, EntityRules
 from berries.game.campaigns import CampaignCatalog
-from berries.game.mods import ModScanError, ModScanStage
+from berries.game.mod_scan import ModScanError, ModScanStage
 
 
 def test_default_entity_rules_ignore_neighboring_user_overrides(
@@ -90,12 +90,14 @@ def test_public_root_exports_only_deliberate_library_entry_points() -> None:
         'GameInstallation',
         'Level',
         'LevelSide',
-        'Localization',
+        'LocalMod',
+        'Localizer',
         'Map',
         'MapKey',
         'MapLayout',
         'MapPreview',
         'ModMap',
+        'VanillaContent',
         'VanillaMap',
         'classify_map_entities',
     ]

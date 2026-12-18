@@ -1,11 +1,11 @@
 """Read BinaryPacker maps and validate their binary structure."""
 
+import os
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from enum import IntEnum
-from os import environ
 from struct import unpack_from
 from warnings import warn
 
@@ -19,7 +19,6 @@ from berries.game.map_data.model import (
 
 BIN_HEADER = 'CELESTE MAP'
 MAX_DECODED_TEXT_SIZE = 64 * 1024 * 1024
-MAX_LOOKUP_SIZE = 65_535
 MAX_GAME_COUNT = 0x7FFF  # Celeste and Everest read counts as signed shorts.
 MAX_STRING_BYTES = 0x7FFFFFFF  # BinaryReader reads a nonnegative Int32 byte length.
 MAX_ELEMENT_COUNT = 1_000_000
@@ -94,7 +93,7 @@ def validate_room_tag(name: str) -> None:
 
 
 def resolve_rooms(
-    root: MapElement, on_conflicts: RoomConflictResolver | None, *, for_write: bool = False
+    root: MapElement, on_conflict: RoomConflictResolver | None, *, for_write: bool = False
 ) -> MapElement:
     for i, levels in enumerate(root.children):
         if levels.name == 'levels':
@@ -114,11 +113,9 @@ def resolve_rooms(
             children.append(child)
         elif for_write:
             raise BadMapBin(f'Duplicate room name: {name!r}.')
-        elif on_conflicts is not None:
+        elif on_conflict is not None:
             assert name is not None
-            children[position] = resolve_room_conflict(
-                name, children[position], child, on_conflicts
-            )
+            children[position] = resolve_room_conflict(name, children[position], child, on_conflict)
     if len(children) == len(levels.children):
         return root
     root_children = list(root.children)
@@ -129,7 +126,7 @@ def resolve_rooms(
 def depth_limit(max_depth: int | None) -> int:
     if max_depth is None:
         try:
-            max_depth = int(environ.get('BERRIES_MAX_MAP_DEPTH', str(DEFAULT_MAX_DEPTH)))
+            max_depth = int(os.environ.get('BERRIES_MAX_MAP_DEPTH', str(DEFAULT_MAX_DEPTH)))
         except ValueError as error:
             raise ValueError('BERRIES_MAX_MAP_DEPTH must be a positive integer.') from error
     if type(max_depth) is not int or max_depth < 1:
@@ -452,7 +449,7 @@ def parse_map_bin(
     *,
     allow_trailing: bool = False,
     max_depth: int | None = None,
-    on_conflicts: RoomConflictResolver | None = None,
+    on_conflict: RoomConflictResolver | None = None,
 ) -> MapData:
     """Decode a map with a configurable level limit including the root element.
 
@@ -460,7 +457,7 @@ def parse_map_bin(
     setting or DEFAULT_MAX_DEPTH is used. Exceeding the limit raises BadMapBin.
     """
     return MapData.from_bin(
-        data, allow_trailing=allow_trailing, max_depth=max_depth, on_conflicts=on_conflicts
+        data, allow_trailing=allow_trailing, max_depth=max_depth, on_conflict=on_conflict
     )
 
 

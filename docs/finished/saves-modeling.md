@@ -20,28 +20,28 @@ Collab 新增的公开值为 `speedberry_option_message_shown`、`visited_lobby_
 
 三个格式均不再保存 `_opaque` 或完整 YAML 节点树。输出根据当前领域值建立临时节点；字段存在性、顺序和已知路径的显式标签仍以不含节点和值载荷的元数据保存。已知字段之间的 YAML 别名解码为独立领域值，不以别名连接两份可编辑状态。Ender's Blender 的名称映射保留其有业务意义的顺序，缺损房间记录仍允许读取后修复；输出前继续验证直接索引所需的关联统计。
 
-Collab 的 `SessionsPerLevel` 在外层 YAML 协议中是 SID 到 XML 字符串的映射。`SessionInput.orig_xml` 继续保存该协议字符串并惰性解析，不能因外层完整建模就提前解析所有会话。请求 Session 时才解释完整字段，外层选择的未知字段策略一并传入；未知字段异常保留具体路径和异常类型。
+Collab 的 `SessionsPerLevel` 在外层 YAML 协议中是 SID 到 XML 字符串的映射。`LazySession.orig_xml` 继续保存该协议字符串并惰性解析，不能因外层完整建模就提前解析所有会话。请求 Session 时才解释完整字段，未知字段按实际解析时的上下文处理；未知字段异常保留具体路径和异常类型。
 
 ### 未知字段
 
-五个文件入口接受 `unknown: Literal['error', 'warn'] = 'error'`；该参数同样可经当前的槽位入口转发。未知字段诊断包含模型与字段路径，例如 `CollabUtils2Save.Future`、`SaveData.Assists.Future` 或 `ModSaveData.LevelSets[0].Areas[0].Modes[0].@Future`。当前 YAML 的固定字段都在根映射中；SID、房间名、Mod 名和技巧名等动态映射键不是未知字段。
+五种格式和槽位入口均使用 `unknown_fields_context(warn: bool)` 控制未知字段的处理。未知字段诊断包含模型与字段路径，例如 `CollabUtils2Save.Future`、`SaveData.Assists.Future` 或 `ModSaveData.LevelSets[0].Areas[0].Modes[0].@Future`。当前 YAML 的固定字段都在根映射中；SID、房间名、Mod 名和技巧名等动态映射键不是未知字段。
 
-- `error` 抛出 `UnknownSaveFieldError`，默认拒绝可能造成数据丢失的读取。
-- `warn` 发出 `UnknownSaveFieldWarning` 并忽略未知字段；重新写出不会包含该字段。用户可通过标准库 warning filter 忽略警告，或将其提升为异常，不再提供独立的 `ignore` 策略。
+- 默认或 `warn=False` 时抛出 `UnknownSaveFieldError`，默认拒绝可能造成数据丢失的读取。
+- `warn=True` 时发出 `UnknownSaveFieldWarning` 并忽略未知字段；重新写出不会包含该字段。用户可通过标准库 warning filter 忽略警告，或将其提升为异常，不再提供独立的 `ignore` 策略。
 - 策略不放宽已知字段的类型、数值或结构校验，也不改变格式错误的处理。未知 YAML 载荷只被 compose 为临时节点，不构造其自定义 Python 对象。
 
 ```python
 import warnings
 
-from berries.game.saves import UnknownSaveFieldWarning
+from berries.game.saves import UnknownSaveFieldWarning, unknown_fields_context
 from berries.game.saves.files import CollabUtils2Save
 
-with warnings.catch_warnings():
+with unknown_fields_context(warn=True), warnings.catch_warnings():
     warnings.simplefilter('ignore', UnknownSaveFieldWarning)
-    save = CollabUtils2Save.read(path, unknown='warn')
+    save = CollabUtils2Save.read(path)
 
-# 注意：再次输出时不会包含被忽略的未知字段。
-text = save.tostring()
+    # 写出时还会解析未访问的会话，输出不包含已丢弃的字段。
+    text = save.tostring()
 ```
 
 XML 的属性及嵌套成员也遵循该策略。注释、处理指令、CDATA 的词法形式及命名空间前缀不属于存档领域值，不承诺原文保真；不再通过拼接序列化片段保留未知扩展。
@@ -80,7 +80,7 @@ float32 采用 gmpy2 2.3.2 的 IEEE32／MPFR 转换，将十进制输入直接�
 
 `last_save_text` 不允许公开赋值或删除；读取保存元素文本，缺失时为 None，输出时省略缺失项，空元素与缺失保持区别。空构造使用 `0001-01-01T00:00:00`。即使 strict=True，也不保证该字符串符合 DateTime 语法；XML 结构和未知字段策略仍照常生效。选择该边界是为了保留输入且避免为闲置字段维护高精度日期能力，而不是宣称任意文本都能被游戏接受。当前契约见 [Saves API](../saves-domain-api.md)。
 
-TextDocIOMixin.read 将解析参数转发给具体类型的 fromstring，通过 ParamSpec 保留该解析入口的静态参数提示和具体返回类型；不再把读取参数传给构造器。MainSave、ModBackupSave 和 EndersBlenderSave 的 strict，以及五种格式的 unknown 和 XML 冲突回调，只在本次解析中使用。Collab 的惰性 SessionInput 尚未解码 XML，继续保留其内层解析所需 unknown；这不是已解析存档的读取状态。本阶段 Main／backup 槽位入口已显式接受解析选项。后续 SaveSlot.mod 也已接入解析签名推导，现行契约见 [一次性文件 I/O](../saves-domain-api.md#3-目录槽位与一次性文件-io)。空构造不解析文本，也不创建新的可游玩 Session。
+TextDocIOMixin.read 将解析参数转发给具体类型的 fromstring，通过 ParamSpec 保留该解析入口的静态参数提示和具体返回类型；不再把读取参数传给构造器。MainSave、ModBackupSave 和 EndersBlenderSave 的 strict 以及 XML 冲突回调只在本次解析中使用。Collab 的 LazySession 在实际解码时读取当前未知字段策略。本阶段 Main／backup 槽位入口已显式接受解析选项。后续 SaveSlot.mod 也已接入解析签名推导，现行契约见 [一次性文件 I/O](../saves-domain-api.md#3-目录槽位与一次性文件-io)。空构造不解析文本，也不创建新的可游玩 Session。
 
 ## 对照与验证范围
 

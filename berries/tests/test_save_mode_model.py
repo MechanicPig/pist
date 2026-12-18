@@ -8,7 +8,11 @@ from lxml import etree
 from berries.game.duration import Duration
 from berries.game.saves.codecs.xml import tree
 from berries.game.saves.progress.map import MapProgress
-from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.game.saves.unknown import (
+    UnknownSaveFieldError,
+    UnknownSaveFieldWarning,
+    unknown_fields_context,
+)
 from berries.map_entity_id import MapEntityID
 
 
@@ -58,10 +62,8 @@ def test_unknown_policy_covers_attributes_and_nested_collection_items() -> None:
     with pytest.raises(UnknownSaveFieldError) as caught:
         MapProgress.from_xml(etree.fromstring(xml), path='Save.Areas[2].Modes[0]')
     assert caught.value.path == 'Save.Areas[2].Modes[0].@Future'
-    with pytest.warns(UnknownSaveFieldWarning) as recorded:
-        value = MapProgress.from_xml(
-            etree.fromstring(xml), unknown='warn', path='Save.Areas[2].Modes[0]'
-        )
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as recorded:
+        value = MapProgress.from_xml(etree.fromstring(xml), path='Save.Areas[2].Modes[0]')
     assert [
         warning.message.path
         for warning in recorded
@@ -75,5 +77,5 @@ def test_unknown_policy_covers_attributes_and_nested_collection_items() -> None:
 
 
 def test_invalid_known_input_is_not_ignored_by_warn() -> None:
-    with pytest.raises(ValueError):
-        MapProgress.from_xml(etree.fromstring('<AreaModeStats Deaths="bad"/>'), unknown='warn')
+    with unknown_fields_context(warn=True), pytest.raises(ValueError):
+        MapProgress.from_xml(etree.fromstring('<AreaModeStats Deaths="bad"/>'))

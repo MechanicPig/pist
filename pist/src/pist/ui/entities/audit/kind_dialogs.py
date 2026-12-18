@@ -23,7 +23,7 @@ SAVE_NEW_KIND_ID = 'audit-save-new-kind'
 KIND_TREE_ID = 'audit-kind-tree'
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class KindEdit:
     """One validated category edit returned by the category-editor screen."""
 

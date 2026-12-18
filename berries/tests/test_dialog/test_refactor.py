@@ -22,6 +22,13 @@ def test_rename_many_is_simultaneous_and_preserves_format(
     assert dialog.serialize(doc).endswith('B= duplicate {+NEW}\nfont= {+A}\nDIRECT= {n}{+B} A\n')
 
 
+def test_rename_skips_references_in_the_header() -> None:
+    line = 'Unattached {+A} and {portrait {+A}}'
+    doc = dialog.compose(f'{line}\nA=Body {{+A}}')
+    dialog.rename(doc, 'A', 'B')
+    assert dialog.serialize(doc) == f'{line}\nB=Body {{+B}}'
+
+
 def test_rename_many_is_simultaneous_for_shared_nodes() -> None:
     value = ValueLine(ref('A'))
     entry = Entry('A', [value])

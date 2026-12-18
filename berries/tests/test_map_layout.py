@@ -7,13 +7,13 @@ from berries.entities.rules import EntityRules
 from berries.game.content import ContentPath
 from berries.game.map_data import MapData, MapElement
 from berries.game.maps import ModMap, VanillaMap
+from berries.game.mods import LocalMod
 from berries.map_entrances import MapEntranceSource, load_map_entrance_rules
 from berries.map_layout import (
     MapEntrance,
     MapLayout,
     MapPreviewEntity,
 )
-from test_support.mod_factory import make_installed_mod
 
 
 @pytest.mark.parametrize('source', ('zip', 'directory'))
@@ -21,14 +21,7 @@ from test_support.mod_factory import make_installed_mod
 def test_map_layout_reports_uninstalled_mod(tmp_path: Path, source: str, loader: str) -> None:
     mod_path = tmp_path / ('Removed.zip' if source == 'zip' else 'Removed')
     map_info = ContentPath('Maps/Removed/Map.bin')
-    mod = make_installed_mod(
-        source='zip' if source == 'zip' else 'directory',
-        filename=mod_path.name,
-        path=mod_path,
-        metadata_name='Removed',
-        metadata_version=None,
-        maps=[map_info],
-    )
+    mod = LocalMod(mod_path)
 
     if loader == 'active_map':
         with pytest.raises(ValueError) as caught:
@@ -38,8 +31,7 @@ def test_map_layout_reports_uninstalled_mod(tmp_path: Path, source: str, loader:
             MapLayout.from_path(mod_path, map_info)
 
     assert mod_path.name in str(caught.value)
-    if source == 'zip' and loader == 'active_map':
-        assert isinstance(caught.value.__cause__, FileNotFoundError)
+    assert isinstance(caught.value.__cause__, FileNotFoundError)
 
 
 def _varlen(value: int) -> bytes:
@@ -353,13 +345,7 @@ def test_load_map_layout_reads_an_active_mod_map(tmp_path: Path) -> None:
     map_path = mod_dir / 'Maps' / 'Author' / 'Pack' / 'Map.bin'
     map_path.parent.mkdir(parents=True)
     map_path.write_bytes(data)
-    mod = make_installed_mod(
-        source='directory',
-        filename='Mod',
-        path=str(mod_dir),
-        metadata_name='Mod',
-        metadata_version=None,
-    )
+    mod = LocalMod(mod_dir)
 
     layout = MapLayout.from_map(ModMap(ContentPath('Maps/Author/Pack/Map.bin'), mod))
 

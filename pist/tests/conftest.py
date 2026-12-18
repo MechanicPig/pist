@@ -1,7 +1,7 @@
 """Reject accidental access to the application's persistent development database."""
 
+import sqlite3
 from contextlib import AbstractContextManager
-from sqlite3 import Connection
 
 import pytest
 
@@ -14,7 +14,7 @@ def protect_application_database(monkeypatch: pytest.MonkeyPatch) -> None:
     connect = SQLiteStore.connect
     protected_path = LOCAL_DATA_PATH.resolve()
 
-    def isolated_connect(store: SQLiteStore) -> AbstractContextManager[Connection]:
+    def isolated_connect(store: SQLiteStore) -> AbstractContextManager[sqlite3.Connection]:
         if store.path.resolve() == protected_path:
             raise AssertionError('Tests must inject a temporary database path.')
         return connect(store)

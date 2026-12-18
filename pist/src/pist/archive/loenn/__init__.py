@@ -5,12 +5,13 @@ import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from importlib.resources import files
+from pathlib import Path
 from typing import cast
 from zipfile import BadZipFile
 
 from luaparser.ast import SyntaxException
 
-from berries.game.content import ContentEntry
+import berries.filesystem as fs
 from berries.game.map_data import AttrValue
 
 from .eval import LuaKey, LuaModule, LuaTable, LuaValue, evaluate
@@ -43,7 +44,7 @@ class LoennPlacement:
 class LoennMod:
     """One validated Mod package and its Everest metadata name."""
 
-    path: ContentEntry
+    path: fs.FileSystemPath
     metadata_name: str
 
 
@@ -205,16 +206,22 @@ def _read_mod_placements(
         return (), ()
     placements: list[LoennPlacement] = []
     warnings: list[LoennWarning] = []
+    source_name = fs.location(mod_path).name or mod.metadata_name
     for directory, _, filenames in entities_dir.walk():
+        if isinstance(directory, fs.ZipPath):
+            parent = directory.at
+        else:
+            assert isinstance(mod_path, Path)
+            parent = directory.relative_to(mod_path)
         for filename in filenames:
-            path = directory / filename
-            if path.at.suffix.casefold() != '.lua':
+            relative = parent / filename
+            if relative.suffix.casefold() != '.lua':
                 continue
-            source = f'{mod_path.name}/{path.at.as_posix()}'
+            source = f'{source_name}/{relative.as_posix()}'
             try:
                 placements.extend(
                     _parse_entity_file(
-                        _read_loenn_text(path),
+                        _read_loenn_text(directory / filename),
                         display_names=display_names,
                         source=source,
                         mod_name=mod.metadata_name,
@@ -227,7 +234,7 @@ def _read_mod_placements(
     return tuple(placements), tuple(warnings)
 
 
-def _read_display_names(loenn_dir: ContentEntry, *, lang: str) -> dict[str, str]:
+def _read_display_names(loenn_dir: fs.FileSystemPath, *, lang: str) -> dict[str, str]:
     lang_dir = _find_child(loenn_dir, LOENN_LANG_DIRNAME)
     if lang_dir is None:
         return {}
@@ -373,13 +380,13 @@ def _format_mod_names(mod_names: Iterable[str], labels: Mapping[str, str]) -> st
     )
 
 
-def _find_child(root: ContentEntry, name: str) -> ContentEntry | None:
+def _find_child(root: fs.FileSystemPath, name: str) -> fs.FileSystemPath | None:
     if not root.is_dir():
         return None
     return next((path for path in root.iterdir() if path.name.casefold() == name.casefold()), None)
 
 
-def _read_loenn_text(path: ContentEntry) -> str:
+def _read_loenn_text(path: fs.FileSystemPath) -> str:
     """Read Mod-provided Loenn metadata without rejecting legacy ANSI files."""
     data = path.read_bytes()
     for encoding in ('utf-8-sig', 'gb18030', 'cp1252'):

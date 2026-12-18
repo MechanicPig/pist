@@ -2,22 +2,22 @@
 
 from datetime import date, datetime, time
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from berries.models import FrozenModel
+from berries.pydantic_types import JsonObject
 from pist.records.fields import RECORD_ATTRIBUTES
 from pist.records.models import MapRecord
 from pist.types import CellValue
 
 from .models import (
     MILLISECONDS_PER_SECOND,
+    TEXT_FRAGMENTS_ADAPTER,
     FieldsResult,
     FieldType,
-    JsonObject,
-    SheetTextFragment,
 )
 
-type SmartSheetSourceValue = CellValue | tuple[str, ...] | date
+type SmartSheetSourceValue = CellValue | date
 
 
 class MapNameCell(FrozenModel):
@@ -29,7 +29,7 @@ class MapNameCell(FrozenModel):
     @classmethod
     def from_value(cls, value: JsonValue) -> MapNameCell:
         """Split a remote map-name cell without silently discarding distinct links."""
-        fragments = _TEXT_FRAGMENTS.validate_python(value)
+        fragments = TEXT_FRAGMENTS_ADAPTER.validate_python(value)
         links = {fragment.link for fragment in fragments if fragment.link}
         if len(links) > 1:
             raise ValueError('地图名单元格包含多个不同链接，不能映射为单个视频地址。')
@@ -42,9 +42,6 @@ class MapNameCell(FrozenModel):
         if self.video_url is None:
             return [{'type': 'text', 'text': self.name}]
         return [{'type': 'url', 'text': self.name, 'link': self.video_url}]
-
-
-_TEXT_FRAGMENTS = TypeAdapter(tuple[SheetTextFragment, ...])
 
 
 def encode_record_values(record: MapRecord, fields: FieldsResult) -> JsonObject:

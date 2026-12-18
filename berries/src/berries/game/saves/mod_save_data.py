@@ -21,7 +21,6 @@ from .progress.members.campaign_members import CampaignMembers
 from .progress.members.level_index import LevelIndex
 from .progress.session import Session
 from .progress.views import ModsProgressView
-from .unknown import UnknownFieldPolicy
 
 
 class ModSaveData(XmlModel, FieldModel, elements=True):
@@ -84,7 +83,6 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         strict: bool = True,
         on_campaign_conflict: CampaignConflictResolver | None = None,
         on_level_conflict: LevelConflictResolver | None = None,
-        unknown: UnknownFieldPolicy = 'error',
         path: str | None = None,
         attributes: AbstractSet[str] = frozenset(),
         children: AbstractSet[str] = frozenset(),
@@ -94,7 +92,6 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         fields, defaulted = cls._read_xml_fields(
             root,
             strict=strict,
-            unknown=unknown,
             path=path,
             attributes=attributes,
             children=frozenset(mods_codec.FIELDS) | children,
@@ -105,15 +102,11 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
                 strict=strict,
                 on_campaign_conflict=on_campaign_conflict,
                 on_level_conflict=on_level_conflict,
-                unknown=unknown,
                 path=path,
             )
         )
-        result = cls.model_validate(
-            fields, context=XmlReadContext.from_element(root, strict=strict, path=path)
-        )
-        result.__pydantic_fields_set__.difference_update(defaulted)
-        return result
+        context = XmlReadContext.from_element(root, strict=strict, path=path)
+        return cls._from_xml_fields(fields, defaulted, context)
 
     def _write_xml(self, root: etree.Element, *, exclude_unset: bool = False) -> None:
         output = etree.Element('ModSaveData')

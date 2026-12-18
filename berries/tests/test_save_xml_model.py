@@ -20,7 +20,11 @@ from berries.game.saves.progress.map import MapProgress
 from berries.game.saves.progress.map_ref import MapRef
 from berries.game.saves.progress.session import Session
 from berries.game.saves.progress.session_state import AudioParameter, AudioState, PlayerInventory
-from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.game.saves.unknown import (
+    UnknownSaveFieldError,
+    UnknownSaveFieldWarning,
+    unknown_fields_context,
+)
 from berries.map_entity_id import MapEntityID
 from berries.model_behavior import FieldModel, PrivateAttr
 from test_support.save_docs import normal_save_xml, parsed_session
@@ -99,8 +103,8 @@ def test_unknown_names_include_empty_elements_and_projection_context(xml: str, p
     with pytest.raises(UnknownSaveFieldError) as caught:
         Example.from_xml(node)
     assert caught.value.path == path
-    with pytest.warns(UnknownSaveFieldWarning) as seen:
-        value = Example.from_xml(node, unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as seen:
+        value = Example.from_xml(node)
     assert len(seen) == 1
     assert isinstance(seen[0].message, UnknownSaveFieldWarning)
     assert seen[0].message.path == path
@@ -111,8 +115,8 @@ def test_warning_order_matches_root_then_descendants() -> None:
     node = tree.parse(
         '<Example Future="1"><Names Future="1"><string Future="1"/></Names><Other/></Example>'
     ).getroot()
-    with pytest.warns(UnknownSaveFieldWarning) as seen:
-        Example.from_xml(node, unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as seen:
+        Example.from_xml(node)
     paths = []
     for item in seen:
         assert isinstance(item.message, UnknownSaveFieldWarning)

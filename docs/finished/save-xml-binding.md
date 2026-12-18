@@ -29,7 +29,7 @@ class Fields(XmlModel):
     checkpoints: Annotated[list[XmlText], Xml('Checkpoints/string')] = Field(default_factory=list)
 
 
-fields = Fields.from_xml(root, unknown='error', path='Session')
+fields = Fields.from_xml(root, path='Session')
 result = fields.to_xml('Session')
 ```
 
@@ -39,7 +39,7 @@ result = fields.to_xml('Session')
 
 from_xml 的元素参数不接受 None。节点缺失时是否创建默认对象、保留 None 或报错，由拥有该字段的读取逻辑决定；普通绑定字段通过模型默认值或 Xml.missing 处理，Session 显式处理缺失的 Audio、Inventory 和 SummitGems。实际存在的空节点与缺失节点保持区别，nil 的协议含义仍由对应解码器解释。
 
-Session.from_xml 的 root 只接受 Element，不在领域解码入口兼容文本或 ElementTree。持有文本的 SessionInput 先解析再传入根元素，持有树的调用方显式取 getroot；已经持有元素的主存档解析不会再发生序列化或重复解析。
+Session.from_xml 的 root 只接受 Element，不在领域解码入口兼容文本或 ElementTree。持有文本的 LazySession 先解析再传入根元素，持有树的调用方显式取 getroot；已经持有元素的主存档解析不会再发生序列化或重复解析。
 
 领域 from_xml 不要求元素名等于 xml_tag，MainSaveData、ModSaveData 和 Session 可解码改名后的同结构元素。文件格式识别归 MainSave.fromstring／ModBackupSave.fromstring，分别要求 SaveData／ModSaveData，且不受 strict 开关影响。Session 仍按 CurrentSession 标签决定是否使用原版数字 ID 回退；其他名称要求可解析的 SID。当前会话由调用方按字段名选取节点后调用通用 from_xml；nil 检查由绑定层执行，严格结构检查由 model_post_init 执行。
 
@@ -53,9 +53,9 @@ Session.from_xml 的 root 只接受 Element，不在领域解码入口兼容文�
 
 `XmlModel` 本身允许可变领域对象；临时边界快照通过 `XmlFields` 单独设置 frozen。`MainSaveData` 的赋值不自动执行边界校验或累计联动；读取和输出时仍完整验证声明字段。LastSave 是单独的冻结字段，赋值或删除抛出 Pydantic 的 `ValidationError`，不再依赖只读 property。
 
-Assists、LastArea 与 SummitGems 使用 `Xml` 的节点 decoder／element_encoder 适配现有领域编解码，Flags 直接投影为集合。节点适配器接收 unknown 与完整字段路径，返回领域值，不保留元素。SummitGems 继续由专用 codec 保持 nullable 数组和六项长度的规则，严格读取长度要求由 SummitGems codec 在节点解码时执行，不在根入口重复检查。
+Assists、LastArea 与 SummitGems 使用 `Xml` 的节点 decoder／element_encoder 适配现有领域编解码，Flags 直接投影为集合。节点适配器接收完整字段路径，返回领域值，不保留元素。SummitGems 继续由专用 codec 保持 nullable 数组和六项长度的规则，严格读取长度要求由 SummitGems codec 在节点解码时执行，不在根入口重复检查。
 
-`MainSaveData.from_xml(root, ...)` 是完整 SaveData 的单一 XML 读取入口，接收本次解析的 strict、unknown 和两种冲突回调。绑定层只提取字段输入，动态进度和双会话由对应解码器处理；解析结果进入与直接构造相同的 Pydantic 校验路径，不通过 context 传递集合。普通字段和 levels／campaigns／recycled_campaigns 输入完成校验并安装后，model_post_init 检查容器身份及分区，建立绑定视图和索引；MainSave 随后建立编辑基准。未提供集合时才创建默认成员，不先构造空白默认 Campaign／Mod 快照再覆盖，字段 validator 也不重复执行。输入缺失覆盖不会被记为显式出现，例如 LastSave 缺失读为 None，而空构造保留默认日期文本。
+`MainSaveData.from_xml(root, ...)` 是完整 SaveData 的单一 XML 读取入口，接收本次解析的 strict 和两种冲突回调。绑定层只提取字段输入，动态进度和双会话由对应解码器处理；解析结果进入与直接构造相同的 Pydantic 校验路径，不通过 context 传递集合。普通字段和 levels／campaigns／recycled_campaigns 输入完成校验并安装后，model_post_init 检查容器身份及分区，建立绑定视图和索引；MainSave 随后建立编辑基准。未提供集合时才创建默认成员，不先构造空白默认 Campaign／Mod 快照再覆盖，字段 validator 也不重复执行。输入缺失覆盖不会被记为显式出现，例如 LastSave 缺失读为 None，而空构造保留默认日期文本。
 
 集合输入统一声明为 `PrivateAttr(alias='campaigns', default_factory=CampaignMembers)` 等形式。FieldModel 从私有属性注解生成构造输入的 core schema，先校验输入，再将值移入私有存储，随后执行用户的 model_post_init；默认工厂只在缺少输入时执行一次。alias 不成为普通持久化字段，不进入 model_dump，也不留下第二份状态；未声明 alias 的派生私有属性不接受构造输入。FieldModel.__init_subclass__ 包装初始化回调，先通过私有属性的 get_default 初始化尚未建立的存储，再转移 alias，最后调用原回调；Pydantic 已有包装遇到初始化后的存储不会再次执行默认工厂。需要完整字段元数据的签名生成和 setter 包装则放在 __pydantic_init_subclass__。直接构造使用领域字段名，主存档的 XML 协议名称使用 Xml 元数据表达。
 
@@ -93,7 +93,7 @@ ModSaveData 是唯一可独立持有这一组 Mod 数据的模型，整体安装
 | 根 Areas、Poem、UnlockedAreas、TotalStrawberries | CampaignProgress.from_main_xml，由完整数据入口调用 | 原版 codec 检查必需节点和原始条目数／最终顺序；编码原版位置 ID |
 | LevelSets、LevelSetRecycleBin、Celeste 占位项 | Mod codec 解码 Campaign 分区，返回根模型构造输入 | 分区冲突和归属按现有策略处理；encode_campaigns(vanilla=...) 在临时副本中同步占位累计，不改输入对象 |
 | LastArea_Safe、CurrentSession_Safe | ModSaveData 的 Xml 字段绑定，主文件继承同一声明 | 自动选择 MapRef／Session 的解析；安全会话输出保留 SID 最后写入的顺序 |
-| CurrentSession | vanilla_session 的 Xml 节点绑定，按 Session 类型自动选择 from_xml | strict／unknown／path 沿绑定传入；身份输入通过注解校验并保留缺失，model_post_init 按分支补齐；缺少原版 ID 不按默认 0 推导；完整数据输出协调既有同身份双会话，不创建额外分支 |
+| CurrentSession | vanilla_session 的 Xml 节点绑定，按 Session 类型自动选择 from_xml | strict／path 沿绑定传入；身份输入通过注解校验并保留缺失，model_post_init 按分支补齐；缺少原版 ID 不按默认 0 推导；完整数据输出协调既有同身份双会话，不创建额外分支 |
 | 活动／回收根索引 | 构造方法在成员就绪后为实际进度建立一次 | 不持久化、不比较、不复制旧索引；成员替换仍遵循活视图契约 |
 | Mod 编辑基准 | 仅 MainSave 在构造末尾按实际数据建立 | 不持久化，不参与数据相等；保留标准复制行为 |
 
@@ -111,11 +111,11 @@ Assists、PlayerInventory、MapRef、AudioParameter、AudioTrackState、AudioSta
 
 Session 也直接继承 XmlModel，普通属性、Audio、Inventory、Counters、收集品集合、SummitGems 和 Sliders 均通过 Xml 声明读写，删除 SessionFields 中转模型及字段搬运。RespawnPoint 的坐标元组和 Sliders 的键值表由专属节点 codec 适配；nil 出生点仍写出显式 nil，缺失 Audio／Inventory 使用字段的默认工厂。Session 使用 Pydantic 正常构造，side、room、time_played、deaths、room_deaths 必填；sid 为只读 property，side 为冻结字段。sid 可以显式提供，也可以省略并由显式提供的原版 level_id 推导；不允许两个身份输入都缺失，不提供可用的无参空会话。Session 不再重写 from_xml，使用通用字段提取和 model_validate，不使用 self_instance 或绕过构造。构造和 XML 读取均在 model_post_init 中按完整初始状态建立变更基准；读取策略不进入对象。写出边界校验全部普通模型字段，包括没有 XML 绑定的必填身份，再只编码声明绑定的部分。
 
-XmlDecoder 接收本次读取的 strict、unknown 和 path，通用绑定逐层传递，不将其存到模型。MainSaveData 的 vanilla_session 注解绑定 CurrentSession，完整读取入口不再补读该节点；输出通过 `_xml_value()` 投影先准备同身份双会话的临时合并值，再交给绑定层校验和编码，避免先编码旧分支再删除重写，也不修改原会话。该投影只改变本次编码输入，不替换存储字段。
+XmlDecoder 接收本次读取的 strict 和 path，通用绑定逐层传递。校验未知字段时读取 `unknown_fields_context` 的当前设置，模型不保存策略。MainSaveData 的 vanilla_session 注解绑定 CurrentSession，完整读取入口不再补读该节点；输出通过 `_xml_value()` 投影先准备同身份双会话的临时合并值，再交给绑定层校验和编码，避免先编码旧分支再删除重写，也不修改原会话。该投影只改变本次编码输入，不替换存储字段。
 
 Session 的 sid、side、level_id 分别直接绑定 Area/@SID、Area/@Mode、Area/@ID，不经过 MapRef 的构造、展开或输出重建。Mode 缺失时仅在 XML 读取中采用 A-side，直接构造 Session 时仍必须指定 side；Mode 文本转换由 XmlSide 类型与 MapRef 共享。身份使用带 Xml 元数据的 PrivateAttr(alias=...) 接收构造输入：_sid 和 _level_id 在输入阶段允许为 None，非空值仍由注解验证文本及 Int32 范围。model_post_init 直接检查值之间的依赖：缺 SID 时必须有原版数字 ID，且 XML 只能来自 CurrentSession；确定 SID 后才将缺失数字 ID 补为游戏默认 0。对外 sid: str 只读，level_id: int 仍可编辑，不再用字段出现集合判断默认 0 是否真实提供，也不依赖字段声明顺序。MapRef 保留用于 LastArea 等可未解析的持久引用。
 
-LevelProgress.from_xml(root, *, vanilla=False, strict=True, unknown='error', path='AreaStats') 统一解析自身身份，不再接受外部 sid 参数。显式 SID 优先，vanilla=True 时才允许缺失 SID 的条目通过自身 ID 查询 VANILLA_SIDS；无法确定身份时抛出 UnresolvedLevelIdentityError，属于 BadProgressSave。Campaign 只捕获这一身份异常，在宽松模式下解码为 UnresolvedLevelProgress，字段损坏等其他错误仍传播，不重新解析已经成功的 Level。
+LevelProgress.from_xml(root, *, vanilla=False, strict=True, path='AreaStats') 统一解析自身身份，不再接受外部 sid 参数。显式 SID 优先，vanilla=True 时才允许缺失 SID 的条目通过自身 ID 查询 VANILLA_SIDS；无法确定身份时抛出 UnresolvedLevelIdentityError，属于 BadProgressSave。Campaign 只捕获这一身份异常，在宽松模式下解码为 UnresolvedLevelProgress，字段损坏等其他错误仍传播，不重新解析已经成功的 Level。
 
 Session 的 OldStats 通过 Xml 注解绑定，decoder 为 partial(LevelProgress.from_xml, vanilla=True)，encoder 为 LevelProgress.to_xml，不再由 from_xml 补读或手动拼装输出。解码只依据 OldStats 自身的 SID／ID；model_post_init 要求解码结果的 SID 与 Session.sid 一致，再建立变更基准，因此 Mod 缺失 SID 而被数字表解析成原版的情况会在领域校验中被拒绝，不依赖父节点或来源标记。未知 ID 仍由 Level 解码器报错。该身份关系是构造不变量，不受 strict 影响；OldStats 可被用户替换，写出时也重新检查关系，避免不一致的编辑状态进入文件。
 
@@ -127,13 +127,13 @@ Session.summit_gems 为不可取 None 的 list[bool] 类型：绑定显式声明
 
 框架新增 Xml.strict_required：仅在严格 XML 读取时要求绑定属性或容器存在且非 nil，不改变普通构造默认值。主存档六个必需节点和 MapFields 的正常字段／集合容器均在声明处表达，不再由根或 MapProgress 的 from_xml 手工遍历检查。Session 声明 xml_nillable=False，由绑定层在提取字段前拒绝 nil 根；其他模型保持各自既有 nil 行为。
 
-XmlReadContext 通过 Pydantic 的 context 参数临时传递根 tag、strict 和诊断 path，不保存 XML 树、集合或回调。它进入字段 validator 和 model_post_init，在构造结束后不成为模型成员。XmlTimerDuration 在字段注解中表达严格读取的 17 ms 约束；普通构造、宽松读取和写出不获得这项限制。MainSaveData 的 AssistMode／VariantMode 关系、Session 分支身份限制、OldStats 身份一致性及严格当前会话结构在 model_post_init 检查，随后才建立基准与索引。Pydantic 字段或初始化校验失败使用 ValidationError，属于 ValueError；绑定层的缺失／nil 结构检查仍使用 BadProgressSave。Pist 的读取错误通道和 SessionInput 均捕获 ValueError，可以继续提供来源诊断。
+XmlReadContext 通过 Pydantic 的 context 参数临时传递根 tag、strict 和诊断 path，不保存 XML 树、集合或回调。它进入字段 validator 和 model_post_init，在构造结束后不成为模型成员。XmlTimerDuration 在字段注解中表达严格读取的 17 ms 约束；普通构造、宽松读取和写出不获得这项限制。MainSaveData 的 AssistMode／VariantMode 关系、Session 分支身份限制、OldStats 身份一致性及严格当前会话结构在 model_post_init 检查，随后才建立基准与索引。Pydantic 字段或初始化校验失败使用 ValidationError，属于 ValueError；绑定层的缺失／nil 结构检查仍使用 BadProgressSave。Pist 的读取错误通道和 LazySession 均捕获 ValueError，可以继续提供来源诊断。
 
 | 类型／入口 | 是否重写 from_xml | 原因与继续扩展的取舍 |
 | --- | --- | --- |
 | Session | 否 | 普通／私有构造输入绑定、临时读取上下文与 model_post_init 已足够；删除手工读 Area、再次验证 ID、身份默认工厂和出现集合补救 |
 | Assists、MapRef、PlayerInventory、AudioParameter、AudioTrackState、AudioState、SessionCounter | 否 | 固定结构、嵌套模型、列表投影和构造／读取默认差异均可通过现有声明表达 |
-| XmlFields 及 MapFields、MapFlags、PersonalBestFields、RespawnFields、EntityItems、StringItems | 否 | 类型与集合投影使用通用绑定；MapFields 的严格存在性与计时规则也在注解中表达 |
+| XmlFields 及 MapFields、MapFlags、PersonalBestFields、RespawnFields、StringItems | 否 | 类型与集合投影使用通用绑定；MapFields 的严格存在性与计时规则也在注解中表达 |
 | MainSaveData | 是 | 同一个根同时承载原版进度、活动／回收 Mod 分区、跨集合身份冲突和两类回调；入口只协调已有领域解码器，将最终成员与普通字段一次性交给模型构造 |
 | ModSaveData | 是 | 备份同样需要协调活动／回收集合及两类冲突回调；保留范围明确的组合入口，不让普通字段绑定承担跨集合仲裁 |
 
@@ -145,7 +145,7 @@ XmlModel 通过 FieldModel.private_input_fields() 获取构造 alias 的类型�
 
 构造 alias 的名字保留在 model_fields_set 中以支持 exclude_unset；这只是显式输入记录，不再参与身份合法性的判断，也不会在 __dict__ 中留下第二份值。默认值不标记为显式输入；FieldModel 自动为声明在本类、对应构造 alias 的可写 property 包装 setter，成功写入后记录 alias，继承属性复用原包装。构造阶段的私有值初始化／归一化不经过公开 setter，因此不会误记为显式输入。Session 的 sid／level_id 通过 computed_field 保留 Pydantic 的公开值投影，原始可空输入不直接序列化；SID 的赋值／删除由只读 property 拒绝并抛出 AttributeError，side 继续由冻结字段拒绝并抛出 ValidationError。
 
-本轮继续检查了默认值的实际语义：MapRef 表达可未解析的游戏 AreaKey，保留其数字 ID 默认 0；Assists 的普通构造默认 GameSpeed=10 与读取空元素默认 0 有游戏协议依据，继续通过 Xml.missing 声明。库存、音频和计数器没有需要靠输入出现集合补救的身份依赖。另移除 ModSaveData 及通用入口中已由下层完成的重复 unknown 策略检查，并修正会话比较遇到不同长度元组时错误抛出的行为。
+本轮继续检查了默认值的实际语义：MapRef 表达可未解析的游戏 AreaKey，保留其数字 ID 默认 0；Assists 的普通构造默认 GameSpeed=10 与读取空元素默认 0 有游戏协议依据，继续通过 Xml.missing 声明。库存、音频和计数器没有需要靠输入出现集合补救的身份依赖。另移除 ModSaveData 及通用入口中已由下层完成的重复未知字段策略检查，并修正会话比较遇到不同长度元组时错误抛出的行为。
 
 ### 元数据驱动的比较与变更基准
 

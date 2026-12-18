@@ -6,7 +6,7 @@ from typing import Self
 from berries.entities import rules
 from berries.game import map_data
 from berries.game.map_data import MapData
-from berries.game.maps import Map
+from berries.game.maps import Map, VanillaMap
 from berries.map_entity_id import MapEntityID
 from pist import entity_stats
 from pist.entities import collected as collected_entities
@@ -29,7 +29,7 @@ def record_fields(
     return fields
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapEntityRecordReview:
     """One decoded map's personal summaries and saved-pickup rule issues."""
 
@@ -37,13 +37,14 @@ class MapEntityRecordReview:
     collected_issues: tuple[collected_entities.CollectedEntityReviewIssue, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapEntityRecordSource:
     """One decoded map and stable inputs for repeated rule evaluations."""
 
     map_data: MapData
     collected: frozenset[MapEntityID]
     excluded_entities: frozenset[str] = frozenset()
+    everest_room_tags: bool = True
 
     @classmethod
     def from_map(
@@ -58,6 +59,7 @@ class MapEntityRecordSource:
             map_data.load_map_data(map_file, observe_decode=observe_map_decode),
             collected,
             excluded_entities,
+            everest_room_tags=not isinstance(map_file, VanillaMap),
         )
 
     def eval_rules(
@@ -89,11 +91,13 @@ class MapEntityRecordSource:
                 excluded_entities=self.excluded_entities,
                 entity_rules=current_entity_rules,
                 stat_rules=current_stat_rules,
+                everest_room_tags=self.everest_room_tags,
             ),
             collected_issues=collected_entities.collected_entity_review_issues(
                 self.map_data,
                 self.collected,
                 rule_set=current_entity_rules,
+                everest_room_tags=self.everest_room_tags,
                 needs_variant_review=needs_variant_review,
                 variant_review_loader=variant_review_loader,
             ),

@@ -1,20 +1,9 @@
-"""Small project-wide value types with no owning domain."""
+"""Shared type aliases for paths and file objects."""
 
-import re
-from typing import Annotated
+import os
+from typing import IO
 
-from annotated_types import MinLen
-from pydantic import BeforeValidator, StrictInt
-
-
-def parse_decimal_int(value: object) -> int:
-    """Normalize one native integer or ASCII decimal representation with an optional minus."""
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    if isinstance(value, str) and re.fullmatch(r'-?[0-9]+', value):
-        return int(value)
-    raise ValueError('Expected a decimal integer.')
-
-
-type NonEmptyStr = Annotated[str, MinLen(1)]
-type DecimalInt = Annotated[StrictInt, BeforeValidator(parse_decimal_int)]
+type StrPath = str | os.PathLike[str]
+type TextFile = StrPath | IO[str]
+type BinaryFile = StrPath | IO[bytes]
+type AnyFile = StrPath | IO[str] | IO[bytes]

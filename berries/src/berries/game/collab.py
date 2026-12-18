@@ -7,20 +7,21 @@ from functools import partial
 from typing import Self
 
 from .content import ContentPath
+from .levels import parse_mod_name
 from .map_data import load_map_data
 from .map_data.binary import (
     MapStringDecodeWarning,
     map_string_warnings,
     parse_map_meta,
 )
-from .maps import Map, split_map_side_suffix
-from .mods import InstalledMod
+from .maps import Map
+from .mods import LocalMod
 
 JOURNAL_TRIGGER = 'CollabUtils2/JournalTrigger'
 COLLAB_JOURNAL_ICON_PATTERN = re.compile(r'.*/\d+-.*')
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class JournalRefs:
     """Static Campaign references and invalid-trigger count read from one lobby map."""
 
@@ -67,7 +68,7 @@ def collab_journal_map_order_from_icons(
     return sorted(
         map_list,
         key=lambda map_info: (
-            split_map_side_suffix(map_info)[0].stem == 'ZZ-HeartSide',
+            parse_mod_name(map_info.stem).name == 'ZZ-HeartSide',
             str(icons[map_info]).casefold(),
             map_info.as_posix().casefold(),
         ),
@@ -75,13 +76,13 @@ def collab_journal_map_order_from_icons(
 
 
 def iter_collab_journal_map_icons(
-    mod: InstalledMod,
+    mod: LocalMod,
     maps: Iterable[ContentPath],
     *,
     on_warning: Callable[[ContentPath, MapStringDecodeWarning], None] | None = None,
 ) -> Iterator[tuple[ContentPath, str | None]]:
     """Yield Collab journal icon paths one map at a time without loading layouts."""
-    with mod.open() as root:
+    with mod.open_root() as root:
         for map_info in maps:
             with map_string_warnings(None if on_warning is None else partial(on_warning, map_info)):
                 icon = parse_map_meta(

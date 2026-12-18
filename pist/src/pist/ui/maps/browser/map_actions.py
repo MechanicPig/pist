@@ -1,6 +1,6 @@
 """Map actions and explicit Collab lobby projection dialogs."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
@@ -12,7 +12,9 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, SelectionList, Static
 
-from berries.game import campaigns, mods
+from berries.game import campaigns
+from berries.game.localizer import LocalizedDialogs
+from berries.game.mods import LocalMod
 from pist import map_names
 from pist.ui.context_menu import ContextMenuScreen
 
@@ -20,8 +22,8 @@ from pist.ui.context_menu import ContextMenuScreen
 def lobby_campaign_choices(
     camps: Iterable[campaigns.Campaign],
     hidden_campaigns: Iterable[campaigns.Campaign],
-    current_mod: mods.InstalledMod,
-    dialogs: Mapping[str, Mapping[str, str]],
+    current_mod: LocalMod,
+    dialogs: LocalizedDialogs,
     lang: str,
     initial: Iterable[str],
 ) -> tuple[tuple[str, str], ...]:
@@ -85,7 +87,7 @@ class LobbyCampaignEditTarget(StrEnum):
     RESET_SHARED = 'reset_shared'
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class LobbyCampaignEdit:
     """A lobby projection edit and its persistence target."""
 

@@ -45,6 +45,6 @@ Get-ChildItem .pist/logs/pist-*.log | Sort-Object LastWriteTime -Descending |
 
 ## 边界与启用方式
 
-计时设施位于 `pist.timing`，由 Pist CLI 配置日志路径和轮转。直接调用 Pist 的 Python 接口时，可显式调用 `pist.logging_setup.configure_logging()`。Pist 通过 Berries 的可选接口观察地图解码、惰性会话解析和 GameBanana 查询；只在对应调用或客户端实例内观察这些操作。
+计时设施位于 `pist.timing`，由 Pist CLI 配置日志路径和轮转。直接调用 Pist 的 Python 接口时，可显式调用 `pist.logging_setup.configure_logging()`。Pist 通过 Berries 的可选接口观察地图解码和 GameBanana 查询。查询 Collab 保留会话时，Pist 仅在 `entry.has_value` 为 `False` 时对读取 `entry.value` 计时，已有解析结果或直接赋值时跳过计时。
 
 日志不检查或输出任意函数参数、返回值、异常文本、HTTP 请求体、响应体、凭据、表格单元格或用户评价；调用点只显式添加编号、计数、缓存状态等必要标识。文件创建失败时启动会给出警告，业务仍可运行。日志不增加网络请求、回读、自动重试或持久化事务，也不改变新增保护、异常与取消语义。

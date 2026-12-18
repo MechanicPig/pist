@@ -14,7 +14,7 @@ from . import map_names
 _HIDER_FAILURE_LABELS = {'read': '读取失败', 'parse': '解析失败', 'validate': '结构无效'}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class CatalogLoadResult:
     """A public game catalog paired with Pist's loading diagnostics."""
 
@@ -28,7 +28,7 @@ class CatalogLoadResult:
         """Pair the unchanged catalog with formatted loading and scan/read messages."""
         return cls(
             catalog=catalog,
-            diagnostics=(*diagnostics, *(issue_text(issue) for issue in catalog.issues)),
+            diagnostics=(*diagnostics, *(issue_text(issue, catalog) for issue in catalog.issues)),
         )
 
 
@@ -46,7 +46,7 @@ def _dependency_list(issues: tuple[backend.DependencyIssue, ...]) -> str:
     return '、'.join(entries)
 
 
-def issue_text(issue: backend.CatalogIssue) -> str:
+def issue_text(issue: backend.CatalogIssue, catalog: backend.CampaignCatalog) -> str:
     """Render a game loading issue for Pist's Chinese warning display."""
     match issue:
         case backend.ModLoadingIssue():
@@ -60,7 +60,8 @@ def issue_text(issue: backend.CatalogIssue) -> str:
         case backend.ReservedCampaignIssue():
             sources = '、'.join(
                 dict.fromkeys(
-                    map_names.source_name(map_file) for map_file in issue.campaign.iter_maps()
+                    map_names.source_name(map_file, catalog)
+                    for map_file in issue.campaign.iter_maps()
                 )
             )
             conflict = (

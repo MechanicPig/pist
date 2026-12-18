@@ -2,15 +2,14 @@
 
 from enum import IntEnum, StrEnum
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter
 
 from berries.models import ExternalModel, FrozenModel
+from berries.pydantic_types import JsonObject
 
 MAX_PAGE_SIZE = 100
 MILLISECONDS_PER_SECOND = 1000
 MAIN_TABLE_TITLE = '主表'
-
-type JsonObject = dict[str, JsonValue]
 
 
 class FieldType(IntEnum):
@@ -168,6 +167,9 @@ class SheetTextFragment(ExternalModel):
 
     text: str
     link: str | None = None
+
+
+TEXT_FRAGMENTS_ADAPTER = TypeAdapter(tuple[SheetTextFragment, ...])
 
 
 class RecordsResult(ExternalModel):

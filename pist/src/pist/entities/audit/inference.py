@@ -18,7 +18,7 @@ from .models import (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass
 class _Classification:
     """One fully reviewed raw variant and its resulting collectible kind."""
 

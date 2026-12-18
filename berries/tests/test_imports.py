@@ -18,9 +18,10 @@ if {without_c_loader!r}:
     yaml.__dict__.pop('CSafeLoader', None)
 expected = getattr(yaml, 'CBaseLoader', yaml.BaseLoader)
 
-from berries.game import map_hiders, mods
+from berries.game import map_hiders
+from berries.game.mods import local
 
-for module in (map_hiders, mods):
+for module in (map_hiders, local):
     assert module._BaseLoader is expected
     assert yaml.load('name: 01\\nflag: true\\ndate: 2026-10-18\\n', Loader=module._BaseLoader) == {{
         'name': '01', 'flag': 'true', 'date': '2026-10-18'

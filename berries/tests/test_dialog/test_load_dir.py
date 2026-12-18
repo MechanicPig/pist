@@ -1,13 +1,24 @@
 import warnings
-from collections.abc import Generator
-from pathlib import Path
+from collections.abc import Generator, Iterator
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path, PurePosixPath
 from typing import cast
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import pytest
 
+import berries.filesystem as fs
 from berries.game import dialog
-from berries.game.content import DirContentEntry, ZipContentEntry
+from berries.game.content import open_root
+
+
+@pytest.mark.parametrize(
+    ('filename', 'lang'),
+    [('English.txt', 'en'), ('english.txt', 'en'), ('English.TXT', None), ('Unknown.txt', None)],
+)
+def test_lang_from_filename_matches_known_names(filename: str, lang: str | None) -> None:
+    assert dialog.lang_from_filename(filename) == lang
 
 
 def test_load_dir_rejects_unknown_mode_before_access(
@@ -19,14 +30,14 @@ def test_load_dir_rejects_unknown_mode_before_access(
     failures: list[dialog.DialogReadError] = []
     for path in (empty, tmp_path / 'missing'):
         with pytest.raises(ValueError, match='Unknown Dialog load mode'):
-            dialog.load_dir(DirContentEntry(path), mode=mode, on_error=failures.append)
+            dialog.load_dir(path, mode=mode, on_error=failures.append)
 
-    def reject_access(_: DirContentEntry) -> bool:
+    def reject_access(_: Path) -> bool:
         pytest.fail('An invalid mode must not touch the directory')
 
-    monkeypatch.setattr(DirContentEntry, 'is_dir', reject_access)
+    monkeypatch.setattr(Path, 'is_dir', reject_access)
     with pytest.raises(ValueError, match='Unknown Dialog load mode'):
-        dialog.load_dir(DirContentEntry(empty), mode=mode, on_error=failures.append)
+        dialog.load_dir(empty, mode=mode, on_error=failures.append)
     assert failures == []
 
 
@@ -45,7 +56,7 @@ def test_merge_directories_before_resolving_references(
     (ignored / 'English.TXT').write_text('BASE=Ignored\n', encoding='utf-8')
     (second / 'Unknown.txt').write_text('BASE=Ignored\n', encoding='utf-8')
     (second / 'Japanese.txt').mkdir()
-    with DirContentEntry(tmp_path) as root:
+    with open_root(tmp_path) as root:
         result = dialog.merge(
             dialog.load_dir(root / name, mode=mode) for name in ('first', 'second', 'ignored')
         )
@@ -71,7 +82,7 @@ def test_load_dir_resolves_after_merging_files_for_one_language(tmp_path: Path) 
     with ZipFile(archive, 'w') as zip_file:
         zip_file.writestr('Dialog/English.txt', 'BASE=First\nTITLE={+BASE}\n')
         zip_file.writestr('Dialog/english.txt', 'base= Last{n}{break}\nALIAS={+TITLE}\n')
-    with ZipContentEntry(archive) as root:
+    with open_root(archive) as root:
         directory = root / 'Dialog'
         expected: tuple[tuple[dialog.LoadMode, str, str], ...] = (
             ('raw', ' Last{n}{break}', '{+BASE}'),
@@ -90,12 +101,11 @@ def test_load_dir_resolves_after_merging_files_for_one_language(tmp_path: Path) 
 
 def test_load_dir_raises_by_default_and_reports_errors_to_callback(tmp_path: Path) -> None:
     (tmp_path / 'English.txt').write_bytes(bytes((255,)))
-    with DirContentEntry(tmp_path) as root:
+    with open_root(tmp_path) as root:
         with pytest.raises(dialog.DialogReadError) as raised:
             dialog.load_dir(root)
         error = raised.value
-        assert error.root == tmp_path
-        assert error.file_path.as_posix() == 'English.txt'
+        assert error.path == tmp_path / 'English.txt'
         assert isinstance(error.cause, UnicodeDecodeError)
         assert error.__cause__ is error.cause
         failures: list[dialog.DialogReadError] = []
@@ -123,16 +133,14 @@ def test_load_dir_keeps_successful_files_in_override_order(tmp_path: Path, archi
         with ZipFile(source, 'w') as zip_file:
             for path, data in files.items():
                 zip_file.writestr(path, data)
-        root = ZipContentEntry(source)
     else:
         source = tmp_path
         for path, data in files.items():
             target = source / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        root = DirContentEntry(source)
     failures: list[dialog.DialogReadError] = []
-    with root:
+    with open_root(source) as root:
         result = dialog.merge(
             dialog.load_dir(root / name, mode='raw', on_error=failures.append)
             for name in ('first', 'bad', 'last')
@@ -144,24 +152,24 @@ def test_load_dir_keeps_successful_files_in_override_order(tmp_path: Path, archi
     assert dict(result['en']) == {'title': 'Last', 'kept': 'Value'}
     assert dict(result['ja']) == {'title': 'Japanese'}
     assert result['fr']['title'] == '[XXX]'
-    assert {failure.file_path.as_posix() for failure in failures} == {
-        'bad/english.txt',
-    }
-    assert all(failure.root == source for failure in failures)
+    assert len(failures) == 1
     if archive:
+        assert failures[0].path == fs.CompositePath(source, PurePosixPath('bad/english.txt'))
         source.unlink()
+    else:
+        assert failures[0].path == source / 'bad/english.txt'
 
 
 def test_load_dir_encoding_is_explicit(tmp_path: Path) -> None:
     (tmp_path / 'English.txt').write_bytes(b'TITLE=Caf\xe9\n')
-    with DirContentEntry(tmp_path) as root:
+    with open_root(tmp_path) as root:
         result = dialog.load_dir(root, encoding='cp1252')
         assert result['en']['TITLE'] == 'Café'
         with pytest.raises(LookupError):
             dialog.load_dir(root, encoding='invalid-codec')
 
 
-@pytest.mark.parametrize('failure', (RuntimeError, ValueError))
+@pytest.mark.parametrize('failure', (RuntimeError, ValueError, KeyError))
 def test_load_dir_callback_preserves_warnings_and_programming_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: type[Exception]
 ) -> None:
@@ -169,12 +177,12 @@ def test_load_dir_callback_preserves_warnings_and_programming_errors(
     for name in filenames:
         (tmp_path / name).touch()
 
-    def entries(directory: DirContentEntry) -> Generator[DirContentEntry]:
+    def entries(directory: Path) -> Generator[Path]:
         # The programming error must occur after the callback and warning.
         for name in filenames:
             yield directory / name
 
-    def read(entry: DirContentEntry) -> bytes:
+    def read(entry: Path) -> bytes:
         if entry.name == 'English.txt':
             raise PermissionError('Denied')
         if entry.name == 'French.txt':
@@ -182,11 +190,11 @@ def test_load_dir_callback_preserves_warnings_and_programming_errors(
             return b'TITLE=French'
         raise failure('Programming error')
 
-    monkeypatch.setattr(DirContentEntry, 'iterdir', entries)
-    monkeypatch.setattr(DirContentEntry, 'read_bytes', read)
+    monkeypatch.setattr(Path, 'iterdir', entries)
+    monkeypatch.setattr(Path, 'read_bytes', read)
     failures: list[dialog.DialogReadError] = []
     with (
-        DirContentEntry(tmp_path) as root,
+        open_root(tmp_path) as root,
         pytest.warns(UserWarning, match='Unrelated'),
         pytest.raises(failure, match='Programming error'),
     ):
@@ -197,39 +205,38 @@ def test_load_dir_callback_preserves_warnings_and_programming_errors(
 
 @pytest.mark.parametrize('archive', (False, True))
 @pytest.mark.parametrize('dirname', ('Dialog', 'dialog', 'Custom'))
-def test_load_dir_strict_checks_name_independently_of_error_policy(
+def test_load_dir_accepts_any_directory_name_and_preserves_error_policy(
     tmp_path: Path, archive: bool, dirname: str
 ) -> None:
     if archive:
         source = tmp_path / 'example.zip'
         with ZipFile(source, 'w') as zip_file:
             zip_file.writestr(f'{dirname}/English.txt', b'\xff')
-        root = ZipContentEntry(source)
+            zip_file.writestr(f'{dirname}/French.txt', b'TITLE=Bonjour')
     else:
         directory = tmp_path / dirname
         directory.mkdir()
         (directory / 'English.txt').write_bytes(b'\xff')
-        root = DirContentEntry(tmp_path)
-    with root:
+        (directory / 'French.txt').write_bytes(b'TITLE=Bonjour')
+        source = tmp_path
+    with open_root(source) as root:
         directory_entry = root / dirname
         failures: list[dialog.DialogReadError] = []
-        assert dialog.load_dir(directory_entry, on_error=failures.append) == {}
+        result = dialog.load_dir(directory_entry, on_error=failures.append)
+        assert result['fr']['TITLE'] == 'Bonjour'
+        assert set(result) == {'fr'}
         assert len(failures) == 1
-        if dirname != 'Dialog':
-            with pytest.raises(ValueError, match='Expected a directory named'):
-                dialog.load_dir(directory_entry, strict=True)
-        else:
-            assert dialog.load_dir(directory_entry, strict=True, on_error=failures.append) == {}
+        assert isinstance(failures[0].cause, UnicodeDecodeError)
         with pytest.raises(dialog.DialogReadError):
             dialog.load_dir(directory_entry)
 
 
 def test_load_dir_missing_directory_and_file_argument(tmp_path: Path) -> None:
-    root = DirContentEntry(tmp_path)
-    assert dialog.load_dir(root / 'Dialog', strict=True) == {}
+    root = tmp_path
+    assert dialog.load_dir(root / 'Dialog') == {}
     (tmp_path / 'Dialog').write_text('TITLE=Not a directory', encoding='utf-8')
     with pytest.raises(NotADirectoryError):
-        dialog.load_dir(root / 'Dialog', strict=True)
+        dialog.load_dir(root / 'Dialog')
 
 
 def test_load_dir_enumeration_failure_preserves_data(
@@ -237,18 +244,127 @@ def test_load_dir_enumeration_failure_preserves_data(
 ) -> None:
     (tmp_path / 'English.txt').write_text('TITLE=Kept', encoding='utf-8')
 
-    def entries(entry: DirContentEntry) -> Generator[DirContentEntry]:
+    def entries(entry: Path) -> Generator[Path]:
         yield entry / 'English.txt'
         raise PermissionError('Cannot finish listing directory')
 
-    monkeypatch.setattr(DirContentEntry, 'iterdir', entries)
+    monkeypatch.setattr(Path, 'iterdir', entries)
     failures: list[dialog.DialogReadError] = []
-    result = dialog.load_dir(DirContentEntry(tmp_path), on_error=failures.append)
+    result = dialog.load_dir(tmp_path, on_error=failures.append)
     assert result['en']['TITLE'] == 'Kept'
     assert len(failures) == 1
     error = failures[0]
-    assert error.root == tmp_path
-    assert not error.file_path.parts
+    assert error.path == tmp_path
     assert isinstance(error.cause, PermissionError)
     with pytest.raises(dialog.DialogReadError):
-        dialog.load_dir(DirContentEntry(tmp_path))
+        dialog.load_dir(tmp_path)
+
+
+@dataclass(frozen=True)
+class _MemoryPath:
+    name: str
+    contents: bytes | tuple[_MemoryPath, ...]
+
+    def exists(self) -> bool:
+        return True
+
+    def is_dir(self) -> bool:
+        return isinstance(self.contents, tuple)
+
+    def is_file(self) -> bool:
+        return isinstance(self.contents, bytes)
+
+    def iterdir(self) -> Iterator[_MemoryPath]:
+        if isinstance(self.contents, bytes):
+            raise NotADirectoryError(self.name)
+        return iter(self.contents)
+
+    def read_bytes(self) -> bytes:
+        if not isinstance(self.contents, bytes):
+            raise IsADirectoryError(self.name)
+        return self.contents
+
+
+def test_load_dir_accepts_a_structural_reader_and_reports_relative_names() -> None:
+    directory: fs.ReadablePath = _MemoryPath(
+        'Dialog',
+        (
+            _MemoryPath('English.txt', b'TITLE=Hello'),
+            _MemoryPath('French.txt', b'BAD=\xff'),
+            _MemoryPath('Japanese.txt', ()),
+            _MemoryPath('Spanish.TXT', b'TITLE=Ignored'),
+        ),
+    )
+    failures: list[dialog.DialogReadError] = []
+    result = dialog.load_dir(directory, on_error=failures.append)
+    assert set(result) == {'en'}
+    assert result['en']['TITLE'] == 'Hello'
+    assert len(failures) == 1
+    assert failures[0].path == PurePosixPath('Dialog/French.txt')
+    assert isinstance(failures[0].cause, UnicodeDecodeError)
+
+
+def test_readable_directory_failure_keeps_the_directory_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failure = PermissionError('Cannot query directory')
+    failure.add_note('Reader is offline.')
+
+    def deny(_path: _MemoryPath) -> bool:
+        raise failure
+
+    monkeypatch.setattr(_MemoryPath, 'is_dir', deny)
+    failures: list[dialog.DialogReadError] = []
+    directory = _MemoryPath('Dialog', ())
+    assert dialog.load_dir(directory, on_error=failures.append) == {}
+    assert len(failures) == 1
+    assert failures[0].path == PurePosixPath('Dialog')
+    assert failures[0].cause is failure
+    assert str(failures[0]).endswith('Cannot query directory\nReader is offline.')
+
+
+def test_anonymous_archive_keeps_missing_directory_and_diagnostic_semantics() -> None:
+    with BytesIO() as buffer:
+        with ZipFile(buffer, 'w') as archive:
+            archive.writestr('Pack/Dialog/English.txt', b'\xff')
+        with ZipFile(buffer) as archive:
+            root = fs.ZipFileSystem(archive).root
+            assert dialog.load_dir(root / 'missing') == {}
+            with pytest.raises(NotADirectoryError):
+                dialog.load_dir(root / 'Pack/Dialog/English.txt')
+            with pytest.raises(dialog.DialogReadError) as caught:
+                dialog.load_dir(root / 'Pack/Dialog')
+    assert caught.value.path == PurePosixPath('Pack/Dialog/English.txt')
+
+
+def test_successful_load_skips_diagnostic_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected_location(_path: fs.ReadablePath) -> None:
+        pytest.fail('Successful reads should not compute diagnostic paths')
+
+    monkeypatch.setattr(fs, 'location', unexpected_location)
+    directory = _MemoryPath('Dialog', (_MemoryPath('English.txt', b'TITLE=Kept'),))
+    assert dialog.load_dir(directory)['en']['TITLE'] == 'Kept'
+
+
+def test_load_dir_preserves_zip_failure_and_reads_remaining_languages(tmp_path: Path) -> None:
+    source = tmp_path / 'broken.zip'
+    with ZipFile(source, 'w') as archive:
+        archive.writestr('Pack/Dialog/English.txt', b'TITLE=Before')
+        archive.writestr('Pack/Dialog/French.txt', b'TITLE=Bonjour')
+    # The stored payload no longer matches its CRC.
+    source.write_bytes(source.read_bytes().replace(b'TITLE=Before', b'TITLE=Broken'))
+    failures: list[dialog.DialogReadError] = []
+    with open_root(source) as root:
+        directory = root / 'Pack/Dialog'
+        with pytest.raises(dialog.DialogReadError) as caught:
+            dialog.load_dir(directory)
+        assert isinstance(caught.value.cause, BadZipFile)
+        assert caught.value.__cause__ is caught.value.cause
+        result = dialog.load_dir(directory, on_error=failures.append)
+    assert result['fr']['TITLE'] == 'Bonjour'
+    assert 'en' not in result
+    assert len(failures) == 1
+    path = fs.CompositePath(source, PurePosixPath('Pack/Dialog/English.txt'))
+    assert failures[0].path == caught.value.path == path
+    assert str(path) in str(caught.value)
+    assert isinstance(failures[0].cause, BadZipFile)

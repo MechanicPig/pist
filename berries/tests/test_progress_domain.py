@@ -1,7 +1,7 @@
 """Save-domain identity, copying and live views without touching save files."""
 
+import operator as op
 from copy import copy, deepcopy
-from operator import attrgetter
 
 import pytest
 from collex import KeyedDict
@@ -185,7 +185,7 @@ def test_duplicate_add_overwrites_and_missing_replace_delete_leave_membership(
 ) -> None:
     if collection == 'campaigns':
         original = CampaignProgress('Pack')
-        values = KeyedDict([original], key=attrgetter('name'))
+        values = KeyedDict([original], key=op.attrgetter('name'))
         item = CampaignProgress('Pack')
         missing = CampaignProgress('Other')
         values.add(item)
@@ -240,9 +240,24 @@ def test_reset_keeps_structure_but_pure_collection_clear_removes_members() -> No
     assert not progress.completed and not progress.single_run_completed and not progress.heart
     assert not progress.strawberries and not progress.checkpoints
     assert progress.bests == PersonalBests()
-    campaigns = KeyedDict([campaign], key=attrgetter('name'))
+    campaigns = KeyedDict([campaign], key=op.attrgetter('name'))
     campaigns.clear()
     assert not campaigns and next(iter(campaign.levels.values())) is level
+
+
+@pytest.mark.parametrize('total', [0, 1, 4])
+def test_reset_clears_the_berry_offset_in_place(total: int) -> None:
+    progress = MapProgress(
+        strawberries=[MapEntityID('room', 1)],
+        total_strawberries=total,
+    )
+    berries = progress.strawberries
+    progress.reset()
+    assert progress.strawberries is berries and not berries
+    assert progress.total_strawberries == progress.berry_offset() == 0
+    assert MapProgress.from_xml(progress.to_xml()) == MapProgress()
+    berries.add(MapEntityID('room', 2))
+    assert progress.total_strawberries == 1
 
 
 def test_deepcopy_isolates_progress_and_preserves_internal_aliases() -> None:
@@ -335,7 +350,7 @@ def test_explicit_map_list_copy_isolates_positions_but_shares_members() -> None:
 @pytest.mark.parametrize('use_method', (False, True))
 def test_shallow_campaign_collection_copy_keeps_members_by_reference(use_method: bool) -> None:
     campaign = CampaignProgress('Pack', [_level()])
-    original = KeyedDict([campaign], key=attrgetter('name'))
+    original = KeyedDict([campaign], key=op.attrgetter('name'))
     copied = original.copy() if use_method else copy(original)
     assert copied is not original and copied['Pack'] is campaign
     del copied[campaign.name]

@@ -1,14 +1,15 @@
 """File access for document models backed by XML."""
 
-from os import PathLike
+import os
 from typing import IO, Protocol, cast, overload
 
 from lxml import etree
 
-from berries.file_io import AnyFile, StrPath, read_binary, write_text
+from berries.file_io import read_binary, write_text
 from berries.game.saves.codecs.xml import tree
 from berries.game.saves.codecs.xml.model import XmlModel
 from berries.text_doc_io import SupportsFromBytes, SupportsFromString
+from berries.types import AnyFile, StrPath
 
 _MISSING = sentinel('_MISSING')
 
@@ -26,7 +27,7 @@ class XmlFile(XmlModel):
         """Read decoded XML text or let the parser detect the encoding of bytes."""
         if 'encoding' in kwargs:
             raise TypeError('read() detects the XML encoding from the file.')
-        data = read_binary(file) if isinstance(file, (str, PathLike)) else file.read()
+        data = read_binary(file) if isinstance(file, (str, os.PathLike)) else file.read()
         try:
             if isinstance(data, str):
                 return cls.fromstring(data, *args, **kwargs)
@@ -55,7 +56,7 @@ class XmlFile(XmlModel):
 
     def write(self, file: AnyFile, *args, **kwargs) -> int:
         """Write XML and return the count from the destination's write()."""
-        if isinstance(file, (str, PathLike)):
+        if isinstance(file, (str, os.PathLike)):
             return self._write_to_path(file, *args, **kwargs)
         stream_encoding = cast(str | _MISSING | None, getattr(file, 'encoding', _MISSING))
         if stream_encoding is not _MISSING:

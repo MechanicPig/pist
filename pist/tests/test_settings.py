@@ -58,9 +58,11 @@ def test_failed_settings_replace_preserves_previous_configuration(
     assert list(tmp_path.iterdir()) == [path]
 
 
-def test_settings_reject_empty_dialog_lang() -> None:
+@pytest.mark.parametrize('field', ('theme', 'dialog_lang'))
+def test_settings_require_non_empty_names(field: str) -> None:
     with pytest.raises(ValueError):
-        PistSettings(dialog_lang='')
+        PistSettings.model_validate({field: ''})
+    assert PistSettings.model_validate({field: ' '}).model_dump()[field] == ' '
 
 
 def test_dialog_lang_setting_uses_one_language(tmp_path: Path) -> None:

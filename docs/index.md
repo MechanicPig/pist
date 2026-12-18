@@ -30,18 +30,20 @@
 
 - [本地记录与表格同步设计](data-management-design.md)：包含已完成迁移和未完成的数据管理方向。
 - [公共能力包与个人应用分层路线图](public-package-roadmap.md)：包含拆分历史与仍待推进的实体审计独立应用目标。
-- [Everest 依赖加载语义与接口设计依据](everest-dep-loading.md)：保留源码调研与尚未实现的依赖接口设计，关联 [接口草案目录](api_drafts/)。
+- [Everest 依赖加载语义与接口设计依据](everest-dep-loading.md)：记录声明图查询、静态加载、Mod 启停和名单求解的依据，并保留诊断子类草案。
 - [存档收集品联动调研](saves-collectible-linkage.md)：金草莓累计、原版及 CommunalHelper 宝石的收集与会话链路、支持假设和待实现边界。
 
 ## 已完成且仍有效的总结
 
+- [存档 XML 字段绑定](finished/save-xml-binding.md)说明声明式绑定、领域协调、构造校验与输出的分工。
+- [地图浏览 Dialog 加载性能](finished/dialog-load-performance.md)：同一份游戏安装下全语言与首选语言加英语的扫描、整合及内存对照。
 - [Duration 设计回顾](finished/duration-design.md)：精确时长、单位转换、格式化及应用边界的改造。
 - [Python 3.15 扫描快照评估](finished/python315-scan-snapshots.md)：当前冻结边界、tuple／frozendict 原型、真实安装样本测量与依赖升级条件；生产迁移尚未实施。
 - [YAML 读取开销与 Rust 后端测量](finished/yaml-backend-performance.md)：真实扫描和存档的阶段耗时、YAMLRocks 同输入对照及标量／节点兼容性限制。
 - [新增记录的连接生命周期测量](finished/record-sync-connection-lifetime.md)：请求链、空闲重连成本、保活调整及专用测试表格的验证结果。
 - [存档完整建模迁移](finished/saves-modeling.md)：五种文件的声明字段、未知字段策略、float32 选型、独立审查及验证边界。
 - [存档 XML 后端选择](finished/save-xml-backends.md)：后端比较、保真约束、历史性能测量与 .NET 回读验证。
-- [Collab 会话集合与输入模型的演进](finished/collab-sessions-evolution.md)：从实际调用分析推导惰性边界，分离 SessionInput 与 Session。
+- [Collab 会话集合与输入模型的演进](finished/collab-sessions-evolution.md)：从实际调用分析推导惰性边界，分离 LazySession 与 Session。
 
 ## 已过时的历史文档
 

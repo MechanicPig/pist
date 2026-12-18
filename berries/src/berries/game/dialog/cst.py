@@ -6,23 +6,23 @@ from typing import IO
 from ._syntax import REFERENCE, TRIVIA, VALUE_PARTS, source_lines, split_definition
 
 
-@dataclass
+@dataclass(slots=True)
 class Comment:
     text: str
 
 
-@dataclass
+@dataclass(slots=True)
 class BlankLine:
     text: str = ''
 
 
-@dataclass
+@dataclass(slots=True)
 class Reference:
     key: str
     spacing: str = ''
 
 
-@dataclass
+@dataclass(slots=True)
 class Command:
     parts: list[CommandPart]
 
@@ -33,7 +33,7 @@ class Command:
         return _parts_repr(self)
 
 
-@dataclass
+@dataclass(slots=True)
 class PortraitDisplay:
     parts: list[CommandPart]
 
@@ -73,7 +73,7 @@ def _join_text[T](parts: tuple[str | T, ...], /) -> list[str | T]:
     return joined
 
 
-@dataclass
+@dataclass(slots=True)
 class ValueLine:
     parts: list[Part]
 
@@ -84,7 +84,7 @@ class ValueLine:
         return _parts_repr(self)
 
 
-@dataclass
+@dataclass(slots=True)
 class Entry:
     leading_lines: list[Trivia] = field(default_factory=list, kw_only=True)
     indent: str = field(default='', kw_only=True)
@@ -94,6 +94,9 @@ class Entry:
 
 @dataclass
 class Document:
+    """Unattached opening lines, entries, and trailing trivia."""
+
+    header: list[ValueLine | Trivia] = field(default_factory=list, kw_only=True)
     body: list[Entry] = field(default_factory=list)
     footer: list[Trivia] = field(default_factory=list)
 
@@ -127,9 +130,10 @@ def _parse_value_line(text: str) -> ValueLine:
 def compose(source: str | IO[str], /) -> Document:
     """Parse a Dialog document from text or the current position of a caller-owned stream."""
     string = source if isinstance(source, str) else source.read()
+    header: list[ValueLine | Trivia] = []
     body: list[Entry] = []
     pending: list[Trivia] = []
-    for i, line in enumerate(source_lines(string), 1):
+    for line in source_lines(string):
         if (trivia := TRIVIA.match(line)) is not None:
             pending.append(Comment(line) if trivia['comment'] else BlankLine(line))
         elif (definition := split_definition(line)) is not None:
@@ -143,8 +147,13 @@ def compose(source: str | IO[str], /) -> Document:
             body[-1].value.append(_parse_value_line(line))
             pending = []
         else:
-            raise ValueError(f'Dialog text before the first definition at line {i}.')
-    return Document(body, pending)
+            header.extend(pending)
+            header.append(_parse_value_line(line))
+            pending = []
+    if not body:
+        header.extend(pending)
+        return Document(header=header)
+    return Document(body, pending, header=header)
 
 
 def _format_text_part(part: CommandPart) -> str:
@@ -176,7 +185,7 @@ def _format_line(line: ValueLine | Trivia) -> str:
 
 def serialize(doc: Document, /) -> str:
     """Serialize a document using LF between its line fragments."""
-    lines: list[str] = []
+    lines = list(map(_format_line, doc.header))
     for entry in doc.body:
         lines.extend(map(_format_trivia, entry.leading_lines))
         values = iter(entry.value)

@@ -143,7 +143,7 @@ wheels = [
 
 [[package]]
 name = "berries"
-version = "0.5.0"
+version = "0.6.0"
 source = { editable = "berries" }
 dependencies = [
     { name = "aiohttp" },
@@ -151,9 +151,11 @@ dependencies = [
     { name = "collex" },
     { name = "gmpy2" },
     { name = "lxml" },
+    { name = "nographs" },
     { name = "platformdirs" },
     { name = "pydantic" },
     { name = "pydantic-core" },
+    { name = "python-sat" },
     { name = "pyyaml" },
     { name = "regex" },
     { name = "tomlkit" },
@@ -166,9 +168,11 @@ requires-dist = [
     { name = "collex", specifier = ">=0.3.0,<0.4", index = "https://pypi.org/simple" },
     { name = "gmpy2", specifier = ">=2.3.2" },
     { name = "lxml", specifier = ">=6.1.3" },
+    { name = "nographs", specifier = ">=3.4.4,<4" },
     { name = "platformdirs", specifier = ">=4.11.7" },
     { name = "pydantic", specifier = ">=2.14.0" },
     { name = "pydantic-core", specifier = ">=2.41.0" },
+    { name = "python-sat", specifier = ">=1.9.dev27,<2" },
     { name = "pyyaml", specifier = ">=6.0.4", index = "https://pypi.org/simple" },
     { name = "regex", specifier = ">=2026.12.6" },
     { name = "tomlkit", specifier = ">=0.15.1" },
@@ -569,6 +573,15 @@ wheels = [
 ]
 
 [[package]]
+name = "nographs"
+version = "3.4.4"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/5c/b0/7aed576c6cacfb23917e8f70113d868bc8ad0d385a5e3c043771ee15a379/nographs-3.4.4.tar.gz", hash = "sha256:95224f03fb726fb6072694781957250e350a557708ab628fdbfcc212fb7b4dd8" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/e0/c5/9a4c8299f3d28e0fe0afbc5079f51ad9581355e0611e91e1fe0821f9823b/nographs-3.4.4-py3-none-any.whl", hash = "sha256:d126d7eb4d3af53a995ecca02f90b86cc604c5e911f5974b5f4b800600d7e6fd" },
+]
+
+[[package]]
 name = "packaging"
 version = "26.3"
 source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
@@ -579,7 +592,7 @@ wheels = [
 
 [[package]]
 name = "pist"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "pist" }
 dependencies = [
     { name = "aiohttp" },
@@ -782,6 +795,32 @@ wheels = [
 ]
 
 [[package]]
+name = "python-sat"
+version = "1.9.dev27"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/b0/98/50a8b4afaa614292ea3fa6c9e330b3d0408662f307b6fef52443049833a7/python_sat-1.9.dev27.tar.gz", hash = "sha256:d621026f9fed08ff1c1758172d3c4c01bfbd47db5b9b9f1f72739765a9e2fe4a" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/8e/45/bd1d478e986afe6066bd2cc191d4f7efd129dc672ecb45fe58f1de0d325d/python_sat-1.9.dev27-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:45aebb2d3fe53f07910f47e558dcd50808df1cf0adbdf56bfef3abb2540a50ad" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/f5/18/5ce2cf166963c490a67aa6274a93a929c2fad0400a178b9017f0a42a6efb/python_sat-1.9.dev27-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:b94647d1d4cf4d0cc62c5a1e80a6b3a9c78f60864d71ea0674ca31b34addbb60" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/77/19/d3be7138e128722e1ede4b77edb369498322a7dae04f9103b192e4e95465/python_sat-1.9.dev27-cp315-cp315-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f1f1646a16987b60f774b7a0fcd2aaf96fe1fbab74947cd8850d1cc5bf9e2a0e" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/24/40/9a6d27af16ae2ddf94ca4758a980f1f5a9965feea6b02ec094e454860679/python_sat-1.9.dev27-cp315-cp315-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ef38d525396e7d56ee1e3abdec46ac1967c380eaf7232944097667e903c446d1" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/a5/2b/6ea677082ad63f6c5270547b816a93c4cdca38cc9a6f09456558b9e99fd5/python_sat-1.9.dev27-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:8b0db160518ac061c34c779c66996ac633dfc6ea78cea39eb20d6c811db74414" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/b4/b2/46b58632ad3d8b64b1680368b22a05d1689a964d81ee9ba4bb75ee9a0d36/python_sat-1.9.dev27-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:e41ed21d68b258cfd1087ad2b95f068e5c81e0f90641000c22038b29355d8ed5" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/e3/e6/d027dfffeaedb04e2cd5572bb53f7721c02c5b934c5ffcdc19bfc4d6fe62/python_sat-1.9.dev27-cp315-cp315-pyemscripten_2026_5_wasm32.whl", hash = "sha256:95efb22038e6314d1319fdd91164654b84f98871277cec6c75da0f7589c062e9" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/65/f3/5842b4c0ebb448a50669fbd35cf25b7d1d06f91ceb759d9ce0acf5eb4d23/python_sat-1.9.dev27-cp315-cp315-win_amd64.whl", hash = "sha256:06bbcbd8819cfb02c05d9718138bb9d9408095137c1cebb801425da8c779b63b" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/a3/95/6e300f56a055feeb0ec754a30c29aa10ac3546ed6f6fe3f496054f433358/python_sat-1.9.dev27-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:364bed38dedaeb809f83212d2f487c75d82a682b024987e8d9d1dc8dbf798c01" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/ab/6e/6b630f0c8e1043e6920555e6de56631cbbb4b02e99d95e378aae443edfa9/python_sat-1.9.dev27-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:6985a8226712928c0fa08dc11ee8abc24702bde31c00f905b858220ec8d2fcbc" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/53/e9/929c88b5d79c40861159d7c2be26dc6d5cdb950653fd738e9fceb71dbb6d/python_sat-1.9.dev27-cp315-cp315t-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:05f31f1bf55b368c46002bcf66273bbe713e641c47e09db7e7aa73be6168b241" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/82/b2/368ab969ce2de666e8c374778c36b451769491e53b4fa09b2d8257f0fd08/python_sat-1.9.dev27-cp315-cp315t-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c095a12f4bb9eb4ab9dd92e5034933b4caf2c5f847d0536a19e1ea4560537ead" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/2b/fb/9b8a5c01dc2d8cdc04e1ed88e31551bf4f4e6bfcb87b581964a7aa705e7f/python_sat-1.9.dev27-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:a707ca064d47feb0e5ea6af422ecce9d6012bd6bf43e004fe2c8404e1ce452c5" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/eb/a7/e8aeb4aac0a903f50faf2d54b0472392f310e991045a68ce0499444c2dcd/python_sat-1.9.dev27-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:6310f5e9f23af77b9ed09bc16d0bb9b4bedfc32c3e2f1ce14db2ac2852bab067" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/71/40/09d2830d026cf1c3e86a8303204fb2de1c16b5392bab66d57c63906726dd/python_sat-1.9.dev27-cp315-cp315t-win_amd64.whl", hash = "sha256:4fca886917163de1b9dd421f0a290879bd3e09207aa802e7a4adf0461dca9486" },
+]
+
+[[package]]
 name = "pywin32-ctypes"
 version = "0.2.3"
 source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
@@ -905,6 +944,15 @@ dependencies = [
 sdist = { url = "https://mirrors.aliyun.com/pypi/packages/1c/03/e834bcd866f2f8a49a85eaff47340affa3bfa391ee9912a952a1faa68c7b/secretstorage-3.5.0.tar.gz", hash = "sha256:f04b8e4689cbce351744d5537bf6b1329c6fc68f91fa666f60a380edddcd11be" }
 wheels = [
     { url = "https://mirrors.aliyun.com/pypi/packages/b7/46/f5af3402b579fd5e11573ce652019a67074317e18c1935cc0b4ba9b35552/secretstorage-3.5.0-py3-none-any.whl", hash = "sha256:0ce65888c0725fcb2c5bc0fdb8e5438eece02c523557ea40ce0703c266248137" },
+]
+
+[[package]]
+name = "six"
+version = "1.17.0"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274" },
 ]
 
 [[package]]

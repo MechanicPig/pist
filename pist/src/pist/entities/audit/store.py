@@ -36,7 +36,7 @@ SEMANTIC_ATTRS_SQL = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class _VariantReviewChecker:
     """An immutable audit snapshot used while reviewing one decoded map."""
 

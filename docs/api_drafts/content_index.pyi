@@ -6,7 +6,7 @@ from typing import Self
 
 from berries.game.content import ContentPath
 from berries.game.maps import Map
-from berries.game.mods import InstalledMod
+from berries.game.mod_scan import ScannedMod
 
 from .deps import LoadResult
 
@@ -18,7 +18,7 @@ class DialogSource:
     文件相对路径，不把语言文件包装成 Map。
     """
 
-    source: Path | InstalledMod
+    source: Path | ScannedMod
     file_path: ContentPath
     key: str
     value: str

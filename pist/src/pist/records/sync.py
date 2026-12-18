@@ -8,11 +8,11 @@ from typing import Protocol
 from aiohttp import ClientError
 from pydantic import JsonValue
 
+from berries.pydantic_types import JsonObject
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.fields import SheetFields, load_sheet_fields
 from pist.smartsheet.models import (
     FieldsResult,
-    JsonObject,
     MainSheetSnapshot,
     RecordWrite,
     SmartSheetRecord,
@@ -42,7 +42,7 @@ class RecordSheetClient(Protocol):
     ) -> tuple[SmartSheetRecord, ...]: ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RecordFieldDifference:
     """One supported remote cell that differs from the reconciliation baseline."""
 
@@ -51,7 +51,7 @@ class RecordFieldDifference:
     remote: JsonValue
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RecordSyncCheck:
     """A remote read and the diagnostics requiring a user decision before writing."""
 
@@ -69,7 +69,7 @@ class RecordSyncConflict(ValueError):
         self.check = check
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RecordAddRecovery:
     """Unbound candidate rows matching the identity submitted by an uncertain add."""
 
@@ -86,7 +86,7 @@ class RecordAddRecoveryRequired(ValueError):
         self.recovery = recovery
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RecordSyncResult:
     """The saved local record and whether its public data was confirmed remotely."""
 
@@ -95,7 +95,7 @@ class RecordSyncResult:
     error: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RecordSubmission:
     """One saved public projection and its explicit remote write target."""
 

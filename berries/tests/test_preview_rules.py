@@ -103,6 +103,7 @@ def test_explicit_rules_survive_file_loading_and_two_navigation_steps(
     preview = MapPreview(
         first,
         layout,
+        title='First',
         entity_rules=entity_rules,
         entrance_rules=entrances,
         routable_maps={

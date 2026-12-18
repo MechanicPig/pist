@@ -20,7 +20,7 @@ from pydantic_core import SchemaValidator, core_schema
 from berries.game.duration import Duration
 from berries.game.saves.codecs import single, values
 from berries.game.saves.errors import BadProgressSave
-from berries.game.saves.unknown import UnknownFieldPolicy, validate_fields
+from berries.game.saves.unknown import report_unknown_field
 from berries.model_behavior import FieldModel
 from berries.models import ExternalModel
 
@@ -32,9 +32,7 @@ _MISSING = object()
 
 
 class XmlDecoder(Protocol):
-    def __call__(
-        self, node: etree.Element, /, *, strict: bool, unknown: UnknownFieldPolicy, path: str
-    ) -> object: ...
+    def __call__(self, node: etree.Element, /, *, strict: bool, path: str) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -214,7 +212,6 @@ def _validate_shape(
     node: etree.Element,
     shape: _Shape,
     path: str,
-    unknown: UnknownFieldPolicy,
     attributes: AbstractSet[str] = _EMPTY,
     children: AbstractSet[str] = _EMPTY,
 ) -> None:
@@ -222,14 +219,14 @@ def _validate_shape(
         return
     for name in node.attrib:
         if name != _NIL and name not in shape.attributes and name not in attributes:
-            validate_fields((f'@{name}',), _EMPTY, path=path, unknown=unknown)
+            report_unknown_field(f'{path}.@{name}')
     for child in node:
         if (
             isinstance(child.tag, str)
             and child.tag not in shape.children
             and child.tag not in children
         ):
-            validate_fields((child.tag,), _EMPTY, path=path, unknown=unknown)
+            report_unknown_field(f'{path}.{child.tag}')
     if not shape.children or (shape.collection and tree.is_nil(node)):
         return
     counts = {}
@@ -241,15 +238,15 @@ def _validate_shape(
             continue
         i = counts.get(child.tag, 0)
         counts[child.tag] = i + 1
-        if i and not spec.many:
-            raise ValueError(f'Duplicate XML field {child.tag!r}.')
         child_path = f'{path}[{i}]' if spec.many else f'{path}.{child.tag}'
-        _validate_shape(child, spec, child_path, unknown)
+        if i and not spec.many:
+            error = ValueError(f'Duplicate XML field {child.tag!r}.')
+            error.add_note(f'While reading {child_path}.')
+            raise error
+        _validate_shape(child, spec, child_path)
 
 
-def _read(
-    root: etree.Element, rule: _Rule, strict: bool, unknown: UnknownFieldPolicy, path: str
-) -> object:
+def _read(root: etree.Element, rule: _Rule, strict: bool, path: str) -> object:
     node = root
     for part in rule.groups:
         found = next(node.iterchildren(tag=part), None)
@@ -266,7 +263,6 @@ def _read(
                 rule.decoder(
                     item,
                     strict=strict,
-                    unknown=unknown,
                     path=f'{path}.{".".join(rule.groups)}[{i}]',
                 )
                 for i, item in enumerate(node.iterchildren(tag=rule.leaf))
@@ -280,9 +276,7 @@ def _read(
     if rule.attribute is not None:
         return node.get(rule.attribute, _MISSING)
     if rule.decoder is not None:
-        value = rule.decoder(
-            node, strict=strict, unknown=unknown, path=f'{path}.{".".join(rule.groups)}'
-        )
+        value = rule.decoder(node, strict=strict, path=f'{path}.{".".join(rule.groups)}')
         return _MISSING if rule.nil_as_missing and tree.is_nil(node) else value
     if rule.nil_as_missing and tree.is_nil(node):
         return _MISSING
@@ -351,22 +345,19 @@ def _read_fields(
     model: type[XmlModel],
     root: etree.Element,
     strict: bool,
-    unknown: UnknownFieldPolicy,
     path: str | None,
     attributes: AbstractSet[str],
     children: AbstractSet[str],
 ) -> tuple[dict[str, object], set[str]]:
-    if unknown not in ('error', 'warn'):
-        raise ValueError(f'Invalid unknown-field policy: {unknown!r}.')
     path = str(root.tag) if path is None else path
     if not model.xml_nillable and tree.is_nil(root):
         raise BadProgressSave(f'Nil {root.tag} cannot be decoded as {model.__name__} at {path}.')
     rules, shape = _plan(model)
-    _validate_shape(root, shape, path, unknown, attributes, children)
+    _validate_shape(root, shape, path, attributes, children)
     data = {}
     defaulted: set[str] = set()
     for rule in rules:
-        value = _read(root, rule, strict, unknown, path)
+        value = _read(root, rule, strict, path)
         if value is not _MISSING:
             data[rule.alias] = value
         elif strict and rule.strict_required:
@@ -404,7 +395,6 @@ class XmlModel(ExternalModel):
         root: etree.Element,
         *,
         strict: bool = False,
-        unknown: UnknownFieldPolicy = 'error',
         path: str | None = None,
         attributes: AbstractSet[str] = _EMPTY,
         children: AbstractSet[str] = _EMPTY,
@@ -412,13 +402,20 @@ class XmlModel(ExternalModel):
         data, defaulted = cls._read_xml_fields(
             root,
             strict=strict,
-            unknown=unknown,
             path=path,
             attributes=attributes,
             children=children,
         )
         context = XmlReadContext.from_element(root, strict=strict, path=path)
-        result = cls.model_validate(data, context=context)
+        return cls._from_xml_fields(data, defaulted, context)
+
+    @classmethod
+    def _from_xml_fields(
+        cls, data: dict[str, object], defaulted: set[str], context: XmlReadContext
+    ) -> Self:
+        # Pydantic retains field locations but not notes attached inside validators.
+        with tree.reading(context.path):
+            result = cls.model_validate(data, context=context)
         result.__pydantic_fields_set__.difference_update(defaulted)
         return result
 
@@ -428,13 +425,12 @@ class XmlModel(ExternalModel):
         root: etree.Element,
         *,
         strict: bool = False,
-        unknown: UnknownFieldPolicy = 'error',
         path: str | None = None,
         attributes: AbstractSet[str] = _EMPTY,
         children: AbstractSet[str] = _EMPTY,
     ) -> tuple[dict[str, object], set[str]]:
         """Extract bound inputs for one subsequent model validation."""
-        return _read_fields(cls, root, strict, unknown, path, attributes, children)
+        return _read_fields(cls, root, strict, path, attributes, children)
 
     def _write_xml(self, root: etree.Element, *, exclude_unset: bool = False) -> None:
         """Append bound fields to a newly constructed output node."""

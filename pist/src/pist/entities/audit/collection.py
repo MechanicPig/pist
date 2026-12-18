@@ -21,7 +21,7 @@ def collected_issues_report(
                 source=source.model_copy(
                     update={'meta': source.meta if issue.meta is None else issue.meta}
                 ),
-                room=issue.collected_id.room,
+                room=issue.raw_room if issue.raw_room is not None else issue.collected_id.room,
                 entity_id=issue.collected_id.entity_id,
                 attrs=issue.attrs,
             )

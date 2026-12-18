@@ -14,7 +14,11 @@ from berries.game.saves.codecs.xml import tree
 from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.session import Session
 from berries.game.saves.progress.session_state import AudioState, PlayerInventory
-from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.game.saves.unknown import (
+    UnknownSaveFieldError,
+    UnknownSaveFieldWarning,
+    unknown_fields_context,
+)
 from berries.game.vanilla import VANILLA_SIDS
 from berries.map_entity_id import MapEntityID
 from berries.model_behavior import FieldOptions, PrivateAttr
@@ -367,18 +371,16 @@ def test_unknown_audio_parameter_has_full_context_and_warn_discards_it() -> None
         Session.from_xml(tree.parse(xml).getroot(), path='Main.CurrentSession_Safe')
     expected = 'Main.CurrentSession_Safe.Audio.Music.Parameters[0].@Future'
     assert caught.value.path == expected
-    with pytest.warns(UnknownSaveFieldWarning) as recorded:
-        value = Session.from_xml(
-            tree.parse(xml).getroot(), unknown='warn', path='Main.CurrentSession_Safe'
-        )
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as recorded:
+        value = Session.from_xml(tree.parse(xml).getroot(), path='Main.CurrentSession_Safe')
     assert isinstance(recorded[0].message, UnknownSaveFieldWarning)
     assert recorded[0].message.path == expected and 'Future' not in value.tostring()
 
 
 def test_non_nil_respawn_unknown_field_warns_once() -> None:
     xml = _SESSION.replace('<RespawnPoint>', '<RespawnPoint Future="1">')
-    with pytest.warns(UnknownSaveFieldWarning) as recorded:
-        value = Session.from_xml(tree.parse(xml).getroot(), unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning) as recorded:
+        value = Session.from_xml(tree.parse(xml).getroot())
     assert len(recorded) == 1
     assert value.respawn is not None and 'Future' not in value.tostring()
 
@@ -411,6 +413,17 @@ def test_missing_session_nodes_use_field_constructor_defaults() -> None:
     assert value.summit_gems == [False] * 6
 
 
+def test_invalid_session_gem_keeps_the_collection_path_and_entry_index() -> None:
+    root = etree.fromstring(_SESSION)
+    gem = root.find('SummitGems/boolean[2]')
+    assert gem is not None
+    gem.text = 'bad'
+    with pytest.raises(ValidationError) as caught:
+        Session.from_xml(root, path='Main.CurrentSession_Safe')
+    assert caught.value.__notes__ == ['While reading Main.CurrentSession_Safe.SummitGems.']
+    assert caught.value.errors()[0]['loc'] == (1,)
+
+
 def test_nil_session_gems_still_report_unknown_fields_before_defaulting() -> None:
     root = etree.fromstring(_SESSION)
     gems = root.find('SummitGems')
@@ -419,8 +432,11 @@ def test_nil_session_gems_still_report_unknown_fields_before_defaulting() -> Non
     gems.set('Future', 'value')
     with pytest.raises(UnknownSaveFieldError):
         Session.from_xml(root)
-    with pytest.warns(UnknownSaveFieldWarning, match='SummitGems.@Future'):
-        session = Session.from_xml(root, unknown='warn')
+    with (
+        unknown_fields_context(warn=True),
+        pytest.warns(UnknownSaveFieldWarning, match='SummitGems.@Future'),
+    ):
+        session = Session.from_xml(root)
     assert session.summit_gems == [False] * 6
 
 

@@ -161,11 +161,18 @@ def test_current_and_optional_retained_queries_decode_only_requested_sessions() 
         operations.is_in_progress(main, 'Missing', LevelSide.A, collab=invalid)
 
 
+def test_in_progress_rejects_another_maps_retained_session() -> None:
+    collab = CollabUtils2Save.fromstring(yaml.safe_dump({'SessionsPerLevel': {'A': _session('B')}}))
+    assert collab.sessions['A'].value.sid == 'B'
+    with pytest.raises(ValueError, match='key/SID mismatch'):
+        operations.is_in_progress(MainSave(), 'A', LevelSide.A, collab=collab)
+
+
 def test_retained_session_identity_is_independent_of_in_level() -> None:
     main = _main()
     xml = '<Session InArea="false" Level="room" Time="0" Deaths="0" DeathsInCurrentLevel="0"><Area SID="Other" Mode="BSide"/><OldStats SID="Other"><Modes><AreaModeStats/><AreaModeStats/><AreaModeStats/></Modes></OldStats></Session>'
     collab = read_save(CollabUtils2Save, yaml.safe_dump({'SessionsPerLevel': {'Other': xml}}))
-    session = collab.sessions['Other'].session
+    session = collab.sessions['Other'].value
     assert session.sid == 'Other' and session.side is LevelSide.B
     assert not session.in_level
     assert not operations.is_in_progress(main, 'Other', LevelSide.B, collab=collab)

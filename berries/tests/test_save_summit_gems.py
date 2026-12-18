@@ -14,7 +14,7 @@ from berries.game.saves.errors import BadProgressSave, ProgressConflictError
 from berries.game.saves.files import CommunalHelperSave, MainSave
 from berries.game.saves.progress import CampaignProgress, LevelProgress, Session
 from berries.game.saves.slot import SaveSlot
-from berries.game.saves.unknown import UnknownSaveFieldWarning
+from berries.game.saves.unknown import UnknownSaveFieldWarning, unknown_fields_context
 from test_support.save_docs import parsed_session
 
 _SID = 'Celeste/7-Summit'
@@ -51,8 +51,9 @@ def test_malformed_lengths_allow_lenient_inspection_but_not_writing(values: list
     for value in values:
         etree.SubElement(node, 'boolean').text = str(value).lower()
     data = etree.tostring(root)
-    with pytest.raises(BadProgressSave):
+    with pytest.raises(BadProgressSave) as caught:
         MainSave.frombytes(data)
+    assert caught.value.__notes__ == ['While reading SaveData.SummitGems.']
     save = MainSave.frombytes(data, strict=False)
     assert save.summit_gems == values
     with pytest.raises(ValueError):
@@ -110,10 +111,12 @@ def test_session_gem_defaults_distinguish_missing_nil_and_empty(kind: str) -> No
 
 
 def test_custom_keys_preserve_scalars_and_null_and_warn_before_dropping_unknowns() -> None:
-    with pytest.warns(UnknownSaveFieldWarning, match='CommunalHelperSave.Extra'):
+    with (
+        unknown_fields_context(warn=True),
+        pytest.warns(UnknownSaveFieldWarning, match='CommunalHelperSave.Extra'),
+    ):
         save = CommunalHelperSave.fromstring(
             'SummitGems: &gems ["001", "true", "Pack/Map/r/-1"]\nExtra: *gems\n',
-            unknown='warn',
         )
     assert save.summit_gems == {'001', 'true', 'Pack/Map/r/-1'}
     assert save.summit_gems is not None

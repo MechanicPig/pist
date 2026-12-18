@@ -7,10 +7,10 @@ from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from berries.game.collab import JournalRefs
 from berries.game.maps import Map, ModMap
-from pist.timing import annotate, timed
 
 from . import catalog_fingerprint
 from .sqlite_store import LOCAL_DATA_PATH, SQLiteStore
+from .timing import annotate, timed
 
 type CollabJournalIconPaths = dict[str, str | None]
 _ICON_PATHS = TypeAdapter(CollabJournalIconPaths, config=ConfigDict(strict=True))

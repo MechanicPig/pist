@@ -13,11 +13,12 @@ from berries import map_layout
 from berries.entities import rules as entity_rules
 from berries.game.content import ContentPath
 from berries.game.duration import GAME_TIMER_SECONDS_FORMAT, Duration
-from berries.game.levels import Level, LevelSide, MapKey, local_sid_for_map_file
+from berries.game.levels import LevelRef, LevelSide, MapKey, local_sid_for_map_file, parse_mod_name
+from berries.game.localizer import LocalizedDialogs
 from berries.game.map_data.binary import (
     MapStringDecodeWarning,
 )
-from berries.game.maps import Map, split_map_side_suffix
+from berries.game.maps import Map
 from berries.game.saves.rooms import RoomStats
 from berries.map_entrances import MapEntranceRules
 from berries.map_preview.navigation import EntranceResp, OpenMapReq, PreviewNavigation
@@ -97,7 +98,7 @@ def _unique_blender_room_keys[T](items: Iterable[tuple[str, T]]) -> dict[str, T]
     return {key: value for key, value in entries if key and counts[key] == 1}
 
 
-@dataclass(slots=True)
+@dataclass(eq=False)
 class _MapPreviewPage:
     """One map opened during a browser map-preview session."""
 
@@ -180,6 +181,7 @@ class MapPreview:
         map_source: ContentPath | Map,
         layout: map_layout.MapLayout,
         *,
+        title: str,
         first_clear_rooms: Iterable[str] = (),
         saved_route: routes.MapRoute | None = None,
         route_store: RouteStore | None = None,
@@ -187,10 +189,10 @@ class MapPreview:
         audit_entities: dict[str, tuple[map_layout.MapPreviewEntity, ...]] | None = None,
         read_only: bool = False,
         initial_mode: MapPreviewMode = MapPreviewMode.EDIT_ROUTE,
-        title: str | None = None,
-        dialogs: Mapping[str, Mapping[str, str]] | None = None,
-        level_side: tuple[Level, LevelSide] | None = None,
-        routable_maps: Mapping[str, tuple[Level, LevelSide]] | None = None,
+        dialogs: LocalizedDialogs | None = None,
+        lang: str = 'zh-cn',
+        level_side: LevelRef | None = None,
+        routable_maps: Mapping[str, LevelRef] | None = None,
         classification_rules: entity_rules.EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
         statistic_rules: entity_stats.EntityStatRules | None = None,
@@ -198,19 +200,19 @@ class MapPreview:
         on_route_saved: Callable[[routes.MapRoute], None] | None = None,
     ) -> None:
         map_file = map_source.file_path if isinstance(map_source, Map) else map_source
-        self._dialogs = {} if dialogs is None else dialogs
         self._first_clear_lookup = first_clear_lookup
         self._first_clear_cache: dict[MapKey, RoomStats | None] = {}
         self._navigation = PreviewNavigation(
             _MapPreviewPage.from_layout(
                 map_file,
-                map_names.map_title(map_file, self._dialogs) if title is None else title,
+                title,
                 layout,
                 saved_route,
                 first_clear_rooms,
                 self._first_clear_stats(map_file, level_side),
             ),
-            dialogs=self._dialogs,
+            dialogs={} if dialogs is None else dialogs,
+            lang=lang,
             maps=routable_maps,
             on_map_warning=on_map_warning,
             entity_rules=classification_rules,
@@ -379,11 +381,11 @@ class MapPreview:
                 else None
             )
         except ValueError as error:
-            return web.json_response({'error': str(error)}, status=400)
+            return web.json_response({'error': str(error)}, status=500)
         self._navigation.append(
             _MapPreviewPage.from_layout(
                 target.file_path,
-                map_names.display_name(target_level, target_side, self._dialogs, 'zh-cn'),
+                map_names.side_name(self._navigation.level_title(target_level), target_side),
                 layout,
                 saved_route,
                 () if stats is None else stats.room_order,
@@ -474,16 +476,30 @@ class MapPreview:
     def _first_clear_stats(
         self,
         map_file: ContentPath,
-        level_side: tuple[Level, LevelSide] | None,
+        level_side: LevelRef | None,
     ) -> RoomStats | None:
         if self._first_clear_lookup is None:
             return None
         if level_side is not None:
-            sid, side = level_side[0].sid, level_side[1]
-        else:
-            base, suffix = split_map_side_suffix(map_file)
-            sid = local_sid_for_map_file(base)
-            side = LevelSide.A if suffix is None else LevelSide[suffix]
+            return self._lookup_first_clear(level_side[0].sid, level_side[1])
+
+        # A path-only preview may be an independent level or a side of another level.
+        sid = local_sid_for_map_file(map_file)
+        stats = self._lookup_first_clear(sid, LevelSide.A)
+        parsed = parse_mod_name(map_file.stem)
+        if parsed.local_side is LevelSide.A:
+            return stats
+        prefix = sid.removesuffix(map_file.stem)
+        for stem in parsed.local_base_stems():
+            candidate = self._lookup_first_clear(prefix + stem, parsed.local_side)
+            if candidate is not None:
+                if stats is not None:
+                    return None
+                stats = candidate
+        return stats
+
+    def _lookup_first_clear(self, sid: str, side: LevelSide) -> RoomStats | None:
+        assert self._first_clear_lookup is not None
         key = sid, side
         if key not in self._first_clear_cache:
             self._first_clear_cache[key] = self._first_clear_lookup(sid, side)

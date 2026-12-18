@@ -1,11 +1,11 @@
 """Exact intervals, explicit timedelta conversion and precision alignment."""
 
+import operator as op
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError, replace
 from datetime import timedelta
 from decimal import Decimal
 from fractions import Fraction
-from operator import add, eq, floordiv, ge, gt, le, lt, mod, mul, sub, truediv
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -123,8 +123,8 @@ def test_native_units_roundtrip_without_precision_loss(count: int) -> None:
 def test_timedelta_conversion_is_exact_but_does_not_imply_equality(value: timedelta) -> None:
     interval = Duration.from_timedelta(value)
     assert interval.to_timedelta() == value
-    assert not eq(interval, value)
-    assert not eq(value, interval)
+    assert not op.eq(interval, value)
+    assert not op.eq(value, interval)
     assert len({interval, value}) == 2
     assert hash(interval) == hash(Duration.from_timedelta(value))
 
@@ -194,7 +194,7 @@ def test_duration_division_and_remainders_obey_python_numeric_semantics(
     assert (remainder.total_seconds < 0) == (divisor_sign < 0)
 
 
-@pytest.mark.parametrize('operation', (truediv, floordiv, mod, divmod))
+@pytest.mark.parametrize('operation', (op.truediv, op.floordiv, op.mod, divmod))
 def test_duration_division_rejects_zero(
     operation: Callable[[Duration, Duration], object],
 ) -> None:
@@ -209,7 +209,7 @@ def test_scaling_division_rejects_zero(zero: float | Fraction) -> None:
 
 
 @pytest.mark.parametrize('other', ('2', Decimal(2), None, timedelta()))
-@pytest.mark.parametrize('operation', (mul, truediv, floordiv, mod, divmod))
+@pytest.mark.parametrize('operation', (op.mul, op.truediv, op.floordiv, op.mod, divmod))
 def test_multiplicative_operators_reject_unrelated_operands(
     other: object, operation: Callable[[object, object], object]
 ) -> None:
@@ -222,10 +222,10 @@ def test_multiplicative_operators_reject_unrelated_operands(
 @pytest.mark.parametrize(
     'operation,first,second',
     (
-        (mul, Duration.from_seconds(1), Duration.from_seconds(1)),
-        (truediv, 2, Duration.from_seconds(1)),
-        (floordiv, Duration.from_seconds(1), 2),
-        (mod, Duration.from_seconds(1), 2),
+        (op.mul, Duration.from_seconds(1), Duration.from_seconds(1)),
+        (op.truediv, 2, Duration.from_seconds(1)),
+        (op.floordiv, Duration.from_seconds(1), 2),
+        (op.mod, Duration.from_seconds(1), 2),
         (divmod, Duration.from_seconds(1), 2),
     ),
 )
@@ -236,7 +236,7 @@ def test_multiplicative_operators_reject_incompatible_dimensions(
         operation(first, second)
 
 
-@pytest.mark.parametrize('operation', (lt, le, gt, ge))
+@pytest.mark.parametrize('operation', (op.lt, op.le, op.gt, op.ge))
 def test_ordering_between_durations_in_both_directions(
     operation: Callable[[object, object], object],
 ) -> None:
@@ -249,7 +249,7 @@ def test_ordering_between_durations_in_both_directions(
 @pytest.mark.parametrize(
     'other', (1, 1.0, Fraction(1), None, timedelta(), timedelta(microseconds=-1))
 )
-@pytest.mark.parametrize('operation', (add, sub, lt, le, gt, ge))
+@pytest.mark.parametrize('operation', (op.add, op.sub, op.lt, op.le, op.gt, op.ge))
 def test_operators_reject_non_duration_operands(
     other: object, operation: Callable[[object, object], object]
 ) -> None:
@@ -257,7 +257,7 @@ def test_operators_reject_non_duration_operands(
         operation(Duration.from_dotnet_ticks(1), other)
     with pytest.raises(TypeError):
         operation(other, Duration.from_dotnet_ticks(1))
-    assert eq(Duration.from_dotnet_ticks(1), other) is False
+    assert op.eq(Duration.from_dotnet_ticks(1), other) is False
 
 
 def test_dataclass_equality_distinguishes_subclass_but_inherits_arithmetic() -> None:
@@ -266,15 +266,15 @@ def test_dataclass_equality_distinguishes_subclass_but_inherits_arithmetic() -> 
 
     value = CustomDuration(Fraction(17, 1_000))
     base = Duration.from_timer_frames(1)
-    assert not eq(value, base)
-    assert not eq(base, value)
+    assert not op.eq(value, base)
+    assert not op.eq(base, value)
     assert value == CustomDuration(Fraction(17, 1_000))
     assert len({value, CustomDuration(Fraction(17, 1_000)), base}) == 2
     assert type(value + Duration.from_dotnet_ticks(1)) is Duration
     assert type(+value) is Duration
     assert (+value).total_seconds == value.total_seconds
     assert value < CustomDuration(Fraction(18, 1_000))
-    for operation in (lt, le, gt, ge):
+    for operation in (op.lt, op.le, op.gt, op.ge):
         with pytest.raises(TypeError):
             operation(value, base)
         with pytest.raises(TypeError):

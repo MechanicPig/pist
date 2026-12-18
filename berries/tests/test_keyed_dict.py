@@ -1,9 +1,9 @@
 """Derived-key invariants with ordinary mapping writes."""
 
+import operator as op
 from collections import UserDict
 from collections.abc import Mapping, MutableMapping
 from copy import copy, deepcopy
-from operator import itemgetter
 
 import pytest
 from collex import KeyedDict, KeyedOrderedDict
@@ -35,7 +35,7 @@ def test_ordered_equality_and_updates_reuse_projected_keys() -> None:
 
 
 def test_mapping_reads_and_equality_use_keys_and_values() -> None:
-    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2)], key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2)], key=op.itemgetter(0))
     assert isinstance(values, Mapping) and not isinstance(values, MutableMapping)
     assert list(values) == ['a', 'b'] and 'a' in values
     assert ('a', 1) not in values
@@ -65,7 +65,7 @@ def test_membership_queries_stored_keys_without_looking_up_values() -> None:
         def __getitem__(self, key: str, /) -> _Item:
             raise AssertionError('Membership must not fetch a value.')
 
-    values = NoLookup([('a', 1)], key=itemgetter(0))
+    values = NoLookup([('a', 1)], key=op.itemgetter(0))
     assert 'a' in values
     assert 'missing' not in values
     assert ('a', 1) not in values
@@ -74,7 +74,7 @@ def test_membership_queries_stored_keys_without_looking_up_values() -> None:
 
 
 def test_constructor_add_update_and_replace_overwrite_without_moving_keys() -> None:
-    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2), ('a', 3)], key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2), ('a', 3)], key=op.itemgetter(0))
     assert values['a'] == ('a', 3)
     values.add(('a', 4))
     values.update(item for item in [('b', 5), ('c', 6)])
@@ -103,7 +103,7 @@ def test_equality_supports_mappings_and_unhashable_values_without_projecting_key
         return value[0]
 
     left = KeyedDict([['a', 'one'], ['b', 'two']], key=projection)
-    right = KeyedDict([['b', 'two'], ['a', 'one']], key=itemgetter(0))
+    right = KeyedDict([['b', 'two'], ['a', 'one']], key=op.itemgetter(0))
     expected = {'a': ['a', 'one'], 'b': ['b', 'two']}
     for other in (right, expected, UserDict(expected)):
         assert left == other and other == left
@@ -122,7 +122,7 @@ def test_equality_preserves_reflected_comparison() -> None:
         def __eq__(self, other: object, /) -> bool:
             return isinstance(other, KeyedDict)
 
-    values: KeyedDict[str, _Item] = KeyedDict(key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict(key=op.itemgetter(0))
     assert values == Reflected()
     assert (values != Reflected()) is False
 
@@ -131,7 +131,7 @@ def test_adddefault_returns_existing_value_or_inserts_and_returns_new_value() ->
     original = ('a', 1)
     incoming = ('a', 2)
     new = ('b', 3)
-    values: KeyedDict[str, _Item] = KeyedDict([original], key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict([original], key=op.itemgetter(0))
     assert values.adddefault(incoming) is original
     assert values['a'] is original
     assert values.adddefault(new) is new
@@ -142,7 +142,7 @@ def test_adddefault_returns_existing_value_or_inserts_and_returns_new_value() ->
 
 
 def test_views_follow_deletion_pop_and_reinsertion() -> None:
-    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2)], key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2)], key=op.itemgetter(0))
     keys, items, members = values.keys(), values.items(), values.values()
     del values['a']
     assert list(keys) == ['b']
@@ -165,7 +165,7 @@ def test_views_follow_deletion_pop_and_reinsertion() -> None:
 
 
 def test_views_are_native_dict_views_and_follow_replacement() -> None:
-    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2)], key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2)], key=op.itemgetter(0))
     keys, items, members = values.keys(), values.items(), values.values()
     assert type(keys) is type({}.keys())
     assert type(items) is type({}.items())
@@ -177,7 +177,7 @@ def test_views_are_native_dict_views_and_follow_replacement() -> None:
 
 
 def test_reverse_iteration_follows_key_insertion_order() -> None:
-    values: KeyedDict[str, _Item] = KeyedDict(key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict(key=op.itemgetter(0))
     assert list(reversed(values)) == []
     values.update([('a', 1), ('b', 2), ('c', 3)])
     assert list(reversed(values)) == ['c', 'b', 'a']
@@ -195,7 +195,7 @@ def test_self_update_skips_subclass_insertion() -> None:
                 raise ValueError('Existing key')
             super().add(value)
 
-    values = UniqueValues([('a', 1)], key=itemgetter(0))
+    values = UniqueValues([('a', 1)], key=op.itemgetter(0))
     values.update(values)
     assert list(values.values()) == [('a', 1)]
 
@@ -207,7 +207,7 @@ def test_key_is_instance_configuration_and_read_only() -> None:
     values = KeyedDict([('a', 1)], key=projection)
     assert values.key is projection and values['a'] == ('a', 1)
     with pytest.raises(AttributeError):
-        values.key = itemgetter(1)  # pyright: ignore[reportAttributeAccessIssue]
+        values.key = op.itemgetter(1)  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_same_rule_update_reuses_keys_for_empty_and_populated_targets() -> None:
@@ -233,7 +233,7 @@ def test_updates_reproject_different_rules_and_ignore_inheritance() -> None:
     class Other(KeyedDict[str, _Item]):
         pass
 
-    values: KeyedDict[str, _Item] = KeyedDict([('a', 1)], key=itemgetter(0))
+    values: KeyedDict[str, _Item] = KeyedDict([('a', 1)], key=op.itemgetter(0))
     other = Other([('a', 9), ('c', 4)], key=lambda value: str(value[1]))
     values.update(other)
     assert list(values.values()) == [('a', 9), ('c', 4)]
@@ -258,16 +258,16 @@ def test_partial_updates_retain_completed_values_on_projection_failure() -> None
 
 
 def test_constructor_reprojects_a_map_with_a_different_key_type() -> None:
-    source: KeyedDict[int, _Item] = KeyedDict([('a', 1), ('b', 2), ('a', 3)], key=itemgetter(1))
-    target: KeyedDict[str, _Item] = KeyedDict(source, key=itemgetter(0))
+    source: KeyedDict[int, _Item] = KeyedDict([('a', 1), ('b', 2), ('a', 3)], key=op.itemgetter(1))
+    target: KeyedDict[str, _Item] = KeyedDict(source, key=op.itemgetter(0))
     assert list(target.items()) == [('a', ('a', 3)), ('b', ('b', 2))]
     assert list(source) == [1, 2, 3]
 
 
 def test_update_accepts_different_source_key_types_and_reprojects_collisions() -> None:
-    numeric: KeyedDict[int, _Item] = KeyedDict([('a', 1), ('a', 2)], key=itemgetter(1))
+    numeric: KeyedDict[int, _Item] = KeyedDict([('a', 1), ('a', 2)], key=op.itemgetter(1))
     composite: KeyedDict[_Item, _Item] = KeyedDict([('a', 3), ('b', 4)], key=lambda value: value)
-    target: KeyedDict[str, _Item] = KeyedDict(key=itemgetter(0))
+    target: KeyedDict[str, _Item] = KeyedDict(key=op.itemgetter(0))
     target.update(numeric)
     target.update(composite)
     target.update([('b', 5)])
@@ -278,7 +278,7 @@ def test_update_accepts_different_source_key_types_and_reprojects_collisions() -
 
 def test_copy_owns_membership_but_shares_values_and_deepcopy_isolates_values() -> None:
     member = ['a', 'payload']
-    values: KeyedDict[str, list[str]] = KeyedDict([member], key=itemgetter(0))
+    values: KeyedDict[str, list[str]] = KeyedDict([member], key=op.itemgetter(0))
     for branch in (values.copy(), copy(values)):
         assert type(branch) is KeyedDict and branch.key is values.key
         assert branch['a'] is member
@@ -301,7 +301,7 @@ def test_repr_shows_values_in_order_projection_and_actual_class() -> None:
     class NamedMap(KeyedDict[str, _Item]):
         pass
 
-    projection = itemgetter(0)
+    projection = op.itemgetter(0)
     values = NamedMap([('a', 1), ('b', 2)], key=projection)
     assert repr(values) == f"NamedMap([('a', 1), ('b', 2)], key={projection!r})"
     values.clear()

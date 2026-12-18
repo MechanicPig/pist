@@ -1,11 +1,12 @@
 """Numbered save locations; selecting a format performs one independent read."""
 
-from os import PathLike
 from pathlib import Path
 from stat import S_ISLNK, S_ISREG
 from typing import ClassVar, Protocol
 
 from pydantic import TypeAdapter
+
+from berries.types import StrPath
 
 from .conflicts import CampaignConflictResolver, LevelConflictResolver
 from .files.main import MainSave
@@ -18,7 +19,6 @@ from .paths import (
     parse_mod_session_name,
     save_slot_path,
 )
-from .unknown import UnknownFieldPolicy
 
 _SLOT_NUMBER = TypeAdapter(SlotNumber)
 
@@ -33,7 +33,7 @@ class _ModSaveFormat[**P, T: ModSave](Protocol):
 class SaveSlot:
     """A location, not an eagerly loaded group of documents."""
 
-    def __init__(self, saves_dir: str | PathLike[str], number: int) -> None:
+    def __init__(self, saves_dir: StrPath, number: int) -> None:
         self._number = _SLOT_NUMBER.validate_python(number)
         self._saves_dir = Path(saves_dir)
 
@@ -72,14 +72,12 @@ class SaveSlot:
         strict: bool = True,
         on_campaign_conflict: CampaignConflictResolver | None = None,
         on_level_conflict: LevelConflictResolver | None = None,
-        unknown: UnknownFieldPolicy = 'error',
     ) -> MainSave:
         return MainSave.read(
             save_slot_path(self.saves_dir, self.number),
             strict=strict,
             on_campaign_conflict=on_campaign_conflict,
             on_level_conflict=on_level_conflict,
-            unknown=unknown,
         )
 
     def backup(
@@ -88,14 +86,12 @@ class SaveSlot:
         strict: bool = True,
         on_campaign_conflict: CampaignConflictResolver | None = None,
         on_level_conflict: LevelConflictResolver | None = None,
-        unknown: UnknownFieldPolicy = 'error',
     ) -> ModBackupSave:
         return ModBackupSave.read(
             mod_save_data_path(self.saves_dir, self.number),
             strict=strict,
             on_campaign_conflict=on_campaign_conflict,
             on_level_conflict=on_level_conflict,
-            unknown=unknown,
         )
 
     def mod[**P, T: ModSave](

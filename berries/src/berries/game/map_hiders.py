@@ -81,14 +81,14 @@ class _ScugHelperSettings(ExternalModel):
         return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class KnownMapHiderTargets:
     """A reader has determined the targets that its rule should hide."""
 
     targets: frozenset[str]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class UnknownMapHiderTargets:
     """A reader cannot safely determine whether its rule should hide maps."""
 
@@ -100,7 +100,7 @@ class UnknownMapHiderTargets:
 type MapHiderReaderResult = KnownMapHiderTargets | UnknownMapHiderTargets
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ActiveMapHiderRule:
     """One active rule with its resolved target values and matching semantics."""
 
@@ -113,7 +113,7 @@ class ActiveMapHiderRule:
         return value in self.values
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapHiderIssue:
     """One active hider rule whose settings could not be resolved."""
 
@@ -121,7 +121,7 @@ class MapHiderIssue:
     failure: UnknownMapHiderTargets
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapHiderResolution:
     """All confirmed active rules and failures for unresolved settings."""
 

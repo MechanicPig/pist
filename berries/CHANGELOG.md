@@ -2,7 +2,59 @@
 
 本文件记录 Berries 公共包的重要变更；Pist 应用的发布记录见 [Pist 更新日志](../pist/CHANGELOG.md)。0.3.0 起独立记录发布说明；更早的变更保留在仓库历史和 Pist 更新日志中。
 
-## 未发布
+## 0.6.0 — 2026-12-18（内部版本）
+
+### Mod 管理
+
+- 新增 `berries mods` 命令和 `berries.game.mods.ModManager`。可查询已安装包、依赖和反向依赖，诊断加载问题，按模块名或文件名递归启用、禁用 Mod。启停默认只预览，加 `--apply` 才写回黑名单。
+- `resolve` 根据目标和冲突规则求解可加载的组合，支持导出黑白名单。`add` 和 `remove` 预览依赖缺口、受影响的包及可移除的依赖，不改动 Mod 文件。详见[管理本地 Mod](../docs/berries-usage.md#管理本地-mod)。
+- `inspect()` 提供模块状态、版本候选和依赖缺口。求解失败时，`ResolutionConflict` 汇总目标、依赖、重名、冲突规则和必需依赖环，`ResolutionLimit` 表示达到求解上限。
+
+### 不兼容调整
+
+- `MapProgress.reset()` 现在将该面的草莓累计与历史差额一起清零，仍不联动父级累计。清空和移动操作同样清零源面的草莓累计，并按实际移除的实例数扣减地图集草莓和全档金莓累计。移除 `reset_copy()`，需要独立的空进度时直接构造 `MapProgress()`。
+- Collab 保留会话由 `SessionInput` 改为 `LazySession`，通过 `.value` 读取、替换或删除当前值。外层键与 XML SID 不一致时可读取并修复会话，主动赋值和写出仍校验归属。移除 `get_session(observe_decode=...)`，调用方可用只读属性 `.has_value` 判断本次读取是否需要解析 XML。
+- 移除存档读取参数 `unknown` 和 `UnknownFieldPolicy`。未知字段默认触发异常，允许忽略时在实际解析操作外使用 `unknown_fields_context(warn=True)`。惰性会话首次解析时使用当时的设置。
+- `Localizer` 和地图预览的 `dialogs` 参数使用 `berries.game.localizer.LocalizedDialogs`，要求每种语言的 Dialog key 支持忽略大小写查询。普通嵌套字典可先传给 `dialog.Catalog.from_raw()`。
+- `StrPath`、`TextFile`、`BinaryFile` 和 `AnyFile` 统一从 `berries.types` 导入。`NonEmptyStr`、`DecimalInt` 和 `parse_decimal_int` 移至 `berries.pydantic_types`。文件读写函数仍从 `berries.file_io` 导入。
+- `ModScanner`、`ScannedMod`、`ModScanReport`、`ModScanProgress`、`ModScanStage` 和 `ModScanError` 统一从 `berries.game.mod_scan` 导入。`LocalMod` 仍可从 `berries` 或 `berries.game.mods` 导入。
+- `ModMap` 只接受 `LocalMod`，从扫描结果构造地图使用 `ModMap(path, snapshot.mod)`。物理包统一通过 `map_file.mod` 访问，移除 `ModMap.package` 和泛型参数。`Campaign.uses_mod()` 接收 `LocalMod`，通过 `CampaignCatalog.mod_for(map_file)` 查询当前目录的 `ScannedMod` 快照。扫描报告 JSON 保留顶层的 `path` 和 `filename`。内容根不存在时，`content.open_root()` 会传播 `FileNotFoundError`。
+- `GameInstallation` 和 `VanillaContent` 改为普通类，独立实例各自持有缓存。比较资源路径时使用 `.path`。移除扫描器内部中间类型 `DisabledMod`，扫描报告仍提供禁用包文件名和元数据名称。
+- Dialog 文档中的行、定义、命令、头像、引用和注释节点以及存档中的 `PersonalBests` 使用 `slots`。已有字段仍可编辑，不支持直接附加任意新属性。
+- 移除 `dialog.FrozenCatalog`，扫描快照直接使用 `frozendict[str, dialog.FrozenDialog]`。语言集合参数和属性由 `langs`、`dialog_langs` 改为 `languages`、`dialog_languages`。
+- `ContentPath` 和路径校验函数统一从 `berries.game.content` 导入。地图、地图集与 SID 的查询键转换迁至 `berries.game.dialog_keys`。`dialog.load_dir()` 移除 `strict` 参数，游戏目录名由 `content.iter_dialog_files()` 检查。
+- 地图与 Dialog 文件发现统一由 `berries.game.content` 提供，使用 `content.iter_map_files()` 和 `content.iter_dialog_files()`。
+- `dialog.load_dir()` 移除 `source=` 参数。`DialogReadError.path` 取代 `root` 和 `file_path`，保留原始异常 `cause`。移除 `filesystem` 和 `game.content` 中的 `source_path()`、`relative_directory()`。
+- `MapPreview` 的初始标题由调用方通过必填的 `title` 参数提供。
+- `Localization` 改名为 `Localizer`，可从 `berries` 或 `berries.game.localizer` 导入。
+- 章节名统一通过 `Localizer.level_name()` 或 `level_names()` 查询。移除 `Map.dialog_key` 和按地图文件查标题的方法。单名称查询缺少翻译时返回 `None`，需要默认名称时显式调用对应的 `*_fallback()`。
+- `Map.open()` 返回二进制流。移除 `maps.map_entry()` 和 `ContentEntry` 层级。`Map.open_root()`、`LocalMod.open_root()` 和 `content.open_root(path)` 借出 `FileSystemPath`，即原生 `Path` 或只读的 `ZipPath`。目录保留宿主写入能力，外部虚拟路径先用 `ContentPath` 校验再拼接。
+- 使用 `content.open_zip_root(archive)` 借用已打开的 `ContentZipFile`。路径查询和遍历由 `ZipPath` 提供，`ZipMemberIndex` 仅保留 `entries` 与 `invalid_paths`。Mod 地图枚举失败会报告具体目录，错误回调返回后继续读取可访问的子树。
+- `Campaign` 构造时校验目录必须是 `Maps` 或其子目录。`resolve_campaign_refs()` 的匹配结果和缺失引用、`assemble_mod_levels()`、`assemble_vanilla_levels()` 及 `vanilla.load_maps()` 返回的集合改用列表。
+- BinaryPacker 读取时用 `on_conflict(old, new)` 处理每次房名冲突，参数名由 `on_conflicts` 改为单数。
+- `ZipFileSystem` 使用 `keep_last=True` 选择最后一个同名成员，传入 `False` 选择第一个。
+- `dialog.Catalog` 改为按语言加载和求值的只读映射。`dialog.load_dir()` 和 `dialog.merge()` 仍返回可编辑的字典。`CampaignCatalog.dialogs` 根据原始快照延迟求值。
+
+### 新增
+
+- `berries.pydantic_types.JsonObject` 表示以字符串为键的 JSON 对象。`berries.game.dialog.DialogDefinitions` 按语言代码索引原始定义，每种语言的 `DialogEntries` 按 Dialog key 索引文本。`berries.game.levels.LevelRef` 表示由 `Level` 和 `LevelSide` 组成的二元组，按 SID 索引时仍使用 `MapKey`。
+- `LocalMod` 和 `ModScanner` 对空白或多行 Collab ID 发出警告。空白 ID 视为缺失，多行 ID 保留各行并统一为 LF。扫描时可用 `on_collab_id_notice` 收集提示。
+- 可用 `LocalMod(path)` 和 `GameInstallation.vanilla` 独立枚举地图并按需读取 Dialog。`dialog.Catalog.merge()` 按来源顺序合并原始定义，`preload()` 支持批量加载。`dialog.load_files()` 支持只提供名称与字节读取的文件。
+- 同一 ZIP 中仅大小写不同的同语言文件按资源注册顺序覆盖。
+- 新增 `berries.filesystem.CompositePath`，可在归档关闭后计算跨容器的相对路径。`ZipPath.as_composite()` 和 `ZipPath.relative_to(宿主目录)` 返回组合路径，同一 ZIP 视图内的相对路径仍为 `PurePosixPath`。
+- `Localizer.collab_name()` 按 Collab ID 查询单个本地化标题，使用该合集大厅地图集的候选键。
+- `berries.filesystem.ReadablePath` 描述只读目录与文件的最小操作。`filesystem.location()` 提取独立于读取会话的路径。匿名 ZIP 保留归档内路径，自定义读取器使用自身名称。
+- `dialog.load_dir(languages=...)`、`ModScanner(dialog_languages=...)` 和 `CampaignCatalog.from_game_dir(dialog_languages=...)` 支持按语言筛选 Dialog。
+- `Document.header` 保留开头的游离正文及此前的注释和空行。其后紧邻第一条赋值的注释和空行仍随条目移动。
+
+### 修复
+
+- 按 Everest 的文件名规则合并 Mod 地图的不同面，保留 A 面的 SID。核对存档收集实体时使用运行时房间名，地图编辑和定位仍使用原始房间名。
+- Mod 扫描区分清单格式错误与包读取失败，按 Everest 的规则为缺失或无效的清单生成占位元数据。读取损坏 ZIP 时保留包路径及原始异常。
+- 黑白名单写入后能正确回读以 U+FEFF 开头的文件名。新增预览会检查 `Mods` 目录中的所有已占用名称，包括扫描时跳过的包。
+- Campaign 名称先在所选语言和英语中查带 `levelset_` 前缀的键，再尝试裸键。空 LevelSet 只查 `levelset_`。显式空翻译也算命中。缺少翻译时，Campaign 的回退名称遵循 Everest 的 `SpacedPascalCase` 规则，空 LevelSet 的回退为 `{levelset_}`。
+
+## 0.5.0 — 2026-12-09（内部版本）
 
 ### 不兼容调整
 

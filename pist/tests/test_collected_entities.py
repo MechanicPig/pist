@@ -82,7 +82,9 @@ def test_collected_entity_review_issues_prioritize_unreviewed_variants(
     rule_kind = 'berry' if outcome == 'matched' else None
     if audit == 'unreviewed':
         assert issues == (
-            UnreviewedCollectedEntity(MapEntityID('room', 1), 'Known', {'id': 1, 'moon': True}),
+            UnreviewedCollectedEntity(
+                MapEntityID('room', 1), 'Known', {'id': 1, 'moon': True}, raw_room='room'
+            ),
         )
     elif (
         isinstance(review, VariantObservation)
@@ -91,7 +93,12 @@ def test_collected_entity_review_issues_prioritize_unreviewed_variants(
     ):
         assert issues == (
             CollectedEntityRuleMismatch(
-                MapEntityID('room', 1), 'Known', {'id': 1, 'moon': True}, audited_kind, rule_kind
+                MapEntityID('room', 1),
+                'Known',
+                {'id': 1, 'moon': True},
+                audited_kind,
+                rule_kind,
+                raw_room='room',
             ),
         )
     elif outcome == 'matched':
@@ -103,6 +110,7 @@ def test_collected_entity_review_issues_prioritize_unreviewed_variants(
                 CollectedEntityRuleIssueStatus(outcome),
                 'Known',
                 {'id': 1, 'moon': True},
+                raw_room='room',
             ),
         )
 

@@ -11,6 +11,7 @@ from berries.game.levels import LevelSide
 from berries.game.saves.errors import ProgressConflictError
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.main import MainSave
+from berries.game.saves.lazy_session import LazySession
 from berries.game.saves.operations import (
     TransferMode,
     clear_campaign_progress,
@@ -24,7 +25,6 @@ from berries.game.saves.operations import (
     move_map_progress,
 )
 from berries.game.saves.progress import CampaignProgress, LevelProgress
-from berries.game.saves.session_input import SessionInput
 from test_support.save_docs import complete_vanilla, parsed_session, require_map
 
 type Scope = Literal['map', 'level', 'campaign']
@@ -55,7 +55,7 @@ def _collab(side: LevelSide | None = None, *, sid: str = _SID) -> CollabUtils2Sa
     save = CollabUtils2Save()
     if side is not None:
         xml = parsed_session(sid, side, room='saved', in_level=True).tostring()
-        save.sessions.add(SessionInput(sid, xml))
+        save.sessions.add(LazySession(sid, xml))
         save.mod_sessions[sid] = {'Example': 'opaque: text\nnumber: 01\n'}
         save.mod_sessions_binary[sid] = {'Other': 'AAH/'}
     return save
@@ -135,7 +135,7 @@ def test_sessions_follow_progress_without_double_counting(
     )
     origin = source.session
     source_collab, target_collab = _collab(LevelSide.A), _collab()
-    source_collab.sessions[_SID].session.room = 'edited'
+    source_collab.sessions[_SID].value.room = 'edited'
     before = _state(source, source_collab)
     _transfer(
         source,
@@ -151,7 +151,7 @@ def test_sessions_follow_progress_without_double_counting(
     assert target.session is not None and target.session.deaths == 1
     assert MainSave.fromstring(target.tostring(), strict=False).current_map == target.current_map
     restored = CollabUtils2Save.fromstring(target_collab.tostring())
-    assert restored.sessions[_SID].session.room == 'edited'
+    assert restored.sessions[_SID].value.room == 'edited'
     assert restored.mod_sessions[_SID] == {'Example': 'opaque: text\nnumber: 01\n'}
     assert restored.mod_sessions_binary[_SID] == {'Other': 'AAH/'}
     count = 1 if scope == 'map' else 3
@@ -193,7 +193,7 @@ def test_collab_slot_conflicts_across_sides_and_all_payloads_are_replaced(scope:
         _transfer(source, target, scope, source_collab=a, target_collab=b)
     assert (_state(source, a), _state(target, b)) == before
     _transfer(source, target, scope, source_collab=a, target_collab=b, discard_collab=True)
-    assert b.sessions[_SID].session.side is LevelSide.A
+    assert b.sessions[_SID].value.side is LevelSide.A
     assert b.mod_sessions[_SID] == {'Example': 'opaque: text\nnumber: 01\n'}
     assert _SID not in b.mod_sessions_binary
 
@@ -203,8 +203,8 @@ def test_map_selection_leaves_other_side_and_unrelated_sessions_alone() -> None:
     source.session = parsed_session(_SID, LevelSide.B)
     target.session = parsed_session('Elsewhere/Map', LevelSide.A)
     a, b = _collab(LevelSide.B), _collab(LevelSide.C)
-    a.sessions.add(SessionInput('Elsewhere/Broken', '<not-xml'))
-    b.sessions.add(SessionInput('Elsewhere/Broken', '<not-xml'))
+    a.sessions.add(LazySession('Elsewhere/Broken', '<not-xml'))
+    b.sessions.add(LazySession('Elsewhere/Broken', '<not-xml'))
     _transfer(
         source,
         target,
@@ -216,8 +216,8 @@ def test_map_selection_leaves_other_side_and_unrelated_sessions_alone() -> None:
     )
     assert source.current_map == (_SID, LevelSide.B)
     assert target.current_map == ('Elsewhere/Map', LevelSide.A)
-    assert a.sessions[_SID].session.side is LevelSide.B
-    assert b.sessions[_SID].session.side is LevelSide.C
+    assert a.sessions[_SID].value.side is LevelSide.B
+    assert b.sessions[_SID].value.side is LevelSide.C
     assert b.sessions['Elsewhere/Broken'].orig_xml == '<not-xml'
 
 
@@ -420,7 +420,7 @@ def test_vanilla_current_session_installs_both_identities_and_preserves_do_not_l
             '<DoNotLoad><EntityID Key="r:1"/></DoNotLoad>',
         )
     )
-    source.session = SessionInput(sid, xml).session
+    source.session = LazySession(sid, xml).value
     move_level_progress(source, target, sid, mode='merge', poem_ids={}, goldenberry_ids={})
     root = etree.fromstring(target.tostring())
     for tag in ('CurrentSession', 'CurrentSession_Safe'):
@@ -448,10 +448,23 @@ def test_campaign_retained_session_without_level_is_included() -> None:
     assert 'Pack/Removed' in b.sessions and not a.sessions
 
 
+@pytest.mark.parametrize('scope', ['map', 'level', 'campaign'])
+def test_transfer_rejects_misplaced_sessions_before_changing_progress(scope: Scope) -> None:
+    source, target = _main(populated=True), _main()
+    a, b = _collab(), _collab()
+    xml = parsed_session('Other/Map', LevelSide.B).tostring()
+    a.sessions.add(LazySession(_SID, xml))
+    before = source.tostring(), target.tostring()
+    with pytest.raises(ValueError, match='key/SID mismatch'):
+        _transfer(source, target, scope, source_collab=a, target_collab=b)
+    assert (source.tostring(), target.tostring()) == before
+    assert a.sessions[_SID].value.sid == 'Other/Map' and not b.sessions
+
+
 def test_invalid_incoming_session_does_not_modify_any_history() -> None:
     source, target = _main(populated=True), _main()
     a, b = _collab(LevelSide.A), _collab()
-    a.sessions[_SID].session.summit_gems = []
+    a.sessions[_SID].value.summit_gems = []
     before = source.tostring(), target.tostring()
     with pytest.raises(ValueError):
         _transfer(source, target, 'map', source_collab=a, target_collab=b)
@@ -469,7 +482,7 @@ def test_inactive_current_is_not_a_conflict() -> None:
 
 def test_clear_level_can_discard_malformed_xml_without_decoding_its_side() -> None:
     save, collab = _main(), _collab()
-    collab.sessions.add(SessionInput(_SID, '<broken'))
+    collab.sessions.add(LazySession(_SID, '<broken'))
     with pytest.raises(ProgressConflictError, match='Collab session'):
         clear_level_progress(save, _SID, poem_ids={}, goldenberry_ids={}, collab=collab)
     clear_level_progress(
@@ -496,7 +509,7 @@ def test_orphan_payload_requires_explicit_repair_before_transfer() -> None:
 def test_explicit_replacement_does_not_need_to_decode_malformed_target_xml() -> None:
     source, target = _main(populated=True), _main()
     a, b = _collab(LevelSide.A), _collab()
-    b.sessions.add(SessionInput(_SID, '<broken'))
+    b.sessions.add(LazySession(_SID, '<broken'))
     _transfer(
         source,
         target,
@@ -505,7 +518,7 @@ def test_explicit_replacement_does_not_need_to_decode_malformed_target_xml() -> 
         target_collab=b,
         discard_collab=True,
     )
-    assert b.sessions[_SID].session.room == 'saved'
+    assert b.sessions[_SID].value.room == 'saved'
 
 
 @pytest.mark.parametrize('field', ('ModSessionsPerLevel', 'ModSessionsPerLevelBinary'))

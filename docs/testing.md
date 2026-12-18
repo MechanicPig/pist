@@ -17,6 +17,22 @@ uv run --all-packages pytest -n 0 --basetemp .pist/tests/pytest --durations=30
 
 测试运行产生的临时文件、隔离环境与验证产物统一放在 `.pist/tests/` 下，测试源码仍保留在既有测试目录。执行前确保 `.pist/tests/` 存在。普通测试（包括单包测试）通常复用 `.pist/tests/pytest`，不为每次运行建立新目录。`--basetemp` 会被 pytest 清空，只能指向该根目录下的专用子目录；不得直接指向 `.pist/tests/`、数据目录、仓库根目录或复用其中的业务文件。
 
+## 导入约定
+
+完整 pytest 和 CI 通过 `tests/test_arch.py` 运行 [导入检查](../tests/check_imports.py)。修改导入时可单独运行以下命令。脚本列出违规文件的相对路径、行号和修改提示，发现违规时返回非零退出码。
+
+```sh
+uv run --all-packages python tests/check_imports.py
+```
+
+脚本用 AST 检查两包源码、测试、共享测试工具和示例中的静态导入，覆盖 `__init__.py` 重导出、函数内导入、`TYPE_CHECKING` 分支和 `lazy` 导入。同包及子包使用单点相对导入，向上访问使用绝对导入。`berries.filesystem` 包外统一写 `import berries.filesystem as fs`，避免直接导入其成员或子模块。
+
+[检查脚本](../tests/check_imports.py)中的 `MODULE_IMPORTS` 集中维护固定导入写法。键为模块全名，值为 `None` 时使用原名，如 `'re': None` 要求 `import re`；值为字符串时使用指定别名，如 `'operator': 'op'` 要求 `import operator as op`。表内模块不能通过 `from ... import ...` 单独导入成员。增减条目只需编辑这张表，回归测试会自动读取它。
+
+顶层模块名只匹配自身。带点的包名（如 `'berries.filesystem': 'fs'`）还约束包外对子模块的导入和通过父包访问该包的写法。包内仍遵循常规相对导入规则。
+
+Ruff 检查导入排序和向上相对导入。动态导入、名称重新绑定、关联操作是否适合模块限定及别名是否清晰仍由代码审查判断。
+
 ## 静态类型回归
 
 Berries 把公开接口的类型回归用例放在 `berries/tests/typechecking/`。用 `assert_type()` 检查推断结果，用带诊断码的 `# pyright: ignore[...]` 和文件级 `reportUnnecessaryTypeIgnoreComment=error` 检查应被拒绝的调用。这里的文件由 Pyright 分析，运行时行为由 `test_*.py` 中的 pytest 用例验证。

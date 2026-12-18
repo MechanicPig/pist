@@ -15,7 +15,11 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.progress.assists import Assists
 from berries.game.saves.progress.map_ref import MapRef
-from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.game.saves.unknown import (
+    UnknownSaveFieldError,
+    UnknownSaveFieldWarning,
+    unknown_fields_context,
+)
 from berries.text_doc_io import SupportsToString
 from test_support.save_docs import normal_save_xml
 
@@ -94,8 +98,8 @@ def test_root_unknown_policy_is_explicit(
     with pytest.raises(UnknownSaveFieldError) as error:
         save_type.fromstring(data, strict=False)
     assert error.value.path == f'{root}.Future'
-    with pytest.warns(UnknownSaveFieldWarning):
-        save = save_type.fromstring(data, strict=False, unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning):
+        save = save_type.fromstring(data, strict=False)
     if isinstance(save, MainSave):
         # Missing chapters are independent known-schema damage, not an unknown field.
         save.install_campaigns((save, MainSave().vanilla))

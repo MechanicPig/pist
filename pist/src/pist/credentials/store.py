@@ -6,7 +6,7 @@ from keyring.backend import KeyringBackend
 from pydantic import ValidationError
 
 from berries.models import FrozenModel
-from berries.types import NonEmptyStr
+from berries.pydantic_types import NonEmptyStr
 from pist.timing import timed_async
 
 from .backend import credential_backend

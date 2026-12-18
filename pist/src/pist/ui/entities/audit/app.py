@@ -115,16 +115,6 @@ ENTITY_STATUS_STYLES: Mapping[backend.EntityAuditStatus, str] = MappingProxyType
         backend.EntityAuditStatus.ENTITY_CANDIDATE: 'cyan',
     }
 )
-ATTR_STATUS_STYLES: Mapping[backend.AttrAuditStatus, str] = MappingProxyType(
-    {
-        backend.AttrAuditStatus.UNKNOWN: 'yellow',
-        backend.AttrAuditStatus.AFFECTS_KIND: 'cyan',
-        backend.AttrAuditStatus.DOES_NOT_AFFECT_KIND: 'green',
-        backend.AttrAuditStatus.LIKELY_NOT_AFFECT_KIND: 'dark_orange',
-        backend.AttrAuditStatus.UNSURE_DEFAULT: 'magenta',
-        backend.AttrAuditStatus.AFFECTS_BEHAVIOR: 'dark_orange',
-    }
-)
 
 
 def _entity_option_label(summary: backend.EntityAuditSummary) -> Text:

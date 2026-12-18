@@ -1,6 +1,8 @@
 """Temporary XML parsing and field access at the save boundary."""
 
 from codecs import lookup
+from collections.abc import Generator
+from contextlib import contextmanager
 
 from lxml import etree
 
@@ -44,6 +46,16 @@ def parser(*, encoding: str | None = None) -> etree.XMLParser:
         ns_clean=False,
         collect_ids=False,
     )
+
+
+@contextmanager
+def reading(path: str) -> Generator[None]:
+    """Annotate one local read. Nested decoders report their own paths."""
+    try:
+        yield
+    except ValueError as error:
+        error.add_note(f'While reading {path}.')
+        raise
 
 
 def child(node: etree.Element, name: str) -> etree.Element | None:

@@ -7,7 +7,7 @@ from typing import ClassVar, Self
 from pydantic import BaseModel, ConfigDict, Field, GetCoreSchemaHandler, TypeAdapter
 from pydantic_core import core_schema
 
-_VERSION_PATTERN = re.compile(r'\d+(?:\.\d+){1,3}')
+_VERSION_COMPONENT = re.compile(r'\s*\+?[0-9]+\s*', re.ASCII)
 _MAX_VERSION_COMPONENT = 2**31 - 1
 
 
@@ -22,9 +22,12 @@ class Version:
     def parse(cls, value: str) -> Self:
         """Parse the numeric prefix that Everest passes to ``System.Version``."""
         numeric_prefix = value.split('-', maxsplit=1)[0]
-        if _VERSION_PATTERN.fullmatch(numeric_prefix) is None:
+        components = numeric_prefix.split('.')
+        if not 2 <= len(components) <= 4 or not all(
+            _VERSION_COMPONENT.fullmatch(part) for part in components
+        ):
             raise ValueError('must contain two to four dot-separated decimal integer components')
-        parts = tuple(int(part) for part in numeric_prefix.split('.'))
+        parts = tuple(int(part.strip().lstrip('+0') or '0') for part in components)
         if any(part > _MAX_VERSION_COMPONENT for part in parts):
             raise ValueError('components must not exceed System.Int32.MaxValue')
         match parts:

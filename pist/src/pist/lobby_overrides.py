@@ -16,7 +16,7 @@ from pydantic import (
 from berries.game.content import MAPS_DIR, ContentPath
 from berries.game.levels import LevelSide
 from berries.models import FrozenModel
-from berries.types import NonEmptyStr
+from berries.pydantic_types import NonEmptyStr
 
 from .local_config import replace_local_text
 from .paths import PIST_DIR, SHARED_DATA_DIR, SOURCE_ROOT

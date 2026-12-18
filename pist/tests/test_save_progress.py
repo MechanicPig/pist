@@ -6,10 +6,52 @@ import pytest
 
 from berries.game.content import ContentPath
 from berries.game.duration import Duration
-from berries.game.levels import LevelSide
+from berries.game.levels import LevelSide, MapKey
 from pist.save_progress import MapProgress, SaveProgressIndex, is_recorded, map_progress
 from pist.saves import MapStats, SaveProgress, SaveProgressReader
 from test_support.save_docs import normal_save_xml
+from test_support.saves import MemorySaveReader
+
+
+def test_local_progress_resolves_sides_from_saved_sids_and_refreshes_ambiguity() -> None:
+    played = MapStats(Duration.from_seconds(1), 1, completed=True)
+    keys: dict[MapKey, MapStats] = {
+        ('Pack/1A-ForsakenSite', LevelSide.B): played,
+        ('Pack/1A-ForsakenSite', LevelSide.C): played,
+        ('Pack/02-Map', LevelSide.B): played,
+        ('Pack/Other-A', LevelSide.C): played,
+        ('Pack/Orphan-B', LevelSide.A): played,
+        ('Else/1-ForsakenSite', LevelSide.B): played,
+    }
+    reader = MemorySaveReader(SaveProgress(0, keys))
+    index = SaveProgressIndex(reader)
+
+    def progress(stem: str) -> MapProgress:
+        return index.local_map_progress(ContentPath(f'Maps/Pack/{stem}.bin'))
+
+    for stem in ('1B-ForsakenSite', '1C-ForsakenSite', '2H-Map', 'Other-X', 'Orphan-B'):
+        assert progress(stem) is MapProgress.COMPLETED
+    for stem in ('1B-forsakensite', '1b-ForsakenSite', '1A-ForsakenSite', '2C-Map'):
+        assert progress(stem) is MapProgress.UNRECORDED
+
+    reader.slots[1] = SaveProgress(1, {('Pack/1-ForsakenSite', LevelSide.B): played})
+    assert progress('1B-ForsakenSite') is MapProgress.COMPLETED
+    index.refresh()
+    assert progress('1B-ForsakenSite') is MapProgress.UNRECORDED
+    assert index.map_progress('Pack/1A-ForsakenSite', LevelSide.B) is MapProgress.COMPLETED
+
+
+def test_save_progress_owns_a_read_only_index_per_load() -> None:
+    key = ('Pack/Map', LevelSide.A)
+    stats = MapStats(Duration(), deaths=3)
+    values: dict[MapKey, MapStats] = {key: stats}
+    progress = SaveProgress(0, values)
+    assert progress != SaveProgress(0, values)
+    values.clear()
+    assert progress.get_map_stats(*key) is stats
+    assert list(progress.iter_map_stats()) == [(*key, stats)]
+    with pytest.raises(TypeError):
+        progress.map_stats[key] = stats  # pyright: ignore[reportIndexIssue]
 
 
 @pytest.mark.parametrize('sid', ('Celeste/1-ForsakenCity', 'Pack/Map-B'))

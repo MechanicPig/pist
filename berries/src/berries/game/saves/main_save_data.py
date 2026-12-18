@@ -37,8 +37,7 @@ from .progress.members.campaign_members import CampaignMembers
 from .progress.members.level_index import CombinedLevelIndex
 from .progress.members.level_members import LevelMembers
 from .progress.session import Session
-from .progress.views import VanillaProgressView
-from .unknown import UnknownFieldPolicy
+from .progress.views import AnyCampaignProgress, VanillaProgressView
 
 _PROGRESS_FIELDS = frozenset((*vanilla_codec.FIELDS, *mods_codec.FIELDS, 'CurrentSession'))
 
@@ -140,7 +139,6 @@ class MainSaveData(ModSaveData, elements=True):
         strict: bool = True,
         on_campaign_conflict: CampaignConflictResolver | None = None,
         on_level_conflict: LevelConflictResolver | None = None,
-        unknown: UnknownFieldPolicy = 'error',
         path: str | None = None,
         attributes: AbstractSet[str] = frozenset(),
         children: AbstractSet[str] = frozenset(),
@@ -150,13 +148,12 @@ class MainSaveData(ModSaveData, elements=True):
         fields, defaulted = cls._read_xml_fields(
             root,
             strict=strict,
-            unknown=unknown,
             path=path,
             attributes=attributes,
             children=_PROGRESS_FIELDS | children,
         )
         vanilla = CampaignProgress.from_main_xml(
-            root, strict=strict, on_conflict=on_level_conflict, unknown=unknown, path=path
+            root, strict=strict, on_conflict=on_level_conflict, path=path
         )
         mod_fields = mods_codec.decode_campaigns(
             root,
@@ -164,7 +161,6 @@ class MainSaveData(ModSaveData, elements=True):
             on_campaign_conflict=on_campaign_conflict,
             on_level_conflict=on_level_conflict,
             vanilla=vanilla,
-            unknown=unknown,
             path=path,
         )
         fields.update(mod_fields)
@@ -176,9 +172,7 @@ class MainSaveData(ModSaveData, elements=True):
             poem=vanilla.poem,
         )
         context = XmlReadContext.from_element(root, strict=strict, path=path)
-        result = cls.model_validate(fields, context=context)
-        result.__pydantic_fields_set__.difference_update(defaulted)
-        return result
+        return cls._from_xml_fields(fields, defaulted, context)
 
     def _modded_save_data_for_output(self) -> bool:
         return values_codec.parse_bool(self.has_modded_save_data)
@@ -220,7 +214,7 @@ class MainSaveData(ModSaveData, elements=True):
 
     @staticmethod
     def install_campaigns(
-        *changes: tuple[MainSaveData, CampaignProgress | VanillaProgressView],
+        *changes: tuple[MainSaveData, AnyCampaignProgress],
     ) -> None:
         """Install prepared campaigns across roots after every root/index preflight.
 

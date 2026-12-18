@@ -3,9 +3,10 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
+from collex import CaseFoldDict
 
 from berries.game.duration import Duration
-from berries.game.levels import Level, LevelSide
+from berries.game.levels import LevelRef, LevelSide
 from berries.gamebanana import GameBananaSubmission
 from berries.map_entity_id import MapEntityID
 from pist.entity_stats import MapEntityStats
@@ -20,12 +21,10 @@ from pist.saves import MapStats
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.models import FieldsResult
 from test_support.map_factory import make_level_side
-from test_support.mod_factory import make_installed_mod
+from test_support.mod_factory import make_scanned_mod
 from test_support.saves import make_save_progress
 
-EXAMPLE_MOD = make_installed_mod(
-    source='zip',
-    filename='Example.zip',
+EXAMPLE_MOD = make_scanned_mod(
     path='C:/Celeste/Mods/Example.zip',
     metadata_name='ExampleMetadata',
     metadata_version='1.0.0',
@@ -36,11 +35,11 @@ def _example_map(
     file_path: str,
     *,
     side: Literal['B', 'C'] | None = None,
-) -> tuple[Level, LevelSide]:
+) -> LevelRef:
     return make_level_side(
         file_path=file_path,
         side=side,
-        mod=EXAMPLE_MOD,
+        mod=EXAMPLE_MOD.mod,
     )
 
 
@@ -264,8 +263,8 @@ def test_create_map_record_uses_local_map_and_native_save_data(
         mod=EXAMPLE_MOD,
         save_slot=save_slot,
         dialogs={
-            'zh-cn': {'Author_Pack_Map': '示例地图'},
-            'en': {'Author_Pack_Map': 'Example Map'},
+            'zh-cn': CaseFoldDict({'Author_Pack_Map': '示例地图'}),
+            'en': CaseFoldDict({'Author_Pack_Map': 'Example Map'}),
         },
         now=datetime(2026, 9, 4, 12, tzinfo=UTC),
     )

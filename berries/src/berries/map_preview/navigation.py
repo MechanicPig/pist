@@ -7,8 +7,8 @@ from pydantic import Field
 
 from berries import map_layout
 from berries.entities.rules import EntityRules
-from berries.game.levels import Level, LevelSide
-from berries.game.localization import Localization
+from berries.game.levels import Level, LevelRef, LevelSide
+from berries.game.localizer import LocalizedDialogs, Localizer
 from berries.game.map_data import AttrValue, MapDecodeObserver
 from berries.game.map_data.binary import (
     MapStringDecodeWarning,
@@ -48,8 +48,9 @@ class PreviewNavigation[Page]:
         self,
         page: Page,
         *,
-        dialogs: Mapping[str, Mapping[str, str]],
-        maps: Mapping[str, tuple[Level, LevelSide]] | None = None,
+        dialogs: LocalizedDialogs,
+        lang: str = 'en',
+        maps: Mapping[str, LevelRef] | None = None,
         on_map_warning: Callable[[Map, MapStringDecodeWarning], None] | None = None,
         entity_rules: EntityRules | None = None,
         entrance_rules: MapEntranceRules | None = None,
@@ -57,7 +58,7 @@ class PreviewNavigation[Page]:
     ) -> None:
         self._pages = [page]
         self._index = 0
-        self.localization = Localization(dialogs)
+        self.localizer = Localizer(dialogs, lang)
         self.maps = {} if maps is None else dict(maps)
         self._on_map_warning = on_map_warning
         self._entity_rules = entity_rules
@@ -96,6 +97,11 @@ class PreviewNavigation[Page]:
     def home(self) -> None:
         self._index = 0
 
+    def level_title(self, level: Level) -> str:
+        """Choose a preview title for a known level."""
+        name = self.localizer.level_name(level)
+        return self.localizer.level_fallback(level) if name is None else name
+
     def entrances(self, layout: map_layout.MapLayout) -> tuple[EntranceResp, ...]:
         """Adapt domain entrances to the bundled browser's internal JSON schema."""
         return tuple(
@@ -107,7 +113,7 @@ class PreviewNavigation[Page]:
                 width=item.width,
                 height=item.height,
                 target_title=(
-                    self.localization.level_name(target[0])
+                    self.level_title(target[0])
                     if (target := self.maps.get(item.target_sid)) is not None
                     else item.target_sid
                 ),

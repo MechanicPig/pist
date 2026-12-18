@@ -10,12 +10,10 @@ from berries.game.saves.codecs.xml import vanilla as vanilla_codec
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.map import MapProgress
-from berries.game.saves.progress.views import VanillaProgressView
+from berries.game.saves.progress.views import AnyCampaignProgress, VanillaProgressView
 
 
-def campaign_for_edit(
-    campaign: CampaignProgress | VanillaProgressView, *, edit_poem: bool
-) -> CampaignProgress:
+def campaign_for_edit(campaign: AnyCampaignProgress, *, edit_poem: bool) -> CampaignProgress:
     """Detach membership and only the metadata the caller will mutate in place."""
     if isinstance(campaign, VanillaProgressView):
         result = campaign.snapshot()

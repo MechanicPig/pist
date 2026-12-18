@@ -92,7 +92,7 @@ def test_directory_does_not_merge_and_single_backup_does_not_read_siblings(
     main = combined.main(strict=False)
     assert main.current_map == ('Celeste/Map-B', LevelSide.B)
     collab = combined.mod(CollabUtils2Save)
-    assert collab.sessions['Kept/Map'].session.side is LevelSide.B
+    assert collab.sessions['Kept/Map'].value.side is LevelSide.B
     stats = get_map(main, 'Celeste/Map-B', LevelSide.A)
     assert stats is not None and stats.deaths == 2
     assert sum(len(level.maps) for level in main.flat_levels.values()) == 3

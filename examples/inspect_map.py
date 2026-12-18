@@ -7,6 +7,7 @@ from pathlib import Path
 from berries import GameInstallation, LevelSide, MapLayout, MapPreview, classify_map_entities
 from berries.entities import config
 from berries.entities.rules import EntityKindLayer, EntityRuleLayer, EntityRules
+from berries.game.localizer import Localizer
 from berries.game.map_data import load_map_data
 from berries.game.saves import operations
 
@@ -84,8 +85,14 @@ def main() -> None:
 
     if args.preview:
         layout = MapLayout.from_bin_map(data, entity_rules=rule_set)
+        localizer = Localizer(catalog.dialogs)
+        title = localizer.level_name(level)
+        if title is None:
+            title = localizer.level_fallback(level)
         asyncio.run(
-            MapPreview(map_file, layout, dialogs=catalog.dialogs, entity_rules=rule_set).preview()
+            MapPreview(
+                map_file, layout, title=title, dialogs=catalog.dialogs, entity_rules=rule_set
+            ).preview()
         )
 
 

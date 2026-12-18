@@ -1,8 +1,8 @@
 """Campaign-owned chapter collections."""
 
+import operator as op
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from copy import deepcopy
-from operator import attrgetter
 from typing import TYPE_CHECKING, Self, overload
 from weakref import WeakSet
 
@@ -15,15 +15,14 @@ from berries.game.vanilla import VANILLA_SIDS
 from ._level_index_state import LevelIndexState
 
 if TYPE_CHECKING:
-    from berries.game.saves.progress.campaign import CampaignProgress
-    from berries.game.saves.progress.views import VanillaProgressView
+    from berries.game.saves.progress.views import AnyCampaignProgress
 
     from ._level_index_state import IndexDelta
 
 type _Member = LevelProgress
 
 _MISSING = sentinel('_MISSING')
-_MEMBER_KEY: Callable[[_Member], str] = attrgetter('sid')
+_MEMBER_KEY: Callable[[_Member], str] = op.attrgetter('sid')
 
 
 class LevelMembers(Mapping[str, _Member]):
@@ -77,7 +76,7 @@ class LevelMembers(Mapping[str, _Member]):
             self.validate_member(value)
 
     def _prepare_replacement(
-        self, owner: CampaignProgress | VanillaProgressView, replacement: LevelMembers
+        self, owner: AnyCampaignProgress, replacement: LevelMembers
     ) -> list[tuple[LevelIndexState, IndexDelta]]:
         """Validate replacement membership and preflight all related indexes."""
         if replacement.name != owner.name:

@@ -56,4 +56,4 @@ assert values.adddefault(('c', 5)) == ('c', 5)
 
 通用 add 的同 key 覆盖不等于取消输入审查：文件解析的重复记录由 strict／on_campaign_conflict／on_level_conflict 契约处理。宽松读取可以保留唯一但错放的输入供修复，新增／替换必须检查新成员归属，写出要求修复所有错误关系。具体契约见 [存档容器](saves-containers.md)。
 
-`CollabUtils2Save.sessions` 使用 `KeyedDict[str, SessionInput]`，按输入中已知的 SID 取键，不触发 XML 解析。SessionInput 的 SID 和原文只读，`.session` 只读，通过内部 cached_property 缓存；首次访问时解析并核对 SID，`orig_xml` 保存未修改的原文。索引、查找、遍历和集合浅复制均不解析 XML；需要领域值时访问 `.session`。添加原始输入使用 `sessions.add(SessionInput(sid, orig_xml))`。未求值的原文和已求值会话的写出都由 SessionInput 自身协调。输入与领域对象分离的背景见 [Collab 会话集合与输入模型的演进](finished/collab-sessions-evolution.md)。
+`CollabUtils2Save.sessions` 使用 `KeyedDict[str, LazySession]`，按输入中已知的 SID 取键。索引、查找、遍历和集合浅复制均不解析 XML。`LazySession` 的 `sid` 和 `orig_xml` 只读，首次访问 `.value` 时按需解析，保留错放的会话供检查和修复。主动赋值和写出时要求 `Session.sid` 与外层键一致。`del entry.value` 放弃当前值，`del sessions[sid]` 移除整个条目。新增原始输入使用 `sessions.add(LazySession(sid, orig_xml))`。输入与领域对象分离的背景见 [Collab 会话集合与输入模型的演进](finished/collab-sessions-evolution.md)。

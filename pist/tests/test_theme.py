@@ -31,6 +31,7 @@ def test_theme_restore_and_changes_preserve_other_settings(
         if workflow == 'maps':
             return MapBrowserApp(
                 make_campaign_catalog(mods=[], game_dir=tmp_path),
+                settings=store.load(),
                 settings_store=store,
                 data_stores=DataStores(tmp_path / 'local-data.sqlite3'),
             )

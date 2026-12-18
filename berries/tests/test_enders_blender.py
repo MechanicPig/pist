@@ -9,7 +9,7 @@ from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.rooms import RoomStats, room_key
-from berries.game.saves.unknown import UnknownSaveFieldWarning
+from berries.game.saves.unknown import UnknownSaveFieldWarning, unknown_fields_context
 from test_support.save_docs import read_save, save_bytes
 
 
@@ -77,9 +77,9 @@ def test_blender_file_rejects_invalid_record_mapping_on_load() -> None:
 def test_blender_file_preserves_invalid_value_locations(field: str, value: str) -> None:
     with pytest.raises(ValueError) as caught:
         read_save(EndersBlenderSave, f'{field}:\n  Author/Pack/Map_B:\n    start: {value}\n')
-    message = str(caught.value)
-    assert field in message and 'Author/Pack/Map_B' in message and 'start' in message
-    assert 'decimal integer' in message
+    (note,) = caught.value.__notes__
+    assert field in note and 'Author/Pack/Map_B' in note
+    assert 'start' in str(caught.value) and 'decimal integer' in str(caught.value)
 
 
 def test_incomplete_room_statistics_can_be_loaded_and_repaired_before_output() -> None:
@@ -129,12 +129,14 @@ def test_all_blender_fields_round_trip_independently() -> None:
 
 
 def test_room_edits_do_not_follow_unknown_yaml_aliases() -> None:
-    with pytest.warns(UnknownSaveFieldWarning, match='EndersBlenderSave.Unknown'):
+    with (
+        unknown_fields_context(warn=True),
+        pytest.warns(UnknownSaveFieldWarning, match='EndersBlenderSave.Unknown'),
+    ):
         save = EndersBlenderSave.fromstring(
             'mapDict_roomStat_firstClear_death: &deaths\n  Map: {room: 2}\n'
             'mapDict_roomStat_latestSession_death: *deaths\n'
             'Unknown: *deaths\n',
-            unknown='warn',
         )
     stats = save.first_clear['Map']
     assert save.first_clear['Map'] is stats

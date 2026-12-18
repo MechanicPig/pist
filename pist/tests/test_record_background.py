@@ -13,12 +13,12 @@ from textual.widgets import DataTable
 from textual.worker import WorkerCancelled
 
 from berries.game.duration import Duration
+from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.models import (
     FieldsResult,
-    JsonObject,
     MainSheetSnapshot,
     SmartSheetRecord,
     SmartSheetSelect,

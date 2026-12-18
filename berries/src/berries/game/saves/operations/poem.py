@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from berries.game.dialog import to_key
+from berries.game.dialog_keys import posix_key
 from berries.game.levels import LevelSide
 
 DEFAULT_POEM_ID = sentinel('DEFAULT_POEM_ID')
@@ -49,7 +49,7 @@ def resolve(sid: str, side: LevelSide, value: PoemID) -> str | None:
         poems = _VANILLA.get(sid)
         if poems is not None:
             return poems[side]
-        return f'{to_key(sid)}_{side.name}'.lower()
+        return f'{posix_key(sid)}_{side.name}'.lower()
     if value is None:
         return None
     if not isinstance(value, str):

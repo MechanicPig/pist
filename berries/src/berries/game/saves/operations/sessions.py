@@ -9,9 +9,11 @@ from berries.game.levels import LevelSide
 from berries.game.saves.errors import ProgressConflictError
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.main import MainSave
+from berries.game.saves.lazy_session import LazySession
 from berries.game.saves.progress.level import campaign_name
 from berries.game.saves.progress.session import Session
-from berries.game.saves.session_input import SessionInput
+
+type DiscardCollabSession = bool | Mapping[str, bool] | None
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,7 @@ class Scope:
 class RetainedChange:
     save: CollabUtils2Save
     sid: str
-    session: SessionInput | None
+    session: LazySession | None
     text: dict[str, str] | None = None
     binary: dict[str, str] | None = None
 
@@ -62,27 +64,31 @@ class PreparedSessions:
             change.apply()
 
 
-def _allows(discard: bool | Mapping[str, bool] | None, sid: str) -> bool:
+def _allows(discard: DiscardCollabSession, sid: str) -> bool:
     return discard if isinstance(discard, bool) else discard is not None and discard.get(sid, False)
 
 
 def _selected(
     save: CollabUtils2Save, scope: Scope, *, exclude: AbstractSet[str] | None = None
-) -> dict[str, SessionInput]:
-    selected: dict[str, SessionInput] = {}
+) -> dict[str, LazySession]:
+    selected: dict[str, LazySession] = {}
     candidates = dict.fromkeys(chain(save.sessions, save.mod_sessions, save.mod_sessions_binary))
     for sid in candidates:
         if exclude is not None and sid in exclude:
             continue
         if not scope.includes_sid(sid):
             continue
-        value = save.sessions.get(sid)
-        if value is None:
+        pending = save.sessions.get(sid)
+        if pending is None:
             # An orphan payload has no side. Do not silently attribute it to the
             # selected map or leave it behind while moving a whole Level.
             raise ProgressConflictError(f'Collab Mod payload has no retained session: {sid!r}.')
-        if len(scope.sides) == len(LevelSide) or scope.includes(sid, value.session.side):
-            selected[sid] = value
+        if len(scope.sides) != len(LevelSide):
+            session = pending.value
+            pending.validate_sid(session)
+            if not scope.includes(sid, session.side):
+                continue
+        selected[sid] = pending
     return selected
 
 
@@ -92,7 +98,7 @@ def prepare_clear(
     *,
     collab: CollabUtils2Save | None,
     discard_current_session: bool,
-    discard_collab_session: bool | Mapping[str, bool] | None,
+    discard_collab_session: DiscardCollabSession,
 ) -> PreparedSessions:
     result = PreparedSessions()
     current = save.current_map
@@ -121,7 +127,7 @@ def prepare_transfer(
     target_collab: CollabUtils2Save | None,
     remove_source: bool,
     discard_current_session: bool,
-    discard_collab_session: bool | Mapping[str, bool] | None,
+    discard_collab_session: DiscardCollabSession,
 ) -> PreparedSessions:
     if (source_collab is None) != (target_collab is None):
         raise ValueError('Both Collab saves must be supplied together.')
@@ -173,7 +179,7 @@ def prepare_transfer(
             RetainedChange(
                 target_collab,
                 sid,
-                SessionInput(sid, value.tostring()),
+                LazySession(sid, value.tostring()),
                 None
                 if sid not in source_collab.mod_sessions
                 else source_collab.mod_sessions[sid].copy(),

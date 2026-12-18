@@ -16,7 +16,7 @@ from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 from berries.game.saves.progress.map import MapProgress, PersonalBests
-from berries.game.saves.progress.views import VanillaProgressView
+from berries.game.saves.progress.views import AnyCampaignProgress, VanillaProgressView
 from berries.map_entity_id import MapEntityID
 
 from . import poem, preparation, sessions, summit_gems
@@ -34,7 +34,7 @@ _EMPTY_IDS: frozenset[MapEntityID] = frozenset()
 
 
 def require_empty(
-    value: CampaignProgress | VanillaProgressView | LevelProgress | MapProgress,
+    value: AnyCampaignProgress | LevelProgress | MapProgress,
 ) -> None:
     """Require empty domain progress and no opaque data that could hide history.
 
@@ -69,7 +69,7 @@ def require_empty(
         raise ProgressConflictError('Target Map progress is not empty.')
 
 
-def campaign(save: MainSave, name: str) -> CampaignProgress | VanillaProgressView:
+def campaign(save: MainSave, name: str) -> AnyCampaignProgress:
     return save.vanilla if name == 'Celeste' else save.mods.campaigns[name]
 
 
@@ -186,7 +186,7 @@ def prepare_clear(
     custom_summit_gem_ids: CustomSummitGemIDs | None = None,
     communal: CommunalHelperSave | None = None,
     collab: CollabUtils2Save | None = None,
-    discard_collab_session: bool | Mapping[str, bool] | None = None,
+    discard_collab_session: sessions.DiscardCollabSession = None,
     discard_current_session: bool = False,
     session_changes: sessions.PreparedSessions | None = None,
 ) -> PreparedEdit:
@@ -220,10 +220,7 @@ def prepare_clear(
         reset = copy(level)
         reset.maps = level.maps.copy()
         for side in sides:
-            progress = level.maps[side]
-            empty = deepcopy(progress)
-            empty.reset()
-            reset.maps[side] = empty
+            reset.maps[side] = MapProgress()
         if LevelSide.A in sides:
             reset.cassette = False
         preparation.prepare_level(reset, sides=sides)
@@ -410,7 +407,8 @@ def is_in_progress(
     pending = None if collab is None else collab.sessions.get(sid)
     if pending is None:
         return False
-    session = pending.session
+    session = pending.value
+    pending.validate_sid(session)
     return session.in_level and session.side is side
 
 

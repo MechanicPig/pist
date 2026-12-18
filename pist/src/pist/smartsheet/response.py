@@ -2,9 +2,11 @@
 
 from collections.abc import Iterator
 
-from pydantic import TypeAdapter
+from pydantic import JsonValue, TypeAdapter
 
-from .models import FieldsResult, FieldType, JsonObject, JsonValue
+from berries.pydantic_types import JsonObject
+
+from .models import FieldsResult, FieldType
 
 _OPTION_IDS = TypeAdapter(list[str])
 

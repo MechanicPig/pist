@@ -13,7 +13,7 @@ from berries.game.content import ContentPath
 from berries.game.map_data.binary import (
     MapStringDecodeWarning,
 )
-from test_support.mod_factory import make_installed_mod
+from berries.game.mods import LocalMod
 
 
 def test_journal_icon_metadata_reports_decode_warning_with_source(tmp_path: Path) -> None:
@@ -24,14 +24,7 @@ def test_journal_icon_metadata_reports_decode_warning_with_source(tmp_path: Path
         b'\x0bCELESTE MAP\x01\xff' + pack('<H', 1) + b'\x03Map' + pack('<HBH', 0, 0, 0)
     )
     info = ContentPath('Maps/Test.bin')
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
-        path=path,
-        metadata_name='Example',
-        metadata_version='1.0.0',
-        maps=[info],
-    )
+    mod = LocalMod(path)
     diagnostics: list[tuple[ContentPath, MapStringDecodeWarning]] = []
 
     def report(map_info: ContentPath, warning: MapStringDecodeWarning) -> None:
@@ -86,16 +79,18 @@ def test_collab_journal_map_order_uses_numbered_map_icons(tmp_path: Path) -> Non
         strict=True,
     ):
         write_map_with_icon(mod_dir / map_info, icon)
-    mod = make_installed_mod(
-        source='directory',
-        filename='Collab',
-        path=str(mod_dir),
-        metadata_name='Collab',
-        metadata_version=None,
-    )
+    mod = LocalMod(mod_dir)
 
     icons = dict(iter_collab_journal_map_icons(mod, maps))
     assert collab_journal_map_order_from_icons(maps, icons) == [maps[1], maps[0], maps[2]]
+
+
+@pytest.mark.parametrize('stem', ['ZZ-HeartSide-A', 'ZZ-HeartSide-H', 'ZZ-HeartSide-X'])
+def test_collab_journal_order_keeps_heartside_variants_last(stem: str) -> None:
+    heart = ContentPath(f'Maps/Collab/{stem}.bin')
+    other = ContentPath('Maps/Collab/Map.bin')
+    icons = {heart: 'Maps/Collab/1-HeartSide', other: 'Maps/Collab/2-Map'}
+    assert collab_journal_map_order_from_icons([heart, other], icons) == [other, heart]
 
 
 def test_collab_journal_order_requires_exact_heartside_name() -> None:

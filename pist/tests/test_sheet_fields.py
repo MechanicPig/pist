@@ -4,10 +4,11 @@ import pytest
 from pydantic import JsonValue, ValidationError
 from sheet_factory import make_sheet_fields as fields
 
+from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.smartsheet.encoding import MapNameCell, encode_record_values
 from pist.smartsheet.fields import SheetFields, SheetFieldSpec, load_sheet_fields
-from pist.smartsheet.models import FieldType, JsonObject
+from pist.smartsheet.models import FieldType
 
 
 @pytest.mark.parametrize('type_id', (1, 2, 3, 4, 8, 9, 17))

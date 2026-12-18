@@ -10,6 +10,7 @@ import pytest
 from aiohttp import ClientSession, ClientTimeout, TCPConnector
 
 from berries.game.levels import LevelSide
+from berries.pydantic_types import JsonObject
 from pist.credentials.store import CredentialStore, TencentDocsCredentials
 from pist.records.models import MapRecord
 from pist.records.store import RecordStore
@@ -155,7 +156,7 @@ def test_warm_new_record_sync_only_reads_fields_and_adds_one_row(
     with caplog.at_level(logging.INFO, logger='pist.timing'):
         saved = asyncio.run(run())
     sync_event = next(row for row in caplog.records if row.getMessage() == 'records.sync')
-    timing = cast(dict[str, models.JsonValue], sync_event.__dict__['timing'])
+    timing = cast(JsonObject, sync_event.__dict__['timing'])
     assert timing['requests'] == 2 and timing['outcome'] == 'ok'
     assert timing['kind'] == 'add' and timing['local_id'] == saved.local_id
     assert sync_session.gets == []
@@ -267,7 +268,7 @@ def test_sync_encodes_video_as_map_name_hyperlink(
     assert isinstance(submitted, list) and isinstance(submitted[0], dict)
     values = submitted[0]['values']
     assert isinstance(values, dict)
-    expected: models.JsonObject = (
+    expected: JsonObject = (
         {'type': 'text', 'text': 'Map'}
         if url is None
         else {'type': 'url', 'text': 'Map', 'link': url}
@@ -295,7 +296,7 @@ class _Response:
 
 class _Session:
     def __init__(self) -> None:
-        self.posts: list[tuple[str, models.JsonObject]] = []
+        self.posts: list[tuple[str, JsonObject]] = []
         self.connector: TCPConnector | None = None
 
     async def __aenter__(self) -> Self:
@@ -312,7 +313,7 @@ class _Session:
         assert url == 'files/$file/sheets'
         return _Response({'ret': 0, 'data': {'getSheet': [{'sheetID': 'sheet', 'title': '初见'}]}})
 
-    def post(self, url: str, *, json: models.JsonObject) -> _Response:
+    def post(self, url: str, *, json: JsonObject) -> _Response:
         self.posts.append((url, json))
         operation = next(iter(json))
         result = {
@@ -445,9 +446,9 @@ def test_inspect_uses_one_aiohttp_session_for_all_smart_sheet_operations(
     assert all(url == 'files/$file/sheets/sheet' for url, _ in session.posts)
 
 
-def _wire_payload(payload: models.JsonObject) -> models.JsonObject:
+def _wire_payload(payload: JsonObject) -> JsonObject:
     """Capture the JSON representation sent over HTTP, not Python-only containers."""
-    return cast(models.JsonObject, json.loads(json.dumps(payload)))
+    return cast(JsonObject, json.loads(json.dumps(payload)))
 
 
 class _SyncSession(_Session):
@@ -455,8 +456,8 @@ class _SyncSession(_Session):
 
     def __init__(self) -> None:
         super().__init__()
-        self.records: list[models.JsonObject] = []
-        self.sheets: list[models.JsonObject] = [
+        self.records: list[JsonObject] = []
+        self.sheets: list[JsonObject] = [
             {'sheetID': 'other', 'title': '其他表'},
             {'sheetID': 'main', 'title': '主表'},
         ]
@@ -470,7 +471,7 @@ class _SyncSession(_Session):
             '状态': 17,
             '结束日期': 4,
         }
-        self.responses: dict[models.SmartSheetOperation, models.JsonObject] = {}
+        self.responses: dict[models.SmartSheetOperation, JsonObject] = {}
         self.closed = False
         self.gets: list[str] = []
 
@@ -489,7 +490,7 @@ class _SyncSession(_Session):
         assert url == 'files/$file/sheets'
         return _Response({'ret': 0, 'data': {'getSheet': self.sheets}})
 
-    def post(self, url: str, *, json: models.JsonObject) -> _Response:
+    def post(self, url: str, *, json: JsonObject) -> _Response:
         assert url == 'files/$file/sheets/main'
         assert len(json) == 1
         json = _wire_payload(json)
@@ -499,7 +500,7 @@ class _SyncSession(_Session):
             return _Response(self.responses[operation])
         match operation:
             case models.SmartSheetOperation.GET_FIELDS:
-                result: models.JsonObject = {
+                result: JsonObject = {
                     'fields': [
                         {'fieldID': f'f{i}', 'fieldTitle': title, 'fieldType': field_type}
                         for i, (title, field_type) in enumerate(self.field_types.items())
@@ -537,7 +538,7 @@ class _SyncSession(_Session):
         return _Response({'ret': 0, 'data': {operation: result}})
 
     @property
-    def writes(self) -> list[models.JsonObject]:
+    def writes(self) -> list[JsonObject]:
         return [
             payload
             for _, payload in self.posts
@@ -589,7 +590,7 @@ def record_to_sync() -> MapRecord:
     )
 
 
-def _remote_record(record_id: str, *, mod: str = 'Example', name: str = 'Map') -> models.JsonObject:
+def _remote_record(record_id: str, *, mod: str = 'Example', name: str = 'Map') -> JsonObject:
     return {
         'recordID': record_id,
         'values': {

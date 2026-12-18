@@ -1,34 +1,29 @@
-"""Scanned map assets."""
+"""Map assets bound to their physical content sources."""
 
-import re
 from abc import ABC, abstractmethod
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
-from os import PathLike
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, cast
+from typing import IO, Annotated
 
 from pydantic import AfterValidator
 
-from .content import MAPS_DIR, BadContentEntry, ContentEntry, ContentPath, DirContentEntry
-from .dialog import key_from_map_file
+import berries.filesystem as fs
 
-if TYPE_CHECKING:
-    from .mods import InstalledMod
-
-MAP_SIDE_SUFFIX_PATTERN = re.compile(r'-(?P<side>[BC])$')
-type MapSideSuffix = Literal['B', 'C']
+from .content import BadContentEntry, ContentPath, validate_map_file_path
+lazy from .mods.local import LocalMod
 
 
-def _validate_map_file_path(path: ContentPath) -> None:
-    parts = path.parts
-    if len(parts) < 2 or parts[0] != MAPS_DIR.name or path.suffix != '.bin':
-        raise ValueError(f'Not a map file path: {path!r}')
+def runtime_room_name(name: str, *, everest_room_tags: bool = True) -> str:
+    """Derive LevelData.Name from the raw map room, before matching save IDs."""
+    if everest_room_tags:
+        name = name.partition(':')[0]
+    return name.removeprefix('lvl_')
 
 
 def _map_file_path(path: ContentPath) -> ContentPath:
-    _validate_map_file_path(path)
+    validate_map_file_path(path)
     return path
 
 
@@ -42,12 +37,7 @@ class Map(ABC):
     file_path: ContentPath
 
     def __post_init__(self) -> None:
-        _validate_map_file_path(self.file_path)
-
-    @property
-    def dialog_key(self) -> str:
-        """Return the Dialog key for this exact map file, without side grouping."""
-        return key_from_map_file(self.file_path)
+        validate_map_file_path(self.file_path)
 
     @property
     def campaign_dir(self) -> ContentPath:
@@ -55,19 +45,19 @@ class Map(ABC):
         return self.file_path.parent
 
     @contextmanager
-    def open(self) -> Generator[ContentEntry]:
-        """Yield this map's file entry and close its source when the context exits."""
+    def open(self) -> Generator[IO[bytes]]:
+        """Open the map as a binary stream and close it before closing its source."""
         try:
-            with self._open_root() as root:
-                yield map_entry(root, self.file_path)
+            with self.open_root() as root, (root / self.file_path).open('rb') as stream:
+                yield stream
         except BadContentEntry as error:
             raise ValueError(f'Invalid content source for map: {self.file_path!r}') from error
         except OSError as error:
             raise ValueError(f'Cannot read map {self.file_path!r}: {error}') from error
 
     @abstractmethod
-    def _open_root(self) -> ContentEntry:
-        """Open the content tree that supplies this asset for a bounded operation."""
+    def open_root(self) -> AbstractContextManager[fs.FileSystemPath]:
+        """Open the content tree that supplies this asset."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,38 +66,26 @@ class VanillaMap(Map):
 
     content_dir: Path
 
-    def _open_root(self) -> DirContentEntry:
-        return DirContentEntry(self.content_dir)
+    def open_root(self) -> AbstractContextManager[Path]:
+        return nullcontext(self.content_dir)
 
 
 @dataclass(frozen=True, slots=True)
 class ModMap(Map):
-    """One Mod map bound to its installed package."""
+    """One map read directly from a local Mod directory or archive."""
 
-    mod: InstalledMod
+    mod: LocalMod
 
-    def _open_root(self) -> ContentEntry:
-        return self.mod.open()
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not isinstance(self.mod, LocalMod):
+            raise TypeError('ModMap requires a LocalMod as its source.')
+
+    def open_root(self) -> AbstractContextManager[fs.FileSystemPath]:
+        return self.mod.open_root()
 
 
 def campaign_dir_for_map_file(map_file: ContentPath) -> ContentPath:
     """Return the ``Maps``-relative campaign directory for one map file."""
-    return _map_file_path(map_file).parent
-
-
-def split_map_side_suffix(
-    map_file: ContentPath,
-) -> tuple[ContentPath, MapSideSuffix | None]:
-    """Split a ``-B`` or ``-C`` map suffix from its base map file."""
-    match = MAP_SIDE_SUFFIX_PATTERN.search(map_file.stem)
-    if match is None:
-        return map_file, None
-    suffix = cast(MapSideSuffix, match['side'])
-    return map_file.with_stem(map_file.stem[: match.start()]), suffix
-
-
-def map_entry(root: ContentEntry, file: str | PathLike[str]) -> ContentEntry:
-    entry = root / file
-    if not entry.is_file():
-        raise ValueError(f'Map file does not exist in {root.root!r}: {file!r}')
-    return entry
+    validate_map_file_path(map_file)
+    return map_file.parent

@@ -343,14 +343,14 @@ def test_room_conflict_callback_merges_in_source_order_at_first_position() -> No
         calls.append((len(old.children), len(new.children)))
         return replace(old, children=[*old.children, *new.children])
 
-    expected = MapData.read(BytesIO(source), on_conflicts=merge)
+    expected = MapData.read(BytesIO(source), on_conflict=merge)
     first, second = tuple(expected.iter_rooms())
     assert [child.name for child in first.children] == ['one', 'two', 'three']
     assert second == _room('other')
     assert calls == [(1, 1), (2, 1)]
     calls.clear()
 
-    with BinMapFile.open(BytesIO(source), on_conflicts=merge) as file:
+    with BinMapFile.open(BytesIO(source), on_conflict=merge) as file:
         assert not calls
         rooms = file.rooms
         assert calls == [(1, 1), (2, 1)]
@@ -368,9 +368,9 @@ def test_room_conflict_callback_merges_in_source_order_at_first_position() -> No
 def test_room_conflicts_reject_invalid_results_and_edits() -> None:
     source = _duplicate_rooms_bin()
     with pytest.raises(BadMapBin, match="expected a level named 'same'"):
-        MapData.from_bin(source, on_conflicts=lambda _old, _new: _room('different'))
+        MapData.from_bin(source, on_conflict=lambda _old, _new: _room('different'))
     with BinMapFile.open(
-        BytesIO(source), on_conflicts=lambda _old, _new: _room('different')
+        BytesIO(source), on_conflict=lambda _old, _new: _room('different')
     ) as file:
         with pytest.raises(BadMapBin, match="expected a level named 'same'"):
             _ = file.rooms

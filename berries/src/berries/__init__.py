@@ -4,8 +4,10 @@ from .entities.classification import ClassifiedEntity, classify_map_entities
 from .entities.rules import EntityRules
 from .game.campaigns import Campaign, CampaignCatalog
 from .game.levels import Level, LevelSide, MapKey
-from .game.localization import Localization
+from .game.localizer import Localizer
 from .game.maps import Map, ModMap, VanillaMap
+from .game.mods import LocalMod
+from .game.vanilla import VanillaContent
 from .gamebanana import GameBananaClient, GameBananaSubmission
 from .installation import GameInstallation
 from .map_layout import MapLayout
@@ -21,12 +23,14 @@ __all__ = [
     'GameInstallation',
     'Level',
     'LevelSide',
-    'Localization',
+    'LocalMod',
+    'Localizer',
     'Map',
     'MapKey',
     'MapLayout',
     'MapPreview',
     'ModMap',
+    'VanillaContent',
     'VanillaMap',
     'classify_map_entities',
 ]

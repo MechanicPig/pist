@@ -6,9 +6,9 @@ from typing import Self
 import pytest
 from sheet_factory import make_sheet_fields
 
+from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.smartsheet import encoding, fields
-from pist.smartsheet.models import JsonObject
 
 
 def use_timezone(monkeypatch: pytest.MonkeyPatch, offset: int) -> tzinfo:

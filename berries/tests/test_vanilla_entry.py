@@ -39,14 +39,16 @@ def test_active_entry_strict_empty_lists_and_lenient_repair(
         f'<{root}><LevelSets><LevelSetStats Name="Celeste">{contents}'
         f'</LevelSetStats></LevelSets></{root}>'
     )
-    with pytest.raises(BadProgressSave, match=field):
+    with pytest.raises(BadProgressSave, match=field) as reading:
         save_type.fromstring(data)
+    assert reading.value.__notes__ == [f'While reading {root}.LevelSets[0].']
     save = save_type.fromstring(data, strict=False)
     entry = save.vanilla_entry
     assert entry is not None
     assert 'Celeste' not in save.mods.campaigns
-    with pytest.raises(BadProgressSave, match=field):
+    with pytest.raises(BadProgressSave, match=field) as writing:
         save.tostring()
+    assert writing.value.__notes__ == ['While writing LevelSets.Celeste.']
     if field == 'Areas':
         level = entry.levels['Celeste/1-ForsakenCity']
         progress = level.maps[0]

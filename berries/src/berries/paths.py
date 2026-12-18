@@ -1,7 +1,7 @@
 """Resolve packaged resources and writable Berries data paths."""
 
+import os
 from collections.abc import Mapping
-from os import environ
 from pathlib import Path
 
 from platformdirs import user_data_path
@@ -21,7 +21,7 @@ def source_root(pkg_dir: Path = PKG_DIR) -> Path | None:
 
 def berries_dir(
     pkg_dir: Path = PKG_DIR,
-    environment: Mapping[str, str] = environ,
+    environment: Mapping[str, str] = os.environ,
 ) -> Path:
     """Return the writable Berries data directory for this installation."""
     if configured := environment.get('BERRIES_DATA_DIR'):

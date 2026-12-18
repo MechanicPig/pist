@@ -8,7 +8,7 @@ from yaml.nodes import MappingNode, ScalarNode
 from berries.game.duration import Duration
 from berries.game.saves.codecs import values as values_codec
 from berries.models import FrozenExternalModel
-from berries.types import DecimalInt
+from berries.pydantic_types import DecimalInt
 
 from . import nodes as yaml_nodes
 
@@ -55,12 +55,11 @@ def dictionary(values: dict[str, str | int | bool | Duration]) -> MappingNode:
     )
 
 
-_NAMES_ADAPTER = TypeAdapter(dict[StrictStr, dict[StrictStr, StrictStr]])
 _COLORS_ADAPTER = TypeAdapter(dict[StrictStr, dict[StrictStr, DecimalInt]])
 
 
 def parse_room_names(value: object) -> dict[str, dict[str, str]]:
-    return _NAMES_ADAPTER.validate_python(value)
+    return values_codec.NESTED_STRING_MAP_ADAPTER.validate_python(value)
 
 
 def parse_room_colors(value: object) -> dict[str, dict[str, int]]:

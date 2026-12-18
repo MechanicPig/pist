@@ -12,9 +12,8 @@ from platform import python_version
 from time import time_ns
 from typing import cast
 
-from pist.timing import LOGGER, Measurement, TimingValue
-
 from .paths import PIST_DIR
+from .timing import LOGGER, Measurement, TimingValue
 
 _LOG_DIR = PIST_DIR / 'logs'
 _PROCESS_LOG = re.compile(r'pist-(?P<pid>[0-9]+)-[0-9]+\.log')

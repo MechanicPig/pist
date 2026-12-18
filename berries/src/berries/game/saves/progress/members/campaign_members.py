@@ -1,8 +1,8 @@
 """Partition-owned Campaign collections."""
 
+import operator as op
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from copy import deepcopy
-from operator import attrgetter
 from typing import TYPE_CHECKING, Self, overload
 from weakref import WeakSet
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 type _Member = CampaignProgress
 
 _MISSING = sentinel('_MISSING')
-_MEMBER_KEY: Callable[[_Member], str] = attrgetter('name')
+_MEMBER_KEY: Callable[[_Member], str] = op.attrgetter('name')
 
 
 class CampaignMembers(Mapping[str, _Member]):

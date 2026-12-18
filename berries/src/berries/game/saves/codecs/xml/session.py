@@ -3,17 +3,13 @@
 from typing import TYPE_CHECKING
 
 from lxml import etree
-from pydantic import TypeAdapter
 
 from berries.game.saves.codecs import single
 from berries.game.saves.errors import BadProgressSave
-from berries.game.saves.unknown import UnknownFieldPolicy
 from berries.game.vanilla import VANILLA_SIDS
 
 from . import fields, schema
 from . import tree as xml_tree
-
-_TEXT = TypeAdapter(fields.XmlText)
 
 if TYPE_CHECKING:
     from berries.game.saves.progress.session import Session
@@ -23,13 +19,12 @@ def read_respawn(
     node: etree.Element,
     *,
     strict: bool = False,
-    unknown: UnknownFieldPolicy = 'error',
     path: str = 'RespawnPoint',
 ) -> tuple[float, float] | None:
     if xml_tree.is_nil(node):
-        schema.validate_element(node, children={'X', 'Y'}, unknown=unknown, path=path)
+        schema.validate_element(node, children={'X', 'Y'}, path=path)
         return None
-    value = fields.RespawnFields.from_xml(node, strict=strict, unknown=unknown, path=path)
+    value = fields.RespawnFields.from_xml(node, strict=strict, path=path)
     return value.x, value.y
 
 
@@ -41,19 +36,18 @@ def read_sliders(
     node: etree.Element,
     *,
     strict: bool = False,
-    unknown: UnknownFieldPolicy = 'error',
     path: str = 'Sliders',
 ) -> dict[str, float]:
     result = {}
-    for i, slider in enumerate(schema.members(node, 'Slider', unknown=unknown, path=path)):
+    for i, slider in enumerate(schema.members(node, 'Slider', path=path)):
         slider_path = f'{path}[{i}]'
-        schema.validate_element(
-            slider, attributes={'Name', 'Value'}, unknown=unknown, path=slider_path
-        )
-        name = _TEXT.validate_python(slider.get('Name'))
+        schema.validate_element(slider, attributes={'Name', 'Value'}, path=slider_path)
+        with xml_tree.reading(f'{slider_path}.@Name'):
+            name = fields.XML_TEXT_ADAPTER.validate_python(slider.get('Name'))
         if strict and name in result:
             raise BadProgressSave(f'Duplicate Slider name at {slider_path!r}.')
-        result[name] = single.parse(slider.get('Value', '0'))
+        with xml_tree.reading(f'{slider_path}.@Value'):
+            result[name] = single.parse(slider.get('Value', '0'))
     return result
 
 
@@ -61,7 +55,10 @@ def write_sliders(values: dict[str, float]) -> etree.Element:
     root = etree.Element('Sliders')
     for name, value in values.items():
         etree.SubElement(
-            root, 'Slider', Name=_TEXT.validate_python(name), Value=single.format_value(value)
+            root,
+            'Slider',
+            Name=fields.XML_TEXT_ADAPTER.validate_python(name),
+            Value=single.format_value(value),
         )
     return root
 

@@ -110,8 +110,11 @@ def test_copy_preserves_source_bytes_references_and_totals(
 
 
 @pytest.mark.parametrize('scope', ('map', 'level', 'campaign'))
-def test_clear_queries_and_global_counters_are_scope_specific(scope: str) -> None:
+@pytest.mark.parametrize('total', [0, 1, 4])
+def test_clear_queries_and_global_counters_are_scope_specific(scope: str, total: int) -> None:
     save = _save()
+    original = save.flat_levels['Pack/Map'].maps[LevelSide.A]
+    original.total_strawberries = total
     if scope == 'map':
         assert not ops.is_empty_map_progress(save, 'Pack/Map', LevelSide.A, poem_id=None)
         ops.clear_map_progress(save, 'Pack/Map', LevelSide.A, poem_id=None, goldenberry_ids={})
@@ -128,7 +131,11 @@ def test_clear_queries_and_global_counters_are_scope_specific(scope: str) -> Non
         ops.clear_campaign_progress(save, 'Pack', goldenberry_ids={})
         assert ops.is_empty_campaign_progress(save, 'Pack')
         assert save.deaths == 94
-    assert read_save(MainSave, save_bytes(save)).deaths == save.deaths
+    assert original.total_strawberries == total and len(original.strawberries) == 1
+    restored = read_save(MainSave, save_bytes(save))
+    assert restored.deaths == save.deaths
+    assert restored.flat_levels['Pack/Map'].maps[LevelSide.A].total_strawberries == 0
+    assert restored.mods.campaigns['Pack'].total_strawberries == (2 if scope == 'map' else 0)
 
 
 @pytest.mark.parametrize('scope', ('map', 'level', 'campaign'))

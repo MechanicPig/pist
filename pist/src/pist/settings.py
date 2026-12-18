@@ -3,10 +3,10 @@
 from pathlib import Path
 from typing import Annotated
 
-from annotated_types import MinLen
 from pydantic import Field, ValidationError
 
 from berries.models import FrozenModel
+from berries.pydantic_types import NonEmptyStr
 
 from .local_config import replace_local_text
 from .paths import PIST_DIR
@@ -31,8 +31,8 @@ class RecordListMaxWidths(FrozenModel):
 class PistSettings(FrozenModel):
     """Persisted local presentation settings for pist."""
 
-    theme: Annotated[str, MinLen(1)] = 'textual-dark'
-    dialog_lang: Annotated[str, MinLen(1)] = 'zh-cn'
+    theme: NonEmptyStr = 'textual-dark'
+    dialog_lang: NonEmptyStr = 'zh-cn'
     game_dir: Path | None = None
     smartsheet_url: str | None = None
     record_list_max_widths: RecordListMaxWidths = RecordListMaxWidths()

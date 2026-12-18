@@ -1,11 +1,10 @@
 """Flat SQLite representation of a personal map record."""
 
 import json
-from sqlite3 import Row
-
-from pydantic import JsonValue
+import sqlite3
 
 from berries.game.duration import Duration
+from berries.pydantic_types import JsonObject
 
 from .models import MapRecord
 
@@ -55,7 +54,7 @@ RECORD_TABLE_SQL = (
 )
 
 
-def record_columns(record: MapRecord) -> dict[str, JsonValue]:
+def record_columns(record: MapRecord) -> JsonObject:
     """Encode scalar columns and the three explicitly collection-valued columns."""
     values = record.model_dump(mode='json')
     values['time_played'] = (
@@ -69,7 +68,7 @@ def record_columns(record: MapRecord) -> dict[str, JsonValue]:
     }
 
 
-def record_from_row(row: Row) -> MapRecord:
+def record_from_row(row: sqlite3.Row) -> MapRecord:
     """Validate one flat SQLite row as a complete personal record."""
     values = {name: row[name] for name in RECORD_COLUMNS}
     ticks = values['time_played']

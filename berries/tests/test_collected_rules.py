@@ -13,6 +13,37 @@ from berries.game.map_data import AttrValue, MapData, MapElement
 from berries.map_entity_id import MapEntityID
 
 
+@pytest.mark.parametrize(
+    ('raw_room', 'saved_room'),
+    [('lvl_10zb', '10zb'), ('lvl_first:cp:nsf', 'first'), ('lvl_lvl_x', 'lvl_x'), ('s1b', 's1b')],
+)
+def test_pickups_use_runtime_room_names_only_on_the_map_side(
+    raw_room: str, saved_room: str
+) -> None:
+    berry = MapElement('Berry', {'id': 1}, ())
+    room = MapElement('level', {'name': raw_room}, (MapElement('entities', {}, (berry,)),))
+    data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
+    collected_id = MapEntityID(saved_room, 1)
+    other = MapEntityID('lvl_' + saved_room, 1)
+    collected = frozenset({collected_id, other})
+    rules = EntityRules()
+
+    checks = {
+        check.collected_id: check
+        for check in check_collected_entity_rules(data, collected, rule_set=rules)
+    }
+    assert checks[collected_id].entity is berry
+    assert checks[collected_id].raw_room == raw_room
+    assert checks[other].entity is None
+    assert checks[other].raw_room is None
+    assert room.attrs['name'] == raw_room
+    if ':' in raw_room:
+        (issue,) = collected_entity_rule_issues(
+            data, frozenset({collected_id}), rule_set=rules, everest_room_tags=False
+        )
+        assert issue.status is CollectedEntityRuleIssueStatus.NOT_FOUND
+
+
 def test_collected_entity_rule_issues_distinguish_unmatched_excluded_and_missing() -> None:
     map_data = MapData(
         package='Test/Map',
@@ -114,6 +145,7 @@ def test_collected_checks_keep_facts_and_return_detached_issues(outcome: str) ->
             'Berry',
             {'id': 1, 'moon': True},
             metadata,
+            raw_room='room',
         )
         assert collected_entity_rule_issues(map_data, collected, rule_set=rules) == (issue,)
         assert issue is not None and issue.attrs is not None and issue.meta is not None

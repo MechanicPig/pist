@@ -12,6 +12,7 @@ from pydantic import Field
 
 from berries.game.duration import Duration
 from berries.models import ExternalModel
+from berries.pydantic_types import JsonObject
 from pist.credentials.store import CredentialStore
 from pist.records.batch import RecordSyncBatch
 from pist.records.models import MapRecord
@@ -21,7 +22,6 @@ from pist.records.sync import RecordSyncConflict, RecordSyncService
 from pist.smartsheet.client import REQUEST_TIMEOUT, TencentSmartSheetClient
 from pist.smartsheet.models import (
     FieldsResult,
-    JsonObject,
     MainSheetSnapshot,
     SmartSheetRecord,
     TencentApiResp,

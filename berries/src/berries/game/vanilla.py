@@ -1,16 +1,13 @@
 """Read map assets and Dialog from original Game Content."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterator
+from contextlib import nullcontext
+from functools import cached_property
 from pathlib import Path
 
-from . import dialog
-from .content import (
-    CONTENT_DIRNAME,
-    DIALOG_DIR,
-    MAPS_DIR,
-    ContentPath,
-    DirContentEntry,
-)
+from berries.types import StrPath
+
+from . import content, dialog
 from .maps import VanillaMap
 
 # Original-game AreaData.Load order (including interludes and Farewell), not
@@ -30,31 +27,46 @@ VANILLA_SIDS = (
 )
 
 
-def load_maps(game_dir: Path) -> tuple[VanillaMap, ...]:
-    """Read original Game Content map paths."""
-    content_dir = game_dir / CONTENT_DIRNAME
-    maps_dir = content_dir / MAPS_DIR
-    if not maps_dir.is_dir():
-        return ()
+class VanillaContent:
+    """Read original resources from the game's Content directory."""
 
-    return tuple(
-        VanillaMap(ContentPath(path.relative_to(content_dir)), content_dir)
-        for path in sorted(maps_dir.rglob('*.bin'), key=lambda path: path.as_posix().casefold())
-    )
+    def __init__(self, path: StrPath) -> None:
+        self._path = Path(path)
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    @cached_property
+    def dialogs(self) -> dialog.Catalog:
+        return dialog.Catalog.from_opener(
+            lambda: nullcontext(content.iter_dialog_files(self.path)), encoding='utf-8'
+        )
+
+    def iter_maps(self) -> Iterator[VanillaMap]:
+        for path in content.iter_map_files(self.path):
+            yield VanillaMap(path, self.path)
+
+
+def load_maps(game_dir: Path) -> list[VanillaMap]:
+    """Read original Game Content map paths."""
+    source = VanillaContent(game_dir / content.CONTENT_DIRNAME)
+    return sorted(source.iter_maps(), key=lambda item: item.file_path.as_posix().casefold())
 
 
 def load_dialogs(
     game_dir: Path,
     *,
     mode: dialog.LoadMode = 'cleaned',
+    languages: Collection[str] | None = None,
     on_error: Callable[[dialog.DialogReadError], None] | None = None,
-) -> dialog.Catalog:
+) -> dict[str, dialog.Dialog]:
     """Read original Dialog defaults; on_error may handle failures and allow partial results."""
-    with DirContentEntry(game_dir / CONTENT_DIRNAME) as root:
-        return dialog.load_dir(
-            root / DIALOG_DIR,
-            mode=mode,
-            encoding='utf-8',
-            strict=True,
-            on_error=on_error,
-        )
+    return dialog.load_files(
+        content.iter_dialog_files(
+            game_dir / content.CONTENT_DIRNAME, languages=languages, on_error=on_error
+        ),
+        mode=mode,
+        encoding='utf-8',
+        on_error=on_error,
+    )

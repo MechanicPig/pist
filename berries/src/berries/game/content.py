@@ -1,27 +1,51 @@
-"""Read-only access to Game and Mod content trees."""
+"""Game and Mod content roots, ZIP member selection and resource discovery."""
 
-from bisect import bisect_left
-from collections.abc import Iterator, Mapping
+import os
+import stat
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import cached_property
-from heapq import merge
-from itertools import groupby
-from os import PathLike
 from pathlib import Path, PurePath, PurePosixPath
 from string import ascii_letters
-from typing import Self, cast
+from typing import Self
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
 from pydantic_core import core_schema
 
-type _StrPath = str | PathLike[str]
+import berries.filesystem as fs
+from berries.types import StrPath
+
+from . import dialog
+from .dialog.loader import iter_directory_files
+
+__all__ = [
+    'CONTENT_DIRNAME',
+    'DIALOG_DIR',
+    'MAPS_DIR',
+    'BadContentEntry',
+    'BadZipContentEntry',
+    'ContentPath',
+    'ContentZipFile',
+    'ZipMemberIndex',
+    'find_exact_child',
+    'iter_dialog_files',
+    'iter_map_files',
+    'open_root',
+    'open_zip_root',
+    'validate_campaign_dir_path',
+    'validate_map_file_path',
+]
+
+CONTENT_DIRNAME = 'Content'
 
 
-def _normalized_virtual_segment(segment: _StrPath) -> str:
+def normalize_virtual_segment(segment: StrPath) -> str:
+    """Validate one raw path argument before pathlib can collapse its segments."""
     normalized = (
         ''
         if isinstance(segment, PurePath) and not segment.parts
-        else str(segment).replace('\\', '/')
+        else os.fspath(segment).replace('\\', '/')
     )
     if not normalized:
         return normalized
@@ -33,17 +57,6 @@ def _normalized_virtual_segment(segment: _StrPath) -> str:
     if any(part in {'', '.', '..'} for part in normalized.split('/')):
         raise ValueError('Content paths must not contain empty, dot, or parent segments.')
     return normalized
-
-
-def _normalized_virtual_segments(segments: tuple[_StrPath, ...]) -> tuple[str, ...]:
-    return tuple(_normalized_virtual_segment(segment) for segment in segments)
-
-
-def _dir_entry_path(*segments: _StrPath) -> PurePath:
-    path = PurePath(*segments)
-    if path.is_absolute() or path.drive or '..' in path.parts:
-        raise ValueError('Directory entry paths must be relative and remain within their root.')
-    return path
 
 
 class ContentPath(PurePosixPath):
@@ -65,10 +78,10 @@ class ContentPath(PurePosixPath):
     already have discarded unsupported segments and cannot recover them.
     """
 
-    def __init__(self, *segments: _StrPath) -> None:
-        super().__init__(*_normalized_virtual_segments(segments))
+    def __init__(self, *segments: StrPath) -> None:
+        super().__init__(*map(normalize_virtual_segment, segments))
 
-    def with_segments(self, *segments: _StrPath) -> Self:
+    def with_segments(self, *segments: StrPath) -> Self:
         """Construct a derived path without exposing pathlib's ``'.'`` root spelling."""
         return type(self)(
             *(
@@ -91,9 +104,22 @@ class ContentPath(PurePosixPath):
         )
 
 
-CONTENT_DIRNAME = 'Content'
 MAPS_DIR = ContentPath('Maps')
 DIALOG_DIR = ContentPath('Dialog')
+
+
+def validate_map_file_path(path: ContentPath) -> None:
+    """Require a virtual map file under ``Maps/`` with a lowercase ``.bin`` suffix."""
+    parts = path.parts
+    if len(parts) < 2 or parts[0] != MAPS_DIR.name or path.suffix != '.bin':
+        raise ValueError(f'Not a map file path: {path!r}')
+
+
+def validate_campaign_dir_path(path: ContentPath) -> None:
+    """Require ``Maps`` itself or a directory beneath it in the virtual content tree."""
+    parts = path.parts
+    if not parts or parts[0] != MAPS_DIR.name:
+        raise ValueError(f'Not a campaign directory: {path!r}')
 
 
 class BadContentEntry(Exception):
@@ -104,376 +130,174 @@ class BadZipContentEntry(BadContentEntry, BadZipFile):
     pass
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ZipMemberIndex:
-    """Sorted exact ZIP member paths for binary and prefix lookup.
+    """Everest member selection and the raw paths omitted from the content tree."""
 
-    ``files`` and ``dirs`` contain unique, normalized, case-sensitive paths in
-    lexicographic order. ``dirs`` contains only explicit directory entries;
-    directory queries also infer implicit directories from descendant members.
-    ``entries`` maps virtual names to the first ZIP occurrence of the last
-    registered original name. ``invalid_paths`` preserves skipped raw names.
-    """
-
-    files: tuple[str, ...]
-    dirs: tuple[str, ...]
     invalid_paths: tuple[str, ...]
     entries: Mapping[str, ZipInfo]
 
-    @staticmethod
-    def _contains(values: tuple[str, ...], path: str) -> bool:
-        index = bisect_left(values, path)
-        return index < len(values) and values[index] == path
-
-    @staticmethod
-    def _contains_descendant(values: tuple[str, ...], path: str) -> bool:
-        prefix = f'{path}/'
-        index = bisect_left(values, prefix)
-        return index < len(values) and values[index].startswith(prefix)
-
-    def has_file(self, path: str) -> bool:
-        return self._contains(self.files, path)
-
-    def has_dir(self, path: str) -> bool:
-        return (
-            self._contains(self.dirs, path)
-            or self._contains_descendant(self.files, path)
-            or self._contains_descendant(self.dirs, path)
-        )
-
-    @staticmethod
-    def _descendants(values: tuple[str, ...], path: str) -> Iterator[str]:
-        prefix = f'{path}/' if path else ''
-        start = bisect_left(values, prefix)
-        for i in range(start, len(values)):
-            value = values[i]
-            if prefix and not value.startswith(prefix):
-                break
-            yield value
-
-    def files_below(self, path: str) -> Iterator[str]:
-        return self._descendants(self.files, path)
-
-    def dirs_below(self, path: str) -> Iterator[str]:
-        return self._descendants(self.dirs, path)
-
-
-@dataclass(frozen=True, slots=True)
-class _ZipChildren:
-    dirs: tuple[str, ...]
-    files: tuple[str, ...]
-
 
 class ContentZipFile(ZipFile):
-    """A read-only content archive with lazy member and directory caches.
+    """A content archive with Everest member-name selection.
 
-    ``member_index.entries`` selects original members by normalized virtual name;
-    inherited ``getinfo`` retains the standard library's name lookup semantics.
-    Use the selected ZipInfo with ``open`` or ``read`` for content lookups.
-    Directory traversal caches are private implementation shared with
-    ZipContentEntry, not part of the public archive interface.
+    Inherited getinfo() uses the standard library's own name lookup.
     """
 
-    def __init__(self, root: _StrPath) -> None:
+    def __init__(self, root: StrPath) -> None:
         try:
             super().__init__(root)
-        except BadZipFile:
-            raise BadZipContentEntry(f'{root!r} is not a ZIP file.') from None
+        except (BadZipFile, UnicodeDecodeError, NotImplementedError) as error:
+            raise BadZipContentEntry(f'Cannot open ZIP archive {root!r}: {error}') from error
         self.root = Path(root)
-        self._children: dict[str, _ZipChildren] = {}
-        self._cached_subtrees: set[str] = set()
 
     @cached_property
     def member_index(self) -> ZipMemberIndex:
         """Validate and index ZIP members without building directory relationships."""
-        files: set[str] = set()
-        dirs: set[str] = set()
         invalid_paths: list[str] = []
         first_entries: dict[str, ZipInfo] = {}
         selected_names: dict[str, str] = {}
         for info in self.infolist():
             raw = info.orig_filename
+            directory = raw.endswith(('/', '\\'))
             try:
-                virtual = raw.replace('\\', '/')
-                path = _normalized_virtual_segment(virtual.removesuffix('/'))
+                path = normalize_virtual_segment(raw[:-1] if directory else raw)
             except ValueError:
                 invalid_paths.append(raw)
                 continue
-            if not path:
-                continue
-            if raw not in first_entries:
-                first_entries[raw] = info
-            selected_names[virtual] = raw
-            if virtual.endswith('/'):
-                dirs.add(path)
-            else:
-                files.add(path)
-
+            if '\0' in path:
+                invalid_paths.append(raw)
+            elif path:
+                first_entries.setdefault(raw, info)
+                selected_names[path + '/' if directory else path] = raw
         return ZipMemberIndex(
-            files=tuple(sorted(files)),
-            dirs=tuple(sorted(dirs)),
             invalid_paths=tuple(invalid_paths),
             entries={key: first_entries[raw] for key, raw in selected_names.items()},
         )
 
-    def _children_at(self, path: str) -> _ZipChildren:
-        """Return and cache one directory's immediate children."""
-        children = self._children.get(path)
-        if children is not None:
-            return children
 
-        prefix = f'{path}/' if path else ''
-        dirs: set[str] = set()
-        files: set[str] = set()
-        member_index = self.member_index
+class _ContentZipFileSystem(fs.ZipFileSystem):
+    def __init__(self, archive: ContentZipFile) -> None:
+        super().__init__(archive)
+        self._content_archive = archive
 
-        for member in member_index.dirs_below(path):
-            relative = member[len(prefix) :]
-            if relative:
-                dirs.add(relative.partition('/')[0])
+    def _load_members(self) -> Mapping[str, ZipInfo]:
+        return self._content_archive.member_index.entries
 
-        for member in member_index.files_below(path):
-            relative = member[len(prefix) :]
-            if not relative:
-                continue
-            name, sep, _ = relative.partition('/')
-            if sep:
-                dirs.add(name)
-            else:
-                files.add(name)
+    def _scan_member(self, name: str) -> ZipInfo | None:
+        archive = self._content_archive
+        if 'member_index' in archive.__dict__:
+            return archive.member_index.entries.get(name)
 
-        result = _ZipChildren(tuple(sorted(dirs)), tuple(sorted(files)))
-        self._children[path] = result
-        return result
+        # A valid virtual file name can only match original names that differ in separators.
+        try:
+            if normalize_virtual_segment(name) != name:
+                return None
+        except ValueError:
+            return None
 
-    def _cache_subtree(self, base: str) -> None:
-        """Populate adjacency entries for one subtree in a single member pass."""
-        if base in self._cached_subtrees:
-            return
-        prefix = f'{base}/' if base else ''
-        dir_children: dict[str, set[str]] = {}
-        file_children: dict[str, set[str]] = {}
-        directories = {base}
-
-        def add_path(path: str, *, is_dir: bool) -> None:
-            relative = path[len(prefix) :]
-            if not relative:
-                return
-            parts = relative.split('/')
-            parent = base
-            for part in parts[:-1]:
-                dir_children.setdefault(parent, set()).add(part)
-                parent = f'{parent}/{part}' if parent else part
-                directories.add(parent)
-            children = dir_children if is_dir else file_children
-            children.setdefault(parent, set()).add(parts[-1])
-            if is_dir:
-                child = f'{parent}/{parts[-1]}' if parent else parts[-1]
-                directories.add(child)
-
-        member_index = self.member_index
-        for path in member_index.dirs_below(base):
-            add_path(path, is_dir=True)
-        for path in member_index.files_below(base):
-            add_path(path, is_dir=False)
-
-        for directory in directories:
-            dirs = dir_children.get(directory, set())
-            files = file_children.get(directory, set())
-            self._children[directory] = _ZipChildren(tuple(sorted(dirs)), tuple(sorted(files)))
-        self._cached_subtrees.update(directories)
+        first_entries: dict[str, ZipInfo] = {}
+        selected = None
+        for info in archive.infolist():
+            raw = info.orig_filename
+            if raw == name or ('\\' in raw and raw.replace('\\', '/') == name):
+                selected = first_entries.setdefault(raw, info)
+        return selected
 
 
-class ContentEntry:
-    """A node within a directory or ZIP content tree.
+def find_exact_child(root: fs.FileSystemPath, name: str) -> fs.FileSystemPath | None:
+    """Find a direct child by stored spelling, propagating directory access errors."""
+    if not name or '/' in normalize_virtual_segment(name):
+        raise ValueError(f'Expected a single content name: {name!r}')
+    return fs.find_exact_child(root, name)
 
-    Directory paths use the host filesystem's case rules. ZIP entry paths are
-    always exact, matching Everest's archive lookups on every platform.
-    """
 
-    root: Path
+@contextmanager
+def open_zip_root(path: StrPath | ContentZipFile) -> Generator[fs.ZipPath]:
+    """Yield an Everest ZIP root. Borrow a supplied archive."""
+    with nullcontext(path) if isinstance(path, ContentZipFile) else ContentZipFile(path) as archive:
+        yield _ContentZipFileSystem(archive).root
 
-    def __new__(cls, root: _StrPath, *_: object, **__: object) -> Self:
-        if cls is not ContentEntry:
-            return object.__new__(cls)
 
-        path = Path(root)
-        if path.is_dir():
-            return cast(Self, object.__new__(DirContentEntry))
-        if path.is_file() and path.suffix == '.zip':
-            return cast(Self, object.__new__(ZipContentEntry))
+@contextmanager
+def open_root(path: StrPath) -> Generator[fs.FileSystemPath]:
+    """Yield a native directory or an Everest ZIP root for the duration of the context."""
+    source = Path(path)
+    mode = source.stat().st_mode
+    if stat.S_ISDIR(mode):
+        yield source
+    elif stat.S_ISREG(mode) and source.suffix == '.zip':
+        with open_zip_root(source) as root:
+            yield root
+    else:
         raise BadContentEntry('Invalid content root, expected a directory or ZIP file.')
 
-    def __enter__(self) -> Self:
-        return self
 
-    def __exit__(self, *_: object) -> None:
-        pass
-
-    @property
-    def at(self) -> PurePath:
-        raise NotImplementedError
-
-    @property
-    def name(self) -> str:
-        raise NotImplementedError
-
-    def exists(self) -> bool:
-        raise NotImplementedError
-
-    def is_dir(self) -> bool:
-        raise NotImplementedError
-
-    def is_file(self) -> bool:
-        raise NotImplementedError
-
-    def iterdir(self) -> Iterator[Self]:
-        raise NotImplementedError
-
-    def walk(self) -> Iterator[tuple[Self, list[str], list[str]]]:
-        """Walk this content subtree from the top down, like :meth:`pathlib.Path.walk`."""
-        raise NotImplementedError
-
-    def joinpath(self, *_: _StrPath) -> Self:
-        raise NotImplementedError
-
-    def __truediv__(self, part: _StrPath) -> Self:
-        return self.joinpath(part)
-
-    def read_bytes(self) -> bytes:
-        raise NotImplementedError
-
-    def read_text(self, *, encoding: str = 'utf-8-sig') -> str:
-        return self.read_bytes().decode(encoding)
+def _raise_error(error: OSError) -> None:
+    raise error
 
 
-class DirContentEntry(ContentEntry):
-    def __init__(self, root: _StrPath, at: _StrPath = '') -> None:
-        self.root = Path(root)
-        self._at = _dir_entry_path(at)
-
-    @property
-    def at(self) -> PurePath:
-        return self._at
-
-    @property
-    def path(self) -> Path:
-        """Return the physical filesystem path represented by this entry."""
-        return self.root.joinpath(*self.at.parts)
-
-    @property
-    def name(self) -> str:
-        return self.path.name
-
-    def exists(self) -> bool:
-        return self.path.exists()
-
-    def is_dir(self) -> bool:
-        return self.path.is_dir()
-
-    def is_file(self) -> bool:
-        return self.path.is_file()
-
-    def iterdir(self) -> Iterator[Self]:
-        if not self.is_dir():
-            raise NotADirectoryError(self.path)
-        for path in self.path.iterdir():
-            yield type(self)(self.root, self.at / path.name)
-
-    def walk(self) -> Iterator[tuple[Self, list[str], list[str]]]:
-        for directory, dirnames, filenames in self.path.walk():
-            yield type(self)(self.root, directory.relative_to(self.root)), dirnames, filenames
-
-    def joinpath(self, *parts: _StrPath) -> Self:
-        return type(self)(self.root, self.at.joinpath(*parts))
-
-    def read_bytes(self) -> bytes:
-        return self.path.read_bytes()
-
-
-class ZipContentEntry(ContentEntry):
-    def __init__(self, root: _StrPath) -> None:
-        self._zip = ContentZipFile(root)
-        self.root = self._zip.root
-        self._at = PurePosixPath()
-
-    def __exit__(self, *_: object) -> None:
-        self._zip.close()
-
-    @property
-    def at(self) -> PurePosixPath:
-        return self._at
-
-    @property
-    def zip_file(self) -> ContentZipFile:
-        """Borrow the content archive until this content root is closed.
-
-        Internal member indexes and caches are not part of this public contract.
-        """
-        return self._zip
-
-    def _next(self, at: PurePosixPath) -> Self:
-        result = object.__new__(type(self))
-        result._zip = self._zip  # noqa: SLF001
-        result.root = self.root
-        result._at = at  # noqa: SLF001
-        return result
-
-    def _path_key(self) -> str:
-        """Return the archive key used by the shared caches."""
-        return self.at.as_posix() if self.at.parts else ''
-
-    @property
-    def name(self) -> str:
-        return self.at.name or self.root.name
-
-    def exists(self) -> bool:
-        if not self.at.parts:
-            return True
-        path = self._path_key()
-        index = self._zip.member_index
-        return index.has_file(path) or index.has_dir(path)
-
-    def is_dir(self) -> bool:
-        if not self.at.parts:
-            return True
-        return self._zip.member_index.has_dir(self._path_key())
-
-    def is_file(self) -> bool:
-        return self._zip.member_index.has_file(self._path_key())
-
-    def iterdir(self) -> Iterator[Self]:
-        if not self.is_dir():
-            raise NotADirectoryError(self.at)
-        children = self._zip._children_at(self._path_key())  # noqa: SLF001
-        for name, _ in groupby(merge(children.dirs, children.files)):
-            yield self._next(self.at / name)
-
-    def walk(self) -> Iterator[tuple[Self, list[str], list[str]]]:
-        """Walk top-down, allowing in-place pruning or reordering of yielded dirnames.
-
-        As with Path.walk(), changes to dirnames control subsequent traversal.
-        The yielded lists are independent of cached directory contents, so edits
-        do not affect later walks.
-        A name may occur in both dirnames and filenames when the ZIP has a
-        file and a directory with the same name.
-        """
-        if not self.is_dir():
+def iter_map_files(
+    root: fs.FileSystemPath, *, on_error: Callable[[OSError], None] = _raise_error
+) -> Iterator[ContentPath]:
+    """Walk visible Maps files. A returning error callback skips inaccessible subtrees."""
+    try:
+        maps = find_exact_child(root, MAPS_DIR.name)
+    except OSError as error:
+        on_error(error)
+        return
+    if maps is None:
+        return
+    if isinstance(maps, Path):
+        if maps.is_file():
             return
-        self._zip._cache_subtree(self._path_key())  # noqa: SLF001
+        assert isinstance(root, Path)
+        yield from _walk_maps(root, maps.walk(on_error=on_error))
+    else:
+        assert isinstance(root, fs.ZipPath)
+        yield from _walk_maps(root, maps.walk())
 
-        def visit(entry: Self) -> Iterator[tuple[Self, list[str], list[str]]]:
-            children = self._zip._children_at(entry._path_key())  # noqa: SLF001
-            dirnames = list(children.dirs)
-            filenames = list(children.files)
-            yield entry, dirnames, filenames
-            for dirname in dirnames:
-                yield from visit(entry._next(entry.at / dirname))
 
-        yield from visit(self)
+def _walk_maps[P: (Path, fs.ZipPath)](
+    root: P, directories: Iterator[tuple[P, list[str], list[str]]]
+) -> Iterator[ContentPath]:
+    for directory, dirs, files in directories:
+        dirs[:] = [name for name in dirs if not name.startswith('.')]
+        relative = directory.relative_to(root)
+        for name in files:
+            if not name.startswith('.') and name.endswith('.bin'):
+                yield ContentPath(relative / name)
 
-    def joinpath(self, *parts: _StrPath) -> Self:
-        return self._next(self.at.joinpath(*_normalized_virtual_segments(parts)))
 
-    def read_bytes(self) -> bytes:
-        return self._zip.read(self._zip.member_index.entries[self.at.as_posix()])
+def iter_dialog_files(
+    root: fs.FileSystemPath,
+    *,
+    languages: Collection[str] | None = None,
+    on_error: Callable[[dialog.DialogReadError], None] | None = None,
+) -> Iterator[fs.ReadableFile]:
+    """Yield direct candidates while the caller owns the content root."""
+    try:
+        if isinstance(root, fs.ZipPath) and isinstance(root.fs.archive, ContentZipFile):
+            # The virtual index retains first registration order even when the
+            # selected bytes change. ZipPath.iterdir() sorts names instead.
+            prefix = (root.at / DIALOG_DIR).as_posix() + '/'
+            for name in root.fs.archive.member_index.entries:
+                if not name.startswith(prefix):
+                    continue
+                child = name[len(prefix) :]
+                if '/' in child:
+                    continue
+                lang = dialog.lang_from_filename(child)
+                if lang is not None and (languages is None or lang in languages):
+                    yield root / DIALOG_DIR / child
+            return
+        directory = find_exact_child(root, DIALOG_DIR.name)
+        if directory is None or not directory.is_dir():
+            return
+    except fs.read_errors(root) as cause:
+        error = dialog.DialogReadError(fs.location(root / DIALOG_DIR), cause)
+        if on_error is None:
+            raise error from cause
+        on_error(error)
+        return
+    yield from iter_directory_files(directory, languages=languages, on_error=on_error)

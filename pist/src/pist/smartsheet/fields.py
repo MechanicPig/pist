@@ -8,6 +8,7 @@ from pydantic import JsonValue, TypeAdapter, field_validator, model_validator
 
 from berries.game.duration import Duration
 from berries.models import FrozenModel
+from berries.pydantic_types import JsonObject
 from pist.records.fields import FORMULA_FIELD_TITLES, RECORD_ATTRIBUTES
 from pist.records.models import MapRecord
 from pist.types import CellValue
@@ -15,10 +16,9 @@ from pist.types import CellValue
 from .encoding import MapNameCell
 from .models import (
     MILLISECONDS_PER_SECOND,
+    TEXT_FRAGMENTS_ADAPTER,
     FieldsResult,
     FieldType,
-    JsonObject,
-    SheetTextFragment,
 )
 
 
@@ -113,7 +113,7 @@ class SheetFields(FrozenModel):
             FieldType.MULTI_SELECT,
             FieldType.SINGLE_SELECT,
         }:
-            fragments = _FRAGMENTS.validate_python(raw)
+            fragments = TEXT_FRAGMENTS_ADAPTER.validate_python(raw)
             texts = tuple(fragment.text for fragment in fragments)
             if spec.type == FieldType.LINK:
                 if len(fragments) != 1 or fragments[0].link is None:
@@ -180,7 +180,6 @@ class SheetFields(FrozenModel):
         return MapRecord.model_validate(data)
 
 
-_FRAGMENTS = TypeAdapter(tuple[SheetTextFragment, ...])
 _INTEGER = TypeAdapter(int)
 _BOOLEAN = TypeAdapter(bool)
 

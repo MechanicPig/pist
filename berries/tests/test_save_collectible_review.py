@@ -12,9 +12,9 @@ from berries.game.saves.errors import BadProgressSave, ProgressConflictError
 from berries.game.saves.files import CommunalHelperSave, EndersBlenderSave, MainSave
 from berries.game.saves.progress import CampaignProgress, LevelProgress, Session
 from berries.game.saves.unknown import (
-    UnknownFieldPolicy,
     UnknownSaveFieldError,
     UnknownSaveFieldWarning,
+    unknown_fields_context,
 )
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import parsed_session, require_map
@@ -309,17 +309,17 @@ def test_gem_position_edits_require_warn_to_drop_unknown_attributes(
         node.set('{urn:mod}note', str(i))
         node.append(etree.Comment(f'keep-{i}'))
 
-    def load(unknown: UnknownFieldPolicy = 'error') -> Session | MainSave:
+    def load() -> Session | MainSave:
         return (
-            Session.from_xml(root, unknown=unknown)
+            Session.from_xml(root)
             if session
-            else MainSave.frombytes(etree.tostring(root), strict=False, unknown=unknown)
+            else MainSave.frombytes(etree.tostring(root), strict=False)
         )
 
     with pytest.raises(UnknownSaveFieldError):
         load()
-    with pytest.warns(UnknownSaveFieldWarning):
-        save = load('warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning):
+        save = load()
     save.summit_gems = [True, False, False, False, False, False]
     encoded = etree.fromstring(save.tostring())
     result = encoded.find('SummitGems')

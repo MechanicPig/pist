@@ -8,13 +8,14 @@ from typing import Self
 
 from collex import OrderedDict
 
-from berries.file_io import BinaryFile, read_binary, write_binary
+from berries.file_io import read_binary, write_binary
 from berries.game.map_data.model import (
     MapData,
     MapElement,
     RoomConflictResolver,
     named_room,
 )
+from berries.types import BinaryFile
 
 from .reader import BadMapBin, BinReader, resolve_room_conflict, validate_room_tag
 from .writer import BinWriter, child_count
@@ -31,20 +32,20 @@ class _Span:
 class BinMapRooms(MutableMapping[str, MapElement]):
     """Rooms keyed by their exact names, with lazy reads and staged edits."""
 
-    def __init__(self, file: BinMapFile, on_conflicts: RoomConflictResolver | None) -> None:
+    def __init__(self, file: BinMapFile, on_conflict: RoomConflictResolver | None) -> None:
         self._file = file
         self._children: OrderedDict[str, _Span | MapElement] = OrderedDict()
         self._changed = False
         self._revision = 0
         for name, span in file._scan_rooms():  # noqa: SLF001
-            self._register(name, span, on_conflicts)
+            self._register(name, span, on_conflict)
 
-    def _register(self, name: str, span: _Span, on_conflicts: RoomConflictResolver | None) -> None:
+    def _register(self, name: str, span: _Span, on_conflict: RoomConflictResolver | None) -> None:
         if (old := self._children.get(name)) is not None:
-            if on_conflicts is not None:
+            if on_conflict is not None:
                 previous = self._decode(old)
                 incoming = self._decode(span)
-                chosen = resolve_room_conflict(name, previous, incoming, on_conflicts)
+                chosen = resolve_room_conflict(name, previous, incoming, on_conflict)
                 self._children[name] = replace(chosen, attrs=frozendict(**chosen.attrs))
             self._changed = True
             return
@@ -185,7 +186,7 @@ class BinMapFile:
         /,
         *,
         max_depth: int | None = None,
-        on_conflicts: RoomConflictResolver | None = None,
+        on_conflict: RoomConflictResolver | None = None,
     ) -> None:
         reader = BinReader(data, max_depth=max_depth)
         self._package = reader.read_prefix()
@@ -198,7 +199,7 @@ class BinMapFile:
         self._levels_child_count_offset = 0
         self._levels_end = 0
         self._closed = False
-        self._on_conflicts = on_conflicts
+        self._on_conflict = on_conflict
         self._rooms: BinMapRooms | None = None
         self._rooms_error: Exception | None = None
         self._indexing_rooms = False
@@ -210,10 +211,10 @@ class BinMapFile:
         /,
         *,
         max_depth: int | None = None,
-        on_conflicts: RoomConflictResolver | None = None,
+        on_conflict: RoomConflictResolver | None = None,
     ) -> Self:
         """Snapshot a path or borrowed binary stream from its current position."""
-        return cls(read_binary(source), max_depth=max_depth, on_conflicts=on_conflicts)
+        return cls(read_binary(source), max_depth=max_depth, on_conflict=on_conflict)
 
     @property
     def rooms(self) -> BinMapRooms:
@@ -226,7 +227,7 @@ class BinMapFile:
                 raise RuntimeError('Room index is already being built.')
             self._indexing_rooms = True
             try:
-                rooms = BinMapRooms(self, self._on_conflicts)
+                rooms = BinMapRooms(self, self._on_conflict)
                 self._validate_open()
             except Exception as error:
                 if not self._closed:

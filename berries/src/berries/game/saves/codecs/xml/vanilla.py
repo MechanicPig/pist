@@ -12,17 +12,17 @@ from . import tree as xml_tree
 
 if TYPE_CHECKING:
     from berries.game.saves.progress.campaign import CampaignProgress
-    from berries.game.saves.progress.views import VanillaProgressView
+    from berries.game.saves.progress.views import AnyCampaignProgress
 
 FIELDS = ('Areas', 'Poem', 'UnlockedAreas', 'TotalStrawberries')
 
 
-def validate_progress_input(root: etree.Element, campaign: CampaignProgress, *, path: str) -> None:
+def validate_progress_input(root: etree.Element, campaign: CampaignProgress) -> None:
     """Check normal vanilla structure before missing/duplicate input is lost."""
     for name in FIELDS:
         node = xml_tree.child(root, name)
         if node is None or xml_tree.is_nil(node):
-            raise BadProgressSave(f'Missing or nil normal main-save field {name} at {path}.')
+            raise BadProgressSave(f'Missing or nil normal main-save field {name}.')
     areas = xml_tree.child(root, 'Areas')
     assert areas is not None
     if tuple(campaign.levels) != VANILLA_SIDS or sum(
@@ -31,7 +31,7 @@ def validate_progress_input(root: etree.Element, campaign: CampaignProgress, *, 
         raise BadProgressSave('Normal vanilla progress requires all 11 chapters in order.')
 
 
-def validate_progress_output(campaign: CampaignProgress | VanillaProgressView) -> None:
+def validate_progress_output(campaign: AnyCampaignProgress) -> None:
     """Require all vanilla slots in game order before encoding or whole-campaign edits."""
     if campaign.name != 'Celeste' or tuple(campaign.levels) != VANILLA_SIDS:
         raise BadProgressSave(
@@ -40,7 +40,7 @@ def validate_progress_output(campaign: CampaignProgress | VanillaProgressView) -
         )
 
 
-def encode_progress(campaign: CampaignProgress | VanillaProgressView) -> etree.Element:
+def encode_progress(campaign: AnyCampaignProgress) -> etree.Element:
     """Encode vanilla slots and their derived numeric IDs."""
     validate_progress_output(campaign)
     root = campaign_codec.encode_progress(campaign)

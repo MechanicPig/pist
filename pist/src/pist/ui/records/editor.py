@@ -535,7 +535,10 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         return field
 
     def _manual_field(self, title: str) -> ManualRecordField | None:
-        return next((field for field in self._manual_fields if field.title == title), None)
+        for field in self._manual_fields:
+            if field.title == title:
+                return field
+        return None
 
     def _manual_control(self, field: ManualRecordField, *, classes: str | None = None) -> Widget:
         field_id = self._manual_field_id(field)

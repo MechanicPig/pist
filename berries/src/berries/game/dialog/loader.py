@@ -4,15 +4,15 @@ For game text, normalize the raw values, resolve references, then clean the
 commands. Each operation can also be used on its own.
 """
 
-from collections.abc import Callable, Iterator
-from pathlib import Path, PurePath
+from collections.abc import Callable, Collection, Iterable, Iterator
+from pathlib import PurePath
 from typing import IO, Literal
-from zipfile import BadZipFile
 
 import regex
-from collex import CaseFoldDict
+from collex import CaseFoldDict, FrozenCaseFoldDict
 
-from berries.game.content import DIALOG_DIR, ContentEntry
+import berries.filesystem as fs
+from berries.utils import format_error
 
 from ._syntax import (
     NEWLINE,
@@ -23,11 +23,28 @@ from ._syntax import (
     source_lines,
     split_definition,
 )
-from .catalog import Catalog, Dialog, FrozenDialog
-from .keys import language_from_filename
+from .types import Dialog, FrozenDialog
 
 type LoadMode = Literal['raw', 'normalized', 'resolved', 'cleaned']
 type _Stage = Callable[[Dialog], None]
+
+LANG_FILENAMES = frozendict(
+    {  # pyright: ignore[reportCallIssue]
+        'pt-br': 'Brazilian Portuguese.txt',
+        'en': 'English.txt',
+        'fr': 'French.txt',
+        'de': 'German.txt',
+        'it': 'Italian.txt',
+        'ja': 'Japanese.txt',
+        'ko': 'Korean.txt',
+        'ru': 'Russian.txt',
+        'zh-cn': 'Simplified Chinese.txt',
+        'es': 'Spanish.txt',
+    }
+)
+_LANG_BY_STEM = FrozenCaseFoldDict(
+    (filename.removesuffix('.txt'), lang) for lang, filename in LANG_FILENAMES.items()
+)
 
 # Match .NET whitespace semantics rather than Python's str.strip().
 _TRIM = regex.compile(r'\A\s+|(?<!\s)\s+\Z')
@@ -196,83 +213,162 @@ def load(stream: IO[str], /, *, mode: LoadMode = 'cleaned') -> Dialog:
 class DialogReadError(Exception):
     """A Dialog directory or file could not be enumerated, read or parsed."""
 
-    def __init__(self, root: Path, file_path: PurePath, cause: Exception) -> None:
-        self.root = root
-        self.file_path = file_path
+    def __init__(self, path: PurePath | fs.CompositePath, cause: Exception) -> None:
+        self.path = path
         self.cause = cause
-        super().__init__(f'Unable to read Dialog {root} / {file_path}: {cause}')
+        super().__init__(f'Unable to read Dialog {path}: {format_error(cause)}')
 
 
 def _handle_read_error(
-    entry: ContentEntry,
+    entry: fs.ReadableFile,
     cause: Exception,
     on_error: Callable[[DialogReadError], None] | None,
+    *,
+    directory: fs.ReadablePath | None = None,
 ) -> None:
-    error = DialogReadError(entry.root, entry.at, cause)
+    path = fs.location(entry) if directory is None else fs.location(directory) / entry.name
+    error = DialogReadError(path, cause)
     if on_error is None:
         raise error from cause
     on_error(error)
 
 
 def _iter_entries(
-    directory: ContentEntry, on_error: Callable[[DialogReadError], None] | None
-) -> Iterator[ContentEntry]:
+    directory: fs.ReadablePath,
+    on_error: Callable[[DialogReadError], None] | None,
+) -> Iterator[fs.ReadablePath]:
     """Report expected enumeration failures without intercepting consumer errors."""
     try:
         yield from directory.iterdir()
-    except (OSError, BadZipFile, KeyError) as error:
+    except fs.read_errors(directory) as error:
         _handle_read_error(directory, error, on_error)
 
 
-def load_dir(
-    directory: ContentEntry,
+def lang_from_filename(filename: str) -> str | None:
+    """Identify a supported Everest Dialog language filename.
+
+    Everest requires a lowercase ``.txt`` extension and matches the stem without regard to case.
+    """
+    stem = filename.removesuffix('.txt')
+    if stem == filename:
+        return None
+    return _LANG_BY_STEM.get(stem)
+
+
+def load_files(
+    files: Iterable[fs.ReadableFile],
     *,
     mode: LoadMode = 'cleaned',
     encoding: str = 'utf-8-sig',
-    strict: bool = False,
+    languages: Collection[str] | None = None,
     on_error: Callable[[DialogReadError], None] | None = None,
-) -> Catalog:
+) -> dict[str, Dialog]:
+    """Read language files in supplied order and evaluate after merging each language."""
+    return _load_files(files, _stages(mode), encoding, languages, on_error)
+
+
+def load_dir(
+    directory: fs.ReadablePath,
+    *,
+    mode: LoadMode = 'cleaned',
+    encoding: str = 'utf-8-sig',
+    languages: Collection[str] | None = None,
+    on_error: Callable[[DialogReadError], None] | None = None,
+) -> dict[str, Dialog]:
     """Read supported language files directly inside one directory without closing its source.
 
+    Diagnostics use the directory's location and the failing child's name.
+    For custom readers only the directory name is known.
+    If languages are supplied, read only files for those language codes.
     Merge definitions per language before applying the selected mode. Use raw or
     normalized mode to defer resolution until other directories have been merged.
 
-    Missing directories return an empty mapping. Strict mode requires the exact
-    directory name Dialog, independently of error handling. Expected enumeration,
-    reading or parsing failures raise DialogReadError by default. With on_error,
-    the callback receives the source location and original cause immediately;
+    The directory may have any name. Missing directories return an empty mapping.
+    Expected enumeration, reading or parsing failures raise DialogReadError by default.
+    With on_error, the callback receives the location and original cause immediately;
     returning continues with successful files, while raising aborts the read.
     Unknown modes raise ValueError before accessing the directory. Invalid
     encoding configuration and programming errors propagate unchanged.
     """
     stages = _stages(mode)
-    if strict and directory.name != DIALOG_DIR.name:
-        raise ValueError(f'Expected a directory named {DIALOG_DIR.name!r}: {directory.at!r}')
-    if not directory.is_dir():
-        if directory.exists():
-            raise NotADirectoryError(f'{directory.root} / {directory.at}')
+    try:
+        is_directory = directory.is_dir()
+        if not is_directory and not directory.exists():
+            return {}
+    except fs.read_errors(directory) as error:
+        _handle_read_error(directory, error, on_error)
         return {}
-    dialogs: Catalog = {}
-    for path in _iter_entries(directory, on_error):
-        if (lang := language_from_filename(path.name)) is None:
-            continue
+    if not is_directory:
+        raise NotADirectoryError(str(directory))
+    files = iter_directory_files(directory, languages=languages, on_error=on_error)
+    return _load_files(files, stages, encoding, languages, on_error, directory=directory)
+
+
+def iter_lang_files[F: fs.ReadableFile](
+    files: Iterable[F], *, languages: Collection[str] | None = None
+) -> Iterator[tuple[str, F]]:
+    """Identify supported files without reading their contents."""
+    for path in files:
+        lang = lang_from_filename(path.name)
+        if lang is not None and (languages is None or lang in languages):
+            yield lang, path
+
+
+def iter_directory_files(
+    directory: fs.ReadablePath,
+    *,
+    languages: Collection[str] | None = None,
+    on_error: Callable[[DialogReadError], None] | None = None,
+) -> Iterator[fs.ReadablePath]:
+    """Skip directories and unsupported names before trying to read file data."""
+    for _, path in iter_lang_files(_iter_entries(directory, on_error), languages=languages):
         try:
-            if not path.is_file():
-                continue
-            text = path.read_text(encoding=encoding)
-        except (OSError, UnicodeDecodeError, BadZipFile, KeyError) as error:
-            _handle_read_error(path, error, on_error)
+            is_file = path.is_file()
+        except fs.read_errors(path) as error:
+            _handle_read_error(path, error, on_error, directory=directory)
+            continue
+        if is_file:
+            yield path
+
+
+def read_definitions(
+    files: Iterable[tuple[str, fs.ReadableFile]],
+    encoding: str,
+    *,
+    on_error: Callable[[DialogReadError], None] | None = None,
+    directory: fs.ReadablePath | None = None,
+) -> dict[str, Dialog]:
+    """Combine complete raw files, preserving override order within each language."""
+    dialogs: dict[str, Dialog] = {}
+    for lang, path in files:
+        try:
+            text = path.read_bytes().decode(encoding)
+        except (UnicodeDecodeError,) + fs.read_errors(path) as error:
+            _handle_read_error(path, error, on_error, directory=directory)
             continue
         try:
             parsed = _load_raw(text)
         except ValueError as error:
-            _handle_read_error(path, error, on_error)
+            _handle_read_error(path, error, on_error, directory=directory)
             continue
-        entries = dialogs.get(lang)
-        if entries is None:
-            entries = CaseFoldDict()
-            dialogs[lang] = entries
-        entries.update(parsed)
+        if (entries := dialogs.get(lang)) is None:
+            dialogs[lang] = parsed
+        else:
+            entries.update(parsed)
+    return dialogs
+
+
+def _load_files(
+    files: Iterable[fs.ReadableFile],
+    stages: tuple[_Stage, ...],
+    encoding: str,
+    languages: Collection[str] | None,
+    on_error: Callable[[DialogReadError], None] | None,
+    *,
+    directory: fs.ReadablePath | None = None,
+) -> dict[str, Dialog]:
+    selected = iter_lang_files(files, languages=languages)
+    dialogs = read_definitions(selected, encoding, on_error=on_error, directory=directory)
     for entries in dialogs.values():
         for stage in stages:
             stage(entries)

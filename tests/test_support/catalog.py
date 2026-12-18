@@ -1,22 +1,23 @@
 """Exercise the public catalog loader with isolated, pre-read content facts."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from pytest import MonkeyPatch
 
 from berries.game import vanilla
 from berries.game.campaigns import CampaignCatalog
+from berries.game.dialog.types import DialogDefinitions
 from berries.game.map_hiders import MapHiderRules
 from berries.game.maps import Map
-from berries.game.mods import InstalledMod, ModScanReport
+from berries.game.mod_scan import ModScanReport, ScannedMod
 
 
 def make_catalog(
-    mods: Sequence[InstalledMod],
+    mods: Sequence[ScannedMod],
     *,
     vanilla_maps: Iterable[Map] = (),
-    base: Mapping[str, Mapping[str, str]] | None = None,
+    base: DialogDefinitions | None = None,
     map_hider_rules: MapHiderRules | None = None,
 ) -> CampaignCatalog:
     """Bypass physical scanning, not the public loading or assembly workflow."""

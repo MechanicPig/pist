@@ -2,11 +2,13 @@ import asyncio
 import json
 from fractions import Fraction
 from pathlib import Path
+from threading import Barrier
 from typing import cast
 from urllib.parse import urlsplit
 
 import pytest
 from aiohttp import ClientResponse, ClientSession
+from collex import CaseFoldDict
 
 from berries.entities.config import (
     load_default_entity_rules,
@@ -17,6 +19,7 @@ from berries.game.duration import Duration
 from berries.game.levels import Level, LevelSide, MapKey
 from berries.game.map_data import MapDecodeObserver
 from berries.game.maps import Map, ModMap, VanillaMap
+from berries.game.mods import LocalMod
 from berries.game.saves.rooms import RoomStats
 from berries.map_entrances import MapEntranceRules, MapEntranceSource
 from berries.map_layout import MapEntrance, MapLayout, MapPreviewEntity, MapRespawn, MapRoom
@@ -27,7 +30,6 @@ from pist.routes.models import MapRoute
 from pist.routes.store import RouteStore
 from test_support.browser import load_browser_modules
 from test_support.map_factory import make_level_side
-from test_support.mod_factory import make_installed_mod
 from test_support.preview import preview_client, preview_request, preview_url
 from test_support.saves import make_first_clear_lookup
 
@@ -35,16 +37,17 @@ from test_support.saves import make_first_clear_lookup
 @pytest.mark.parametrize('seeded', (False, True))
 def test_preview_observes_updates_to_supplied_dialog_and_audit_mappings(seeded: bool) -> None:
     target, side = make_level_side(file_path='Maps/Pack/Target.bin')
-    dialogs: dict[str, dict[str, str]] = {'en': {}} if seeded else {}
+    dialogs: dict[str, CaseFoldDict[str]] = {'en': CaseFoldDict()} if seeded else {}
     entities: dict[str, tuple[MapPreviewEntity, ...]] = {'other': ()} if seeded else {}
     preview = MapPreview(
         ContentPath('Maps/Pack/Source.bin'),
         MapLayout((MapRoom('start', 0, 0, 32, 32),), (MapEntrance('start', target.sid),)),
+        title='Source',
         dialogs=dialogs,
         audit_entities=entities,
         routable_maps={target.sid: (target, side)},
     )
-    dialogs['en'] = {target.dialog_key: 'Updated target'}
+    dialogs['en'] = CaseFoldDict({target.dialog_key: 'Updated target'})
     entities['start'] = (MapPreviewEntity(8, 8, 'audit'),)
     response = asyncio.run(preview_request(preview, 'GET', 'state'))
     state = asyncio.run(response.json())
@@ -70,7 +73,10 @@ def test_chapter_panel_trigger_preserves_an_explicitly_empty_title(
     preview = MapPreview(
         ContentPath('Maps/0-Lobby/TempleTrials.bin'),
         MapLayout((MapRoom('s-3f', 0, 0, 320, 184),), (entrance,)),
-        dialogs={'en': {} if translation is None else {target.dialog_key: translation}},
+        title='TempleTrials',
+        dialogs={
+            'en': CaseFoldDict({} if translation is None else {target.dialog_key: translation})
+        },
         routable_maps={target.sid: (target, side)},
     )
 
@@ -106,6 +112,7 @@ def test_first_clear_matches_runtime_room_names(
     preview = MapPreview(
         map_file,
         MapLayout(tuple(rooms)),
+        title='Map',
         first_clear_rooms=order,
         first_clear_lookup=make_first_clear_lookup(
             {'Pack/Map': order},
@@ -132,6 +139,56 @@ def test_first_clear_matches_runtime_room_names(
         assert state['rooms'][2]['firstClearCumulativeTime'] == '00:03'
 
 
+@pytest.mark.parametrize(
+    ('stem', 'keys'),
+    [
+        ('01B-Map', [('Pack/01A-Map', LevelSide.B)]),
+        ('1X-Map', [('Pack/1-Map', LevelSide.C)]),
+        ('Map-B', [('Pack/Map', LevelSide.B)]),
+        ('Map-B', [('Pack/Map-B', LevelSide.A)]),
+        ('Map-B', [('Pack/Map-B', LevelSide.A), ('Pack/Map', LevelSide.B)]),
+        ('1B-Map', [('Pack/1-Map', LevelSide.B), ('Pack/1A-Map', LevelSide.B)]),
+    ],
+)
+def test_path_only_preview_uses_only_unambiguous_first_clear_data(
+    stem: str, keys: list[MapKey]
+) -> None:
+    def lookup(sid: str, side: LevelSide) -> RoomStats | None:
+        return RoomStats(room_deaths={'room': 7}) if (sid, side) in keys else None
+
+    preview = MapPreview(
+        ContentPath(f'Maps/Pack/{stem}.bin'),
+        MapLayout((MapRoom('room', 0, 0, 32, 32),)),
+        title='Map',
+        first_clear_lookup=lookup,
+    )
+    response = asyncio.run(preview_request(preview, 'GET', 'state'))
+    room = asyncio.run(response.json())['rooms'][0]
+    assert room.get('firstClearDeath') == (7 if len(keys) == 1 else None)
+
+
+def test_preview_with_level_uses_only_the_assembled_identity() -> None:
+    mod = LocalMod('Pack.zip')
+    maps = tuple(
+        ModMap(ContentPath(f'Maps/Pack/{stem}.bin'), mod) for stem in ('01-Map-A', '1B-Map')
+    )
+    level = Level('Pack/01-Map-A', maps)
+    queried: list[MapKey] = []
+
+    def lookup(sid: str, side: LevelSide) -> RoomStats | None:
+        queried.append((sid, side))
+        return None
+
+    MapPreview(
+        level[LevelSide.B],
+        MapLayout(()),
+        title='Map',
+        level_side=(level, LevelSide.B),
+        first_clear_lookup=lookup,
+    )
+    assert queried == [('Pack/01-Map-A', LevelSide.B)]
+
+
 def test_first_clear_lookup_is_cached_and_failed_navigation_keeps_current_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -148,6 +205,7 @@ def test_first_clear_lookup_is_cached_and_failed_navigation_keeps_current_page(
     preview = MapPreview(
         ContentPath('Maps/Pack/Source.bin'),
         MapLayout((MapRoom('source', 0, 0, 8, 8),), (MapEntrance('source', level.sid),)),
+        title='Source',
         first_clear_lookup=lookup,
         routable_maps={level.sid: (level, LevelSide.A)},
     )
@@ -165,6 +223,61 @@ def test_first_clear_lookup_is_cached_and_failed_navigation_keeps_current_page(
     assert queried == [('Pack/Source', LevelSide.A), (level.sid, LevelSide.A)]
 
 
+@pytest.mark.parametrize('failure', ['connect', 'query', 'payload'])
+def test_route_read_failure_keeps_current_page_history_and_saved_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    store = RouteStore(tmp_path / 'routes.sqlite3')
+    source = ContentPath('Maps/Pack/Source.bin')
+    target, side = make_level_side(file_path='Maps/Pack/Target.bin')
+    saved = MapRoute(map_file=source.as_posix(), rooms=('source',), room_counts={'source': 2})
+    store.save(saved)
+    preview = MapPreview(
+        source,
+        MapLayout((MapRoom('source', 0, 0, 8, 8),), (MapEntrance('source', target.sid),)),
+        title='Source',
+        route_store=store,
+        saved_route=saved,
+        routable_maps={target.sid: (target, side)},
+    )
+    monkeypatch.setattr(
+        MapLayout, 'from_map', lambda *_args, **_kwargs: MapLayout((MapRoom('target', 0, 0, 8, 8),))
+    )
+
+    async def check() -> None:
+        async with preview_client(preview) as (client, url):
+            payload = {'targetSid': target.sid}
+            async with client.post(f'{url}/open', json=payload) as opened:
+                assert opened.status == 200
+                forward = await opened.json()
+            async with client.post(f'{url}/back') as back:
+                before = await back.json()
+                assert before['canForward'] and before['selected'] == ['source']
+            if failure == 'connect':
+                store.path = tmp_path
+            elif failure == 'query':
+                store.path = tmp_path / 'empty.sqlite3'
+            else:
+                with store.connect() as conn:
+                    conn.execute(
+                        'INSERT INTO map_routes (map_file, updated_at, payload) VALUES (?, ?, ?)',
+                        (target[side].file_path.as_posix(), '2026-12-12', '{}'),
+                    )
+            async with client.post(f'{url}/open', json=payload) as failed:
+                assert failed.status == 500
+                assert failed.content_type == 'application/json'
+                assert target[side].file_path.as_posix() in (await failed.json())['error']
+            async with client.get(f'{url}/state') as current:
+                assert await current.json() == before
+            async with client.post(f'{url}/cancel') as cancelled:
+                assert await cancelled.json() == before
+            async with client.post(f'{url}/forward') as restored:
+                assert await restored.json() == forward
+
+    asyncio.run(check())
+    assert RouteStore(tmp_path / 'routes.sqlite3').load(saved.map_file) == saved
+
+
 def test_failed_route_save_returns_json_and_preserves_cancel_baseline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -177,6 +290,7 @@ def test_failed_route_save_returns_json_and_preserves_cancel_baseline(
     preview = MapPreview(
         map_info,
         layout,
+        title='Map',
         route_store=store,
         saved_route=original,
         on_route_saved=saved_routes.append,
@@ -205,7 +319,11 @@ def test_failed_route_save_returns_json_and_preserves_cancel_baseline(
             assert store.load(original.map_file) == original
             assert saved_routes == []
             reopened = MapPreview(
-                map_info, layout, route_store=store, saved_route=store.load(original.map_file)
+                map_info,
+                layout,
+                title='Map',
+                route_store=store,
+                saved_route=store.load(original.map_file),
             )
             state_response = await preview_request(reopened, 'GET', 'state')
             assert (await state_response.text()) is not None
@@ -230,6 +348,7 @@ def test_map_preview_rejects_invalid_browser_requests() -> None:
     preview = MapPreview(
         ContentPath('Maps/Test.bin'),
         MapLayout((MapRoom('room', 0, 0, 8, 8),)),
+        title='Test',
     )
 
     async def check() -> tuple[ClientResponse, ClientResponse]:
@@ -322,6 +441,7 @@ def test_map_preview_accumulates_exact_ticks_before_display(
     preview = MapPreview(
         ContentPath('Maps/Test.bin'),
         MapLayout((MapRoom('a', 0, 0, 320, 184), MapRoom('b', 400, 0, 320, 184))),
+        title='Test',
         first_clear_rooms=('a', 'b'),
         first_clear_lookup=make_first_clear_lookup(
             {},
@@ -349,6 +469,7 @@ def test_map_preview_preserves_duration_without_tick_conversion() -> None:
     preview = MapPreview(
         ContentPath('Maps/Test.bin'),
         MapLayout(tuple(MapRoom(name, i * 400, 0, 320, 184) for i, name in enumerate('abc'))),
+        title='Test',
         first_clear_rooms=('a', 'b', 'c'),
         first_clear_lookup=make_first_clear_lookup(
             {}, {}, {'Test': dict.fromkeys('abc', duration)}
@@ -364,6 +485,7 @@ def test_map_preview_serializes_public_respawn_positions() -> None:
     preview = MapPreview(
         ContentPath('Maps/Test.bin'),
         MapLayout((MapRoom('a', 0, 0, 320, 184, respawns=(MapRespawn(8, 16.5),)),)),
+        title='Test',
     )
     response = asyncio.run(preview_request(preview, 'GET', 'state'))
     assert asyncio.run(response.text()) is not None
@@ -383,6 +505,7 @@ def test_map_preview_cumulative_time_stops_after_a_missing_room_time() -> None:
                 MapRoom('goal', 800, 0, 320, 184),
             )
         ),
+        title='Map',
         first_clear_rooms=('start', 'middle', 'goal'),
         first_clear_lookup=make_first_clear_lookup(
             {},
@@ -432,6 +555,7 @@ def test_map_preview_state_exposes_configured_marker_sprite() -> None:
                 ),
             )
         ),
+        title='Map',
     )
 
     response = asyncio.run(preview_request(preview, 'GET', 'state'))
@@ -457,6 +581,7 @@ def test_map_preview_persists_entity_exclusions_with_the_route(tmp_path: Path) -
         MapLayout(
             (MapRoom('room', 0, 0, 8, 8, entities=(MapPreviewEntity(4, 4, 'seed', key='seed'),)),)
         ),
+        title='Map',
         saved_route=MapRoute(
             map_file=map_info.as_posix(),
             rooms=(),
@@ -512,6 +637,7 @@ def test_map_preview_state_exposes_collectible_summary_inputs() -> None:
                 ),
             )
         ),
+        title='Map',
         saved_route=MapRoute(
             map_file=map_info.as_posix(),
             rooms=(),
@@ -542,6 +668,7 @@ def test_read_only_map_preview_marks_audited_entities_without_exposing_routes() 
             (MapRoom('start', 0, 0, 320, 184, entities=(MapPreviewEntity(8, 16, 'strawberry'),)),),
             (MapEntrance('start', 'Author/Pack/Target', 16, 24, 32, 24),),
         ),
+        title='Map',
         audit_entities={'start': (MapPreviewEntity(32, 48, 'audit'),)},
         read_only=True,
     )
@@ -585,6 +712,7 @@ def test_preview_mode_exposes_routes_and_can_save_edits() -> None:
                 ),
             ),
         ),
+        title='Map',
         initial_mode=MapPreviewMode.PREVIEW,
     )
 
@@ -622,6 +750,7 @@ def test_map_preview_save_validates_rooms_and_persists_layout_order(tmp_path: Pa
     preview = MapPreview(
         map_info,
         MapLayout((MapRoom('start', 0, 0, 320, 184), MapRoom('goal', 400, 0, 320, 184))),
+        title='Map',
         route_store=local_data,
     )
 
@@ -644,6 +773,7 @@ def test_map_preview_saves_explicit_in_game_room_counts(tmp_path: Path) -> None:
     preview = MapPreview(
         map_info,
         MapLayout((MapRoom('start', 0, 0, 320, 184), MapRoom('goal', 400, 0, 320, 184))),
+        title='Map',
         route_store=local_data,
     )
 
@@ -672,6 +802,7 @@ def test_map_preview_rejects_non_positive_explicit_room_count(tmp_path: Path) ->
     preview = MapPreview(
         map_info,
         MapLayout((MapRoom('start', 0, 0, 320, 184),)),
+        title='Map',
         route_store=RouteStore(tmp_path / 'local-data.sqlite3'),
     )
 
@@ -685,7 +816,7 @@ def test_map_preview_rejects_non_positive_explicit_room_count(tmp_path: Path) ->
 
 
 def test_map_preview_serves_packaged_game_assets() -> None:
-    preview = MapPreview(ContentPath('Maps/Author/Pack/Map.bin'), MapLayout(()))
+    preview = MapPreview(ContentPath('Maps/Author/Pack/Map.bin'), MapLayout(()), title='Map')
     response = asyncio.run(preview_request(preview, 'GET', 'game-assets/strawberry.png'))
 
     assert response.content_type == 'image/png'
@@ -710,22 +841,8 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
 ) -> None:
     source = ContentPath('Maps/Author/Pack/Source.bin')
     target = ContentPath('Maps/Author/Pack/Target.bin')
-    source_mod = make_installed_mod(
-        source='directory',
-        filename='SourceMod',
-        path='SourceMod',
-        metadata_name='SourceMod',
-        metadata_version=None,
-        maps=[source],
-    )
-    target_mod = make_installed_mod(
-        source='directory',
-        filename='TargetMod',
-        path='TargetMod',
-        metadata_name='TargetMod',
-        metadata_version=None,
-        maps=[target],
-    )
+    source_mod = LocalMod('SourceMod')
+    target_mod = LocalMod('TargetMod')
     local_data = RouteStore(tmp_path / 'local-data.sqlite3')
     local_data.save(MapRoute(map_file=target.as_posix(), rooms=('saved',)))
     preview = MapPreview(
@@ -733,14 +850,19 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
         MapLayout(
             (MapRoom('lobby', 0, 0, 320, 184),), (MapEntrance('lobby', 'Author/Pack/Target'),)
         ),
+        title='Source',
         route_store=local_data,
         first_clear_lookup=make_first_clear_lookup({'Author/Pack/Target': ('target',)}),
         dialogs={
-            'en': {
-                'Author_Pack_Source': 'Source',
-                'Author_Pack_Target': 'Target',
-            }
+            'en': CaseFoldDict(
+                {
+                    'Author_Pack_Source': 'Source',
+                    'Author_Pack_Target': 'Target',
+                }
+            ),
+            'ja': CaseFoldDict({'Author_Pack_Target': 'ターゲット'}),
         },
+        lang='ja',
         routable_maps={
             'Author/Pack/Target': (
                 Level(
@@ -752,6 +874,7 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
         },
     )
     loaded_targets: list[Map] = []
+    decoding = Barrier(2, timeout=5)
 
     def load_target(
         loaded_map: Map,
@@ -761,6 +884,7 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
         observe_decode: MapDecodeObserver | None = None,
     ) -> MapLayout:
         loaded_targets.append(loaded_map)
+        decoding.wait()
         return MapLayout((MapRoom('target:cp', 0, 0, 320, 184), MapRoom('saved', 400, 0, 320, 184)))
 
     monkeypatch.setattr(
@@ -770,6 +894,9 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
 
     async def check() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         async with preview_client(preview) as (client, url):
+            async with client.get(f'{url}/state') as response:
+                state = await response.json()
+            assert state['entrances'][0]['targetTitle'] == 'ターゲット'
             first_open, second_open = await asyncio.gather(
                 client.post(f'{url}/open', json={'targetSid': 'Author/Pack/Target'}),
                 client.post(f'{url}/open', json={'targetSid': 'Author/Pack/Target'}),
@@ -783,7 +910,7 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
 
     opened, backed, forwarded = asyncio.run(check())
 
-    assert opened['title'] == 'Target'
+    assert opened['title'] == 'ターゲット'
     assert opened['selected'] == ['saved']
     assert opened['firstClearRooms'] == ['target:cp']
     assert opened['canBack'] is True
@@ -791,7 +918,7 @@ def test_map_preview_opens_only_a_linked_map_and_keeps_page_history(
     assert backed['title'] == 'Source'
     assert backed['canBack'] is False
     assert backed['canForward'] is True
-    assert forwarded['title'] == 'Target'
+    assert forwarded['title'] == 'ターゲット'
     assert loaded_targets
     assert all(
         isinstance(loaded_target, ModMap) and loaded_target.mod is target_mod
@@ -804,22 +931,8 @@ def test_map_preview_uses_runtime_level_key_for_linked_isolated_side(
 ) -> None:
     source = ContentPath('Maps/Author/Pack/Source.bin')
     target = ContentPath('Maps/Author/Pack/Target-B.bin')
-    source_mod = make_installed_mod(
-        source='directory',
-        filename='SourceMod',
-        path='SourceMod',
-        metadata_name='SourceMod',
-        metadata_version=None,
-        maps=[source],
-    )
-    target_mod = make_installed_mod(
-        source='directory',
-        filename='TargetMod',
-        path='TargetMod',
-        metadata_name='TargetMod',
-        metadata_version=None,
-        maps=[target],
-    )
+    source_mod = LocalMod('SourceMod')
+    target_mod = LocalMod('TargetMod')
     target_level = Level(
         sid='Author/Pack/Target-B',
         maps=(ModMap(target, target_mod),),
@@ -830,12 +943,13 @@ def test_map_preview_uses_runtime_level_key_for_linked_isolated_side(
             (MapRoom('lobby', 0, 0, 320, 184),),
             (MapEntrance('lobby', target_level.sid),),
         ),
+        title='Source',
         first_clear_lookup=make_first_clear_lookup(
             {target_level.sid: ('target',)},
             {target_level.sid: {'target': 4}},
             {target_level.sid: {'target': Duration.from_dotnet_ticks(2500 * 10000)}},
         ),
-        dialogs={'en': {'Author_Pack_Target_B': 'Isolated Side'}},
+        dialogs={'en': CaseFoldDict({'Author_Pack_Target_B': 'Isolated Side'})},
         routable_maps={target_level.sid: (target_level, LevelSide.A)},
     )
     monkeypatch.setattr(
@@ -864,6 +978,7 @@ def test_map_preview_serves_loopback_state_and_persists_saved_route(
     preview = MapPreview(
         map_info,
         MapLayout((MapRoom('start', 0, 0, 320, 184), MapRoom('goal', 400, 0, 320, 184))),
+        title='Map',
         route_store=local_data,
     )
     urls: list[str] = []

@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from aiohttp import ClientSession
+from collex import CaseFoldDict
 
 from berries.game.content import ContentPath
 from berries.map_layout import MapEntrance, MapLayout, MapPreviewEntity, MapRespawn, MapRoom
@@ -16,14 +17,15 @@ from test_support.preview import preview_request, preview_url
 @pytest.mark.parametrize('seeded', (False, True))
 def test_public_preview_observes_updates_to_supplied_dialog_mapping(seeded: bool) -> None:
     target, side = make_level_side(file_path='Maps/Pack/Target.bin')
-    dialogs: dict[str, dict[str, str]] = {'en': {}} if seeded else {}
+    dialogs: dict[str, CaseFoldDict[str]] = {'en': CaseFoldDict()} if seeded else {}
     preview = MapPreview(
         ContentPath('Maps/Pack/Source.bin'),
         MapLayout((MapRoom('start', 0, 0, 32, 32),), (MapEntrance('start', target.sid),)),
+        title='Source',
         dialogs=dialogs,
         routable_maps={target.sid: (target, side)},
     )
-    dialogs['en'] = {target.dialog_key: 'Updated target'}
+    dialogs['en'] = CaseFoldDict({target.dialog_key: 'Updated target'})
     response = asyncio.run(preview_request(preview, 'GET', 'state'))
     state = asyncio.run(response.json())
     assert state['entrances'][0]['targetTitle'] == 'Updated target'
@@ -100,6 +102,7 @@ def test_public_preview_rejects_unavailable_map_entry() -> None:
             (MapRoom('start', 0, 0, 320, 184),),
             (MapEntrance('start', 'Author/Pack/Target'),),
         ),
+        title='Map',
     )
 
     response = asyncio.run(
@@ -115,6 +118,7 @@ def test_public_preview_serves_loopback_state_and_cleans_up(
     preview = MapPreview(
         ContentPath('Maps/Test.bin'),
         MapLayout((MapRoom('room', 0, 0, 8, 8),)),
+        title='Test',
     )
     urls: list[str] = []
     monkeypatch.setattr(

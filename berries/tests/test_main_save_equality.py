@@ -10,6 +10,7 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
+from berries.game.saves.unknown import unknown_fields_context
 from test_support.save_docs import normal_save_xml, parsed_session, require_map
 
 
@@ -101,7 +102,8 @@ def test_legacy_session_is_compared_even_when_safe_session_is_selected() -> None
 def test_recovery_marker_participates_but_read_policy_does_not() -> None:
     source = normal_save_xml('<SaveData/>')
     value = MainSave.fromstring(source, strict=True)
-    other = MainSave.fromstring(source, strict=False, unknown='warn')
+    with unknown_fields_context(warn=True):
+        other = MainSave.fromstring(source, strict=False)
     assert value == other
     other.install_mod_progress(deepcopy(value))
     assert value != other

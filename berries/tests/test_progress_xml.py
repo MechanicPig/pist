@@ -123,6 +123,12 @@ def test_main_campaign_fields_match_level_set_decode_without_changing_tree(stric
     assert etree.tostring(root) == before
 
 
+def test_main_campaign_reports_its_location_on_missing_required_fields() -> None:
+    with pytest.raises(BadProgressSave, match='Areas') as caught:
+        CampaignProgress.from_main_xml(etree.Element('SaveData'), path='Parent.SaveData')
+    assert caught.value.__notes__ == ['While reading Parent.SaveData.']
+
+
 def test_main_campaign_fields_validate_nested_unknowns_at_original_path() -> None:
     from berries.game.saves.unknown import UnknownSaveFieldError
 
@@ -185,7 +191,7 @@ def test_edit_fields_sets_bests_and_stored_count_offset() -> None:
     assert restored.total_strawberries == 6
 
 
-def test_clear_retains_level_structure_and_counter_offset() -> None:
+def test_campaign_reset_retains_level_structure_and_zeros_map_counters() -> None:
     campaign = _decode()
     campaign.reset()
     encoded = campaign.tostring()
@@ -197,7 +203,7 @@ def test_clear_retains_level_structure_and_counter_offset() -> None:
     assert not progress.strawberries and progress.bests == PersonalBests()
     root = tree.parse(encoded).getroot()
     node = root.find('Areas/AreaStats/Modes/AreaModeStats')
-    assert node is not None and node.get('TotalStrawberries') == '4'
+    assert node is not None and node.get('TotalStrawberries') == '0'
     area = root.find('Areas/AreaStats')
     assert area is not None and area.get('ID') == '17'
 

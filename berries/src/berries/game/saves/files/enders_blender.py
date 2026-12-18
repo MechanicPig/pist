@@ -1,5 +1,6 @@
 """Ender's Blender's complete declared save fields as editable domain data."""
 
+from collections.abc import Mapping
 from typing import ClassVar, Self
 
 from yaml.nodes import MappingNode, Node
@@ -8,8 +9,7 @@ from berries.game.saves import rooms
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.yaml import enders_blender as blender_codec
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
-from berries.game.saves.errors import UnsupportedProgressError
-from berries.game.saves.unknown import UnknownFieldPolicy
+from berries.game.saves.errors import BadProgressSave, UnsupportedProgressError
 
 from .save import ModSave
 from .yaml_file import YamlFile
@@ -51,9 +51,8 @@ class EndersBlenderSave(YamlFile, ModSave):
         /,
         *,
         strict: bool = True,
-        unknown: UnknownFieldPolicy = 'error',
     ) -> Self:
-        result = super().fromstring(data, unknown=unknown)
+        result = super().fromstring(data)
         if strict:
             result._validate_timers()  # noqa: SLF001
         return result
@@ -66,9 +65,8 @@ class EndersBlenderSave(YamlFile, ModSave):
         *,
         encoding: str | None = None,
         strict: bool = True,
-        unknown: UnknownFieldPolicy = 'error',
     ) -> Self:
-        result = super().frombytes(data, encoding=encoding, unknown=unknown)
+        result = super().frombytes(data, encoding=encoding)
         if strict:
             result._validate_timers()  # noqa: SLF001
         return result
@@ -77,12 +75,13 @@ class EndersBlenderSave(YamlFile, ModSave):
         for prefix, records in zip(_PREFIXES, (self.first_clear, self.last_saved), strict=True):
             for key, stats in records.items():
                 for room, duration in stats.room_times.items():
-                    values_codec.validate_timer_duration(
-                        duration, path=f'{prefix}_timer[{key!r}][{room!r}]'
-                    )
+                    try:
+                        values_codec.validate_timer_duration(duration)
+                    except BadProgressSave as error:
+                        error.add_note(f'While reading {prefix}_timer[{key!r}][{room!r}].')
+                        raise
 
-    def _read_root(self, root: MappingNode, *, unknown: UnknownFieldPolicy = 'error') -> None:
-        entries = yaml_nodes.mapping(root)
+    def _read_root(self, entries: Mapping[str, Node]) -> None:
         self.first_clear = rooms.read_records(entries, _PREFIXES[0])
         self.last_saved = rooms.read_records(entries, _PREFIXES[1])
         self.room_names = blender_codec.parse_room_names(

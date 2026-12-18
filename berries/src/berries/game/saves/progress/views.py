@@ -92,6 +92,9 @@ class VanillaProgressView:
             level.reset()
 
 
+type AnyCampaignProgress = CampaignProgress | VanillaProgressView
+
+
 class ModsProgressView:
     """Mod fields and partition indexes bound to a main or backup save root."""
 

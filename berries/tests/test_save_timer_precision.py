@@ -2,6 +2,7 @@
 
 import pytest
 from lxml import etree
+from pydantic import ValidationError
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
@@ -10,7 +11,13 @@ from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
-from berries.game.saves.progress import CampaignProgress, LevelProgress, MapProgress, Session
+from berries.game.saves.progress import (
+    CampaignProgress,
+    LevelProgress,
+    MapProgress,
+    PersonalBests,
+    Session,
+)
 from berries.game.saves.rooms import RoomStats
 from test_support.save_docs import parsed_session
 
@@ -47,8 +54,10 @@ def test_backup_nested_timers_receive_strict_policy(field: str) -> None:
     assert node is not None
     node.set(field, '1')
     xml = etree.tostring(root)
-    with pytest.raises(ValueError, match=field):
+    with pytest.raises(ValidationError, match=field) as caught:
         ModBackupSave.frombytes(xml)
+    assert caught.value.errors()[0]['loc'] == (field,)
+    assert caught.value.__notes__ == ['While reading ModSaveData.LevelSets[0].Areas[0].Modes[0].']
     loose = ModBackupSave.frombytes(xml, strict=False)
     assert ModBackupSave.fromstring(loose.tostring(), strict=False).tostring() == loose.tostring()
 
@@ -67,6 +76,14 @@ def test_session_timer_and_old_stats_follow_strict_policy(nested: bool) -> None:
         Session.from_xml(root, strict=True)
     loose = Session.from_xml(root)
     assert Session.from_xml(tree.parse(loose.tostring()).getroot()) == loose
+
+
+@pytest.mark.parametrize('field', ['BestTime', 'BestFullClearTime'])
+def test_personal_best_timer_error_identifies_the_attribute(field: str) -> None:
+    root = etree.Element('AreaModeStats', {field: '1'})
+    with pytest.raises(BadProgressSave, match='17 ms') as caught:
+        PersonalBests.from_xml(root, strict=True)
+    assert caught.value.__notes__ == [f'While reading AreaModeStats.{field}.']
 
 
 def test_direct_map_strict_read_checks_timer_without_changing_write_policy() -> None:
@@ -97,8 +114,11 @@ def test_blender_checks_game_timer_but_never_rta(prefix: str, ticks: int) -> Non
         f'mapDict_roomStat_{prefix}_rtatimer: {{Pack/Map: {{room: 13}}}}\n'
     )
     if ticks % 170000:
-        with pytest.raises(BadProgressSave, match=r'Pack/Map.*room'):
+        with pytest.raises(BadProgressSave, match=r'Pack/Map.*room') as caught:
             EndersBlenderSave.fromstring(data)
+        assert caught.value.__notes__ == [
+            f"While reading mapDict_roomStat_{prefix}_timer['Pack/Map']['room']."
+        ]
     else:
         EndersBlenderSave.fromstring(data)
     loose = EndersBlenderSave.frombytes(data.encode(), strict=False)

@@ -59,8 +59,7 @@ DatePickerScreen, RecordRefScreen, RecordEditorScreen, AuthorSelectionScreen { a
 .record-wide-control { column-span: 3; }
 .record-date-control Input { width: 1fr; }
 .record-date-picker { width: auto; margin-left: 1; }
-.record-note-control { column-span: 3; height: 1; }
-.record-author-placeholder, .record-route-placeholder { color: $foreground 50%; }
+.record-author-placeholder { color: $foreground 50%; }
 .record-field-warning { color: $warning; }
 #record-confirm-actions Button, #author-select-actions Button { margin-left: 1; }
 

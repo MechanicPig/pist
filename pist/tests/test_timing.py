@@ -3,11 +3,17 @@
 import asyncio
 import logging
 from collections.abc import Iterator
+from itertools import count
 from typing import cast
 
 import pytest
 
+from berries.game.levels import LevelSide
+from berries.game.saves.files.collab_utils2 import CollabUtils2Save
+from berries.game.saves.lazy_session import LazySession
 from pist import timing
+from pist.saves import SaveProgress
+from test_support.save_docs import parsed_session
 
 
 @pytest.fixture(autouse=True)
@@ -121,6 +127,34 @@ def test_async_siblings_and_worker_threads_share_only_their_parent(
         assert observed[name]['requests'] == 1
     assert observed['separate']['parent_id'] is None
     assert observed['separate']['trace_id'] != observed['root']['trace_id']
+
+
+def test_collab_decode_timing_only_covers_reads_without_a_value(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    xml = parsed_session('Map', LevelSide.A).tostring()
+    entry = LazySession('Map', xml)
+    collab = CollabUtils2Save()
+    collab.sessions.add(entry)
+    collab.sessions.add(LazySession('Bad', '<broken'))
+    save = SaveProgress(0, {}, collab=collab)
+    # Every measured operation exceeds the threshold, including accidental cache-hit timings.
+    monkeypatch.setattr(timing, 'perf_counter', count().__next__)
+    operation = 'save.collab_session.decode'
+    with caplog.at_level(logging.INFO, logger='pist.timing'):
+        assert save.is_in_progress('Map', LevelSide.A)
+        assert events(caplog)[operation]['xml_length'] == len(xml)
+        caplog.clear()
+        assert save.is_in_progress('Map', LevelSide.A)
+        entry.value = parsed_session('Map', LevelSide.B)
+        assert save.is_in_progress('Map', LevelSide.B)
+        assert operation not in events(caplog)
+        del entry.value
+        assert save.is_in_progress('Map', LevelSide.A)
+        assert events(caplog)[operation]['outcome'] == 'ok'
+        with pytest.raises(ValueError, match='Bad'):
+            save.is_in_progress('Bad', LevelSide.A)
+        assert events(caplog)[operation]['outcome'] == 'error'
 
 
 def test_detail_threshold_still_records_failures(

@@ -4,8 +4,8 @@ from collex import CaseFoldDict, FrozenCaseFoldDict
 from regex import Match
 
 from ._syntax import REFERENCE, SETTINGS
-from .catalog import Dialog
 from .cst import Command, Document, Entry, PortraitDisplay, Reference, ValueLine
+from .types import Dialog
 
 
 def rename(obj: Document | Dialog, old: str, new: str, /) -> None:
@@ -16,7 +16,10 @@ def rename(obj: Document | Dialog, old: str, new: str, /) -> None:
 def rename_many(
     obj: Document | Dialog, repl: CaseFoldDict[str] | FrozenCaseFoldDict[str], /
 ) -> None:
-    """Rename definitions and references simultaneously, including undefined references."""
+    """Rename definitions and references simultaneously, including undefined references.
+
+    For a document, visit only dialogue entries and the references in their values.
+    """
     if isinstance(obj, Document):
         _rename_doc(obj, repl)
     else:

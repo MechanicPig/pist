@@ -12,35 +12,34 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Self
 
-from collex import FrozenCaseFoldDict
-
-from . import collab, content, dialog, everest, levels, vanilla
-from . import mods as game_mods
+from . import collab, content, dialog, dialog_keys, levels, vanilla
 from .map_hiders import MapHiderIssue, MapHiderResolution, MapHiderRules
 from .maps import Map, ModMap
+from .mod_scan import ModScanError, ModScanner, ModScanReport, ScannedMod
+from .mods.loading import ModLoadingIssue, resolve_mod_loading
+from .mods.local import MODS_DIRNAME, LocalMod
+from .mods.requirements import DependencyIssue
+
+__all__ = [
+    'COLLAB_UTILS2',
+    'Campaign',
+    'CampaignCatalog',
+    'CatalogIssue',
+    'CollabHubCampaign',
+    'CollabSubCampaign',
+    'DependencyIssue',
+    'MapOverride',
+    'ModCampaign',
+    'ModLoadingIssue',
+    'ReservedCampaignIssue',
+    'VanillaCampaign',
+    'resolve_campaign_refs',
+]
 
 COLLAB_UTILS2 = 'CollabUtils2'
 
 
-@dataclass(frozen=True, slots=True)
-class DependencyIssue:
-    """An unsatisfied dependency and the version actually loaded, if present."""
-
-    dependency: everest.Dependency
-    loaded: everest.ModMetadata | None
-
-
-@dataclass(frozen=True, slots=True)
-class ModLoadingIssue:
-    """One manifest entry excluded from loading by unresolved dependencies."""
-
-    mod: game_mods.InstalledMod
-    metadata: everest.ModMetadata
-    required: tuple[DependencyIssue, ...]
-    optional: tuple[DependencyIssue, ...]
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ReservedCampaignIssue:
     """Mod maps using the reserved Celeste LevelSet, with original-map SID collisions."""
 
@@ -51,7 +50,7 @@ class ReservedCampaignIssue:
 type CatalogIssue = ModLoadingIssue | ReservedCampaignIssue | MapHiderIssue
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapOverride:
     """One map asset replaced by a later Everest content crawl."""
 
@@ -60,17 +59,25 @@ class MapOverride:
     replacement: Map
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Campaign:
     """Shared map grouping and Dialog identity for concrete campaign types."""
 
     directory: content.ContentPath
     levels: tuple[levels.Level, ...]
 
+    def __post_init__(self) -> None:
+        content.validate_campaign_dir_path(self.directory)
+
     @property
     def dialog_key(self) -> str:
         """Return the Dialog key derived from this LevelSet directory."""
-        return dialog.key_from_campaign_dir(self.directory)
+        return dialog_keys.campaign_dir_key(self.directory)
+
+    @property
+    def dialog_keys(self) -> tuple[str, ...]:
+        """Return the candidate Dialog keys for this campaign's name."""
+        return dialog_keys.campaign_keys(self.dialog_key)
 
     @property
     def ref(self) -> str:
@@ -87,20 +94,20 @@ class Campaign:
         for level in self.levels:
             yield from level.maps
 
-    def uses_mod(self, mod: game_mods.InstalledMod) -> bool:
+    def uses_mod(self, mod: LocalMod) -> bool:
         """Return whether any map in this campaign is supplied by this physical Mod."""
         return any(
-            isinstance(map_file, ModMap) and map_file.mod is mod for map_file in self.iter_maps()
+            isinstance(map_file, ModMap) and map_file.mod == mod for map_file in self.iter_maps()
         )
 
-    def iter_sides(self) -> Iterator[tuple[levels.Level, levels.LevelSide]]:
+    def iter_sides(self) -> Iterator[levels.LevelRef]:
         """Yield every Level and available Side in stable display order."""
         for level in self.levels:
             for side in level.sides:
                 yield level, side
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ModCampaign(Campaign):
     """One Mod LevelSet assembled from active maps across physical packages."""
 
@@ -110,7 +117,7 @@ class ModCampaign(Campaign):
         return self.directory == content.MAPS_DIR / 'Celeste'
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class VanillaCampaign(Campaign):
     """The original game's campaign, distinct from Mod LevelSets."""
 
@@ -120,21 +127,21 @@ class VanillaCampaign(Campaign):
         return 'Celeste'
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CollabSubCampaign(ModCampaign):
     """A Collab LevelSet other than its hub, hidden from ordinary map selection."""
 
     collab_id: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CollabHubCampaign(ModCampaign):
     """A Collab's canonical 0-Lobbies campaign, displayed under its collection title."""
 
     collab_id: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class CampaignCatalog:
     """The active Maps assets and their grouping after one Everest-style load.
 
@@ -144,64 +151,73 @@ class CampaignCatalog:
     campaigns: tuple[Campaign, ...]
     hidden_campaigns: tuple[Campaign, ...]
     overrides: tuple[MapOverride, ...]
-    unloaded_mods: tuple[game_mods.InstalledMod, ...]
-    dialogs: Mapping[str, Mapping[str, str]]
+    loaded_mods: Mapping[LocalMod, ScannedMod]
+    unloaded_mods: tuple[ScannedMod, ...]
+    dialogs: dialog.Catalog
     issues: tuple[CatalogIssue, ...] = ()
 
-    def __post_init__(self) -> None:
-        dialogs: dialog.FrozenCatalog = frozendict(
-            **{lang: FrozenCaseFoldDict(entries) for lang, entries in self.dialogs.items()}
-        )
-        object.__setattr__(self, 'dialogs', dialogs)
+    def mod_for(self, map_file: Map) -> ScannedMod | None:
+        """Look up the package's scan in this catalog, including overridden assets."""
+        return self.loaded_mods.get(map_file.mod) if isinstance(map_file, ModMap) else None
 
     @classmethod
     def from_game_dir(
         cls,
         game_dir: Path,
         *,
-        scan_report: game_mods.ModScanReport | None = None,
+        scan_report: ModScanReport | None = None,
+        dialog_languages: Collection[str] | None = None,
         map_hider_rules: MapHiderRules | None = None,
         on_error: Callable[[dialog.DialogReadError], None] | None = None,
-        on_scan_error: Callable[[game_mods.ModScanError], None] | None = None,
+        on_scan_error: Callable[[ModScanError], None] | None = None,
     ) -> Self:
         """Load original and enabled Mod content, retaining structured loading issues.
 
         An existing report may be reused after a progress-aware scan of the same
-        installation. Packaged hiding rules read only the game's Helper settings;
-        callers may explicitly supply other rule declarations. Dialog read failures
-        propagate unless on_error handles them and allows partial results.
+        installation. If supplied, dialog_languages restricts the Dialog used from both
+        the original game and the report. Packaged hiding rules read only the game's
+        Helper settings; callers may explicitly supply other rule declarations.
+        Dialog read failures propagate unless on_error allows partial results.
         """
         if scan_report is None:
             if not game_dir.is_dir():
                 raise ValueError(f'Game directory does not exist: {game_dir!r}')
-            mods_dir = game_dir / game_mods.MODS_DIRNAME
+            mods_dir = game_dir / MODS_DIRNAME
             scan_report = (
-                game_mods.ModScanner(game_dir, on_error=on_scan_error).scan()
+                ModScanner(
+                    game_dir, dialog_languages=dialog_languages, on_error=on_scan_error
+                ).scan(read_disabled_metadata=False)
                 if mods_dir.exists()
-                else game_mods.ModScanReport(mods_dir=str(mods_dir), disabled_filenames=(), mods=())
+                else ModScanReport(mods_dir=str(mods_dir), disabled_filenames=(), mods=())
             )
-        elif Path(scan_report.mods_dir).resolve() != (game_dir / 'Mods').resolve():
+        elif not isinstance(scan_report, ModScanReport):
+            raise TypeError('Catalog requires a content scan report from ModScanner.scan().')
+        elif Path(scan_report.mods_dir).resolve() != (game_dir / MODS_DIRNAME).resolve():
             raise ValueError('Mod scan report belongs to a different game directory.')
-        base = vanilla.load_dialogs(game_dir, mode='raw', on_error=on_error)
+        base = vanilla.load_dialogs(
+            game_dir, mode='raw', languages=dialog_languages, on_error=on_error
+        )
         return cls._from_inputs(
             scan_report.enabled_mods,
             vanilla_maps=vanilla.load_maps(game_dir),
             base=base,
+            dialog_languages=dialog_languages,
             map_hider_rules=map_hider_rules or MapHiderRules(game_dir),
         )
 
     @classmethod
     def _from_inputs(
         cls,
-        mods: Sequence[game_mods.InstalledMod],
+        mods: Sequence[ScannedMod],
         *,
         vanilla_maps: Iterable[Map] = (),
-        base: Mapping[str, Mapping[str, str]] | None = None,
+        base: dialog.DialogDefinitions | None = None,
+        dialog_languages: Collection[str] | None = None,
         map_hider_rules: MapHiderRules | None = None,
     ) -> Self:
         """Assemble a catalog from read inputs without performing a second scan."""
-        loaded = _resolve_mod_loading(mods)
-        merged = _merge_mod_content(loaded.mods, base)
+        loaded = resolve_mod_loading(mods)
+        merged = _merge_mod_content(loaded.mods, base, dialog_languages)
         hiders = None if map_hider_rules is None else map_hider_rules.resolve(loaded.metadata)
         visible_maps, hidden_maps = _split_hidden_maps(merged, hiders)
         collab_ids = frozenset(
@@ -217,116 +233,62 @@ class CampaignCatalog:
         if (issue := _reserved_campaign_issue(camps, vanilla_levels)) is not None:
             issues.append(issue)
         if vanilla_levels:
-            camps = (
-                VanillaCampaign(content.MAPS_DIR, vanilla_levels),
-                *camps,
-            )
+            camps.insert(0, VanillaCampaign(content.MAPS_DIR, tuple(vanilla_levels)))
         return cls(
-            campaigns=camps,
-            hidden_campaigns=hidden_camps,
+            campaigns=tuple(camps),
+            hidden_campaigns=tuple(hidden_camps),
             overrides=merged.overrides,
-            unloaded_mods=tuple(mod for mod in mods if mod.path not in merged.mods_by_path),
+            loaded_mods=merged.loaded_mods,
+            unloaded_mods=tuple(mod for mod in mods if mod.mod not in merged.loaded_mods),
             dialogs=merged.dialogs,
             issues=tuple(issues),
         )
 
 
-@dataclass(frozen=True, slots=True)
-class _LoadedModContent:
-    mods: tuple[game_mods.InstalledMod, ...]
-    metadata: Mapping[str, everest.ModMetadata]
-    issues: tuple[ModLoadingIssue, ...]
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass
 class _MergedModContent:
     maps: tuple[ModMap, ...]
     overrides: tuple[MapOverride, ...]
     dialogs: dialog.Catalog
-    mods_by_path: Mapping[Path, game_mods.InstalledMod]
-
-
-def _resolve_mod_loading(mods: Sequence[game_mods.InstalledMod]) -> _LoadedModContent:
-    """Resolve Mod dependencies and content-crawl order.
-
-    ``mods`` must retain the scanner's physical-package order: ZIP packages
-    first, then directories, each ordered by file name.  This deliberately
-    models both required and optional dependency delays. Once Everest has
-    considered every package, absent optional dependencies no longer block a
-    package, while a present-but-incompatible optional dependency still does.
-
-    DLL load failures cannot be determined without loading third-party code,
-    so a manifest entry whose applicable dependencies are satisfied is treated
-    as loadable.
-    """
-    entries = [(mod, metadata) for mod in mods for metadata in mod.manifest]
-    loaded_metadata: dict[str, everest.ModMetadata] = {}
-    loaded_mods: list[game_mods.InstalledMod] = []
-    loaded_mod_paths: set[Path] = set()
-    delayed: list[tuple[game_mods.InstalledMod, everest.ModMetadata]] = []
-    for mod, metadata in entries:
-        if _try_load_metadata(
-            mod,
-            metadata,
-            loaded_metadata=loaded_metadata,
-            loaded_mods=loaded_mods,
-            loaded_mod_paths=loaded_mod_paths,
-            enforce_optional_dependencies=True,
-        ):
-            delayed = _load_pending(
-                delayed,
-                loaded_metadata=loaded_metadata,
-                loaded_mods=loaded_mods,
-                loaded_mod_paths=loaded_mod_paths,
-                enforce_optional_dependencies=True,
-            )
-        elif metadata.name not in loaded_metadata:
-            delayed.append((mod, metadata))
-    delayed = _load_pending(
-        delayed,
-        loaded_metadata=loaded_metadata,
-        loaded_mods=loaded_mods,
-        loaded_mod_paths=loaded_mod_paths,
-        enforce_optional_dependencies=False,
-    )
-    issues = tuple(
-        _unloaded_metadata_issue(mod, metadata, loaded_metadata) for mod, metadata in delayed
-    )
-    return _LoadedModContent(tuple(loaded_mods), loaded_metadata, issues)
+    loaded_mods: Mapping[LocalMod, ScannedMod]
 
 
 def _merge_mod_content(
-    mods: Sequence[game_mods.InstalledMod],
-    base: Mapping[str, Mapping[str, str]] | None,
+    mods: Sequence[ScannedMod],
+    base: dialog.DialogDefinitions | None,
+    dialog_languages: Collection[str] | None,
 ) -> _MergedModContent:
     """Merge Dialog and replace map assets in resolved content-crawl order."""
-    dialogs = dialog.merge((mod.dialogs for mod in mods), base=base)
-    for entries in dialogs.values():
-        dialog.normalize_all(entries)
-        dialog.resolve_all(entries)
-        dialog.clean_all(entries)
-    mods_by_path = {mod.path: mod for mod in mods}
+    sources = [dialog.Catalog.from_raw(base)] if base is not None else []
+    for mod in mods:
+        raw = mod.dialogs
+        if dialog_languages is not None:
+            raw = {lang: entries for lang, entries in raw.items() if lang in dialog_languages}
+        if raw:
+            sources.append(dialog.Catalog.from_raw(raw))
+    dialogs = dialog.Catalog.merge(sources)
+    loaded_mods = frozendict((snapshot.mod, snapshot) for snapshot in mods)
     active_maps: dict[content.ContentPath, ModMap] = {}
     overrides: list[MapOverride] = []
-    for mod in mods:
-        for path in mod.map_files:
-            map_file = ModMap(path, mod)
+    for snapshot in mods:
+        for path in snapshot.map_files:
+            map_file = ModMap(path, snapshot.mod)
             if (previous := active_maps.get(path)) is not None:
                 overrides.append(MapOverride(path, previous, map_file))
             active_maps[path] = map_file
-    return _MergedModContent(tuple(active_maps.values()), tuple(overrides), dialogs, mods_by_path)
+    return _MergedModContent(tuple(active_maps.values()), tuple(overrides), dialogs, loaded_mods)
 
 
 def _split_hidden_maps(
     merged: _MergedModContent, map_hiders: MapHiderResolution | None
-) -> tuple[tuple[Map, ...], tuple[Map, ...]]:
+) -> tuple[list[Map], list[Map]]:
     """Separate visible and hidden assets using only confirmed Helper rules."""
     # Everest assigns a physical package's assets to the first manifest entry
     # when it creates ``ModContent``. ``metadata_name`` models that source ID.
     visible_maps: list[Map] = []
     hidden_maps: list[Map] = []
     for map_file in merged.maps:
-        mod = map_file.mod
+        mod = merged.loaded_mods[map_file.mod]
         is_hidden = map_hiders is not None and map_hiders.hides(
             source=mod.metadata_name,
             map_file=map_file.file_path,
@@ -335,25 +297,22 @@ def _split_hidden_maps(
             hidden_maps.append(map_file)
         else:
             visible_maps.append(map_file)
-    return tuple(visible_maps), tuple(hidden_maps)
+    return visible_maps, hidden_maps
 
 
 def _assemble_campaign_groups(
     visible_maps: Collection[Map],
     hidden_maps: Collection[Map],
     collab_ids: AbstractSet[str],
-) -> tuple[tuple[Campaign, ...], tuple[Campaign, ...]]:
+) -> tuple[list[Campaign], list[Campaign]]:
     """Group Mod maps and separate Collab subcampaigns from their lobby collection."""
-    campaigns = _group_campaigns(levels.assemble_mod_levels(visible_maps))
-    campaigns = _mark_lobby_maps(campaigns, collab_ids)
-    campaigns, hidden_collab_campaigns = _split_collab_campaigns(campaigns)
-    hidden_campaigns = _group_campaigns(levels.assemble_mod_levels(hidden_maps))
-    hidden_campaigns = tuple(
-        sorted(
-            (*hidden_campaigns, *hidden_collab_campaigns),
-            key=lambda campaign: campaign.directory.as_posix().casefold(),
-        )
+    grouped = _group_campaigns(levels.assemble_mod_levels(visible_maps))
+    campaigns, hidden_collab_campaigns = _split_collab_campaigns(
+        _mark_campaign_lobby_maps(campaign, collab_ids) for campaign in grouped
     )
+    hidden_campaigns = _group_campaigns(levels.assemble_mod_levels(hidden_maps))
+    hidden_campaigns.extend(hidden_collab_campaigns)
+    hidden_campaigns.sort(key=lambda campaign: campaign.directory.as_posix().casefold())
     return campaigns, hidden_campaigns
 
 
@@ -362,16 +321,15 @@ def _reserved_campaign_issue(
     vanilla_levels: Iterable[levels.Level],
 ) -> ReservedCampaignIssue | None:
     """Identify Mod maps using the reserved vanilla LevelSet and colliding SIDs."""
-    campaign = next(
-        (
-            item
-            for item in campaigns
-            if isinstance(item, ModCampaign) and item.uses_vanilla_campaign
-        ),
-        None,
-    )
+    campaign = None
+    for camp in campaigns:
+        if isinstance(camp, ModCampaign) and camp.uses_vanilla_campaign:
+            campaign = camp
+            break
+
     if campaign is None:
         return None
+
     vanilla_sids = {level.sid for level in vanilla_levels}
     conflicting_sids = sorted(
         {level.sid for level in campaign.levels} & vanilla_sids,
@@ -380,126 +338,13 @@ def _reserved_campaign_issue(
     return ReservedCampaignIssue(campaign, tuple(conflicting_sids))
 
 
-def _load_pending(
-    pending: list[tuple[game_mods.InstalledMod, everest.ModMetadata]],
-    *,
-    loaded_metadata: dict[str, everest.ModMetadata],
-    loaded_mods: list[game_mods.InstalledMod],
-    loaded_mod_paths: set[Path],
-    enforce_optional_dependencies: bool,
-) -> list[tuple[game_mods.InstalledMod, everest.ModMetadata]]:
-    """Load every pending manifest entry that can progress in this phase."""
-    while pending:
-        next_pending: list[tuple[game_mods.InstalledMod, everest.ModMetadata]] = []
-        progressed = False
-        for mod, metadata in pending:
-            if _try_load_metadata(
-                mod,
-                metadata,
-                loaded_metadata=loaded_metadata,
-                loaded_mods=loaded_mods,
-                loaded_mod_paths=loaded_mod_paths,
-                enforce_optional_dependencies=enforce_optional_dependencies,
-            ):
-                progressed = True
-            elif metadata.name not in loaded_metadata:
-                next_pending.append((mod, metadata))
-        if not progressed:
-            return next_pending
-        pending = next_pending
-    return []
-
-
-def _try_load_metadata(
-    mod: game_mods.InstalledMod,
-    metadata: everest.ModMetadata,
-    *,
-    loaded_metadata: dict[str, everest.ModMetadata],
-    loaded_mods: list[game_mods.InstalledMod],
-    loaded_mod_paths: set[Path],
-    enforce_optional_dependencies: bool,
-) -> bool:
-    """Load one metadata entry if Everest would not delay it."""
-    if metadata.name in loaded_metadata:
-        return True
-    if not _metadata_dependencies_loaded(
-        metadata,
-        loaded_metadata,
-        enforce_optional_dependencies=enforce_optional_dependencies,
-    ):
-        return False
-    if mod.path not in loaded_mod_paths:
-        loaded_mods.append(mod)
-        loaded_mod_paths.add(mod.path)
-    loaded_metadata[metadata.name] = metadata
-    return True
-
-
-def _metadata_dependencies_loaded(
-    metadata: everest.ModMetadata,
-    loaded: Mapping[str, everest.ModMetadata],
-    *,
-    enforce_optional_dependencies: bool,
-) -> bool:
-    if not _dependencies_loaded(metadata.dependencies, loaded):
-        return False
-    return all(
-        not enforce_optional_dependencies
-        and dependency.name not in loaded
-        or not game_mods.is_mod_dependency(dependency.name)
-        or _dependency_is_satisfied(dependency, loaded)
-        for dependency in metadata.optional_dependencies
-    )
-
-
-def _dependencies_loaded(
-    dependencies: Iterable[everest.Dependency], loaded: Mapping[str, everest.ModMetadata]
-) -> bool:
-    return all(
-        not game_mods.is_mod_dependency(dependency.name)
-        or _dependency_is_satisfied(dependency, loaded)
-        for dependency in dependencies
-    )
-
-
-def _dependency_is_satisfied(
-    dependency: everest.Dependency, loaded: Mapping[str, everest.ModMetadata]
-) -> bool:
-    metadata = loaded.get(dependency.name)
-    return metadata is not None and (
-        metadata.version or everest.DEFAULT_VERSION
-    ).is_compatible_with(dependency.version or everest.DEFAULT_VERSION)
-
-
-def _unloaded_metadata_issue(
-    mod: game_mods.InstalledMod,
-    metadata: everest.ModMetadata,
-    loaded: Mapping[str, everest.ModMetadata],
-) -> ModLoadingIssue:
-    """Describe why one manifest entry remained outside the loaded Mod graph."""
-    required = tuple(
-        DependencyIssue(dependency, loaded.get(dependency.name))
-        for dependency in metadata.dependencies
-        if game_mods.is_mod_dependency(dependency.name)
-        and not _dependency_is_satisfied(dependency, loaded)
-    )
-    optional = tuple(
-        DependencyIssue(dependency, loaded.get(dependency.name))
-        for dependency in metadata.optional_dependencies
-        if game_mods.is_mod_dependency(dependency.name)
-        and dependency.name in loaded
-        and not _dependency_is_satisfied(dependency, loaded)
-    )
-    return ModLoadingIssue(mod, metadata, required, optional)
-
-
-def _group_campaigns(level_items: Iterable[levels.Level]) -> tuple[Campaign, ...]:
+def _group_campaigns(level_items: Iterable[levels.Level]) -> list[Campaign]:
     """Group final Levels by their exact Everest Level Set directory."""
     grouped: dict[content.ContentPath, list[levels.Level]] = {}
     for level in level_items:
         directory = level[levels.LevelSide.A].campaign_dir
         grouped.setdefault(directory, []).append(level)
-    return tuple(
+    return [
         ModCampaign(
             directory=directory,
             levels=tuple(campaign_levels),
@@ -507,14 +352,7 @@ def _group_campaigns(level_items: Iterable[levels.Level]) -> tuple[Campaign, ...
         for directory, campaign_levels in sorted(
             grouped.items(), key=lambda item: item[0].as_posix().casefold()
         )
-    )
-
-
-def _mark_lobby_maps(
-    campaigns: Iterable[Campaign], collab_ids: AbstractSet[str]
-) -> tuple[Campaign, ...]:
-    """Mark active maps whose assembled SID matches CollabUtils2's lobby predicate."""
-    return tuple(_mark_campaign_lobby_maps(campaign, collab_ids) for campaign in campaigns)
+    ]
 
 
 def _mark_campaign_lobby_maps(campaign: Campaign, collab_ids: AbstractSet[str]) -> Campaign:
@@ -539,7 +377,7 @@ def _mark_campaign_lobby_maps(campaign: Campaign, collab_ids: AbstractSet[str]) 
 
 def _split_collab_campaigns(
     campaigns: Iterable[Campaign],
-) -> tuple[tuple[Campaign, ...], tuple[Campaign, ...]]:
+) -> tuple[list[Campaign], list[Campaign]]:
     """Keep only each Collab's 0-Lobbies level set in the normal collection."""
     visible_campaigns: list[Campaign] = []
     hidden_campaigns: list[Campaign] = []
@@ -548,13 +386,13 @@ def _split_collab_campaigns(
             hidden_campaigns.append(campaign)
         else:
             visible_campaigns.append(campaign)
-    return tuple(visible_campaigns), tuple(hidden_campaigns)
+    return visible_campaigns, hidden_campaigns
 
 
 def resolve_campaign_refs(
     campaigns: Mapping[str, Campaign],
     campaign_refs: Iterable[str],
-) -> tuple[tuple[Campaign, ...], tuple[str, ...]]:
+) -> tuple[list[Campaign], list[str]]:
     """Resolve exact references, returning matched campaigns and missing raw references."""
     resolved: list[Campaign] = []
     missing: list[str] = []
@@ -567,4 +405,4 @@ def resolve_campaign_refs(
         elif directory not in seen:
             seen.add(directory)
             resolved.append(campaign)
-    return tuple(resolved), tuple(missing)
+    return resolved, missing

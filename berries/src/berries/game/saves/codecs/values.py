@@ -1,13 +1,13 @@
-"""Shared save scalar conversions and storage-range validation."""
+"""Shared save value conversions and validation."""
 
 from typing import Annotated
 
 from annotated_types import Ge, Le
-from pydantic import BeforeValidator, TypeAdapter
+from pydantic import BeforeValidator, StrictBool, StrictStr, TypeAdapter
 
 from berries.game.duration import TIMER_FRAME, Duration
 from berries.game.saves.errors import BadProgressSave
-from berries.types import DecimalInt
+from berries.pydantic_types import DecimalInt
 
 from . import single
 
@@ -16,6 +16,10 @@ MAX_SAVE_TICKS = 2**63 - 1
 type SaveCount = Annotated[DecimalInt, Ge(0), Le(2**31 - 1)]
 type SaveInt = Annotated[DecimalInt, Ge(-(2**31)), Le(2**31 - 1)]
 type SaveTicks = Annotated[DecimalInt, Ge(MIN_SAVE_TICKS), Le(MAX_SAVE_TICKS)]
+
+STRICT_BOOL_ADAPTER = TypeAdapter(StrictBool)
+STRING_SET_ADAPTER = TypeAdapter(set[StrictStr])
+NESTED_STRING_MAP_ADAPTER = TypeAdapter(dict[StrictStr, dict[StrictStr, StrictStr]])
 
 _COUNT_ADAPTER = TypeAdapter(SaveCount)
 _TICKS_ADAPTER = TypeAdapter(SaveTicks)
@@ -66,10 +70,10 @@ def validate_duration(value: Duration) -> None:
         raise ValueError('Duration exceeds the signed Int64 save-tick range.')
 
 
-def validate_timer_duration(value: Duration, *, path: str) -> None:
+def validate_timer_duration(value: Duration) -> None:
     """Require a whole 17 ms timer increment when reading normal game output."""
     if (value.total_seconds / TIMER_FRAME).denominator != 1:
-        raise BadProgressSave(f'{path} must be an integer multiple of 17 ms.')
+        raise BadProgressSave('Timer duration must be an integer multiple of 17 ms.')
 
 
 def parse_count(value: object) -> int:

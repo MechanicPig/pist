@@ -1,17 +1,17 @@
 """Collab progress with editable values and independently lazy session XML."""
 
-from operator import attrgetter
+import operator as op
+from collections.abc import Mapping
 from typing import ClassVar
 
 from collex import KeyedDict
-from pydantic import StrictBool, StrictStr, TypeAdapter
+from pydantic import StrictStr, TypeAdapter
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from berries.game.duration import Duration
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
-from berries.game.saves.session_input import SessionInput
-from berries.game.saves.unknown import UnknownFieldPolicy
+from berries.game.saves.lazy_session import LazySession
 
 from .save import ModSave
 from .yaml_file import YamlFile
@@ -33,11 +33,8 @@ _BOOLS = {
 }
 _PBS = TypeAdapter(dict[StrictStr, values_codec.SaveDuration])
 _TECH = TypeAdapter(dict[StrictStr, set[StrictStr]])
-_STRINGS = TypeAdapter(set[StrictStr])
-_PAYLOADS = TypeAdapter(dict[StrictStr, dict[StrictStr, StrictStr]])
 _POSITIONS = TypeAdapter(dict[StrictStr, StrictStr])
-_BOOL = TypeAdapter(StrictBool)
-_SESSION_KEY = attrgetter('sid')
+_SESSION_KEY = op.attrgetter('sid')
 
 
 def _strings(node: Node) -> list[str]:
@@ -58,11 +55,13 @@ def _mapping(values: dict[str, Node]) -> MappingNode:
     return MappingNode(yaml_nodes.MAP_TAG, [(_scalar(key), value) for key, value in values.items()])
 
 
-def _read_set(entries: dict[str, Node], field: str) -> set[str]:
-    return _STRINGS.validate_python([] if field not in entries else _strings(entries[field]))
+def _read_set(entries: Mapping[str, Node], field: str) -> set[str]:
+    return values_codec.STRING_SET_ADAPTER.validate_python(
+        [] if field not in entries else _strings(entries[field])
+    )
 
 
-def _read_bool(entries: dict[str, Node], field: str) -> bool:
+def _read_bool(entries: Mapping[str, Node], field: str) -> bool:
     return (
         False
         if field not in entries
@@ -70,8 +69,8 @@ def _read_bool(entries: dict[str, Node], field: str) -> bool:
     )
 
 
-def _read_payloads(entries: dict[str, Node], field: str) -> dict[str, dict[str, str]]:
-    return _PAYLOADS.validate_python(
+def _read_payloads(entries: Mapping[str, Node], field: str) -> dict[str, dict[str, str]]:
+    return values_codec.NESTED_STRING_MAP_ADAPTER.validate_python(
         {}
         if field not in entries
         else {
@@ -105,7 +104,7 @@ class CollabUtils2Save(YamlFile, ModSave):
         self.pause_visiting_points = False
         self.show_visited_points = False
         self.visited_lobby_positions: dict[str, str] = {}
-        self.sessions: KeyedDict[str, SessionInput] = KeyedDict(key=_SESSION_KEY)
+        self.sessions: KeyedDict[str, LazySession] = KeyedDict(key=_SESSION_KEY)
         self.mod_sessions: dict[str, dict[str, str]] = {}
         self.mod_sessions_binary: dict[str, dict[str, str]] = {}
         self.speed_berry_pbs: dict[str, Duration] = {}
@@ -116,8 +115,7 @@ class CollabUtils2Save(YamlFile, ModSave):
         self._present: frozenset[str] = frozenset()
         self._order: tuple[str, ...] = ()
 
-    def _read_root(self, root: MappingNode, *, unknown: UnknownFieldPolicy = 'error') -> None:
-        entries = yaml_nodes.mapping(root)
+    def _read_root(self, entries: Mapping[str, Node]) -> None:
         self.speedberry_option_message_shown = _read_bool(entries, 'SpeedberryOptionMessageShown')
         self.reveal_map = _read_bool(entries, 'RevealMap')
         self.pause_visiting_points = _read_bool(entries, 'PauseVisitingPoints')
@@ -135,7 +133,7 @@ class CollabUtils2Save(YamlFile, ModSave):
             ()
             if sessions is None
             else (
-                SessionInput(sid, yaml_nodes.scalar(node), unknown=unknown)
+                LazySession(sid, yaml_nodes.scalar(node))
                 for sid, node in yaml_nodes.mapping(sessions).items()
             ),
             key=_SESSION_KEY,
@@ -171,7 +169,7 @@ class CollabUtils2Save(YamlFile, ModSave):
             sessions[sid] = _scalar(value.tostring())
         values: dict[str, Node] = {'SessionsPerLevel': _mapping(sessions)}
         for field, attr in _BOOLS.items():
-            value = _BOOL.validate_python(getattr(self, attr))
+            value = values_codec.STRICT_BOOL_ADAPTER.validate_python(getattr(self, attr))
             if field in self._present or value:
                 entries[field] = ScalarNode('tag:yaml.org,2002:bool', str(value).lower())
         positions = _POSITIONS.validate_python(self.visited_lobby_positions)
@@ -179,7 +177,7 @@ class CollabUtils2Save(YamlFile, ModSave):
             {sid: _scalar(value) for sid, value in positions.items()}
         )
         for field, attr in _MOD_SESSIONS.items():
-            payloads = _PAYLOADS.validate_python(getattr(self, attr))
+            payloads = values_codec.NESTED_STRING_MAP_ADAPTER.validate_python(getattr(self, attr))
             values[field] = _mapping(
                 {
                     sid: _mapping({name: _scalar(payload) for name, payload in data.items()})
@@ -191,7 +189,9 @@ class CollabUtils2Save(YamlFile, ModSave):
             {sid: _scalar(values_codec.format_duration(value)) for sid, value in pbs.items()}
         )
         for field, attr in _SETS.items():
-            values[field] = _sequence(_STRINGS.validate_python(getattr(self, attr)))
+            values[field] = _sequence(
+                values_codec.STRING_SET_ADAPTER.validate_python(getattr(self, attr))
+            )
         tech = _TECH.validate_python(self.learned_tech)
         values['LearnedTech'] = _mapping(
             {collab: _sequence(value) for collab, value in tech.items()}

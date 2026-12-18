@@ -4,11 +4,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from berries.game import campaigns
-from berries.game.mods import InstalledMod, ModScanReport
+from berries.game.mod_scan import ModScanReport, ScannedMod
 
 
 def make_campaign_catalog(
-    mods: Sequence[InstalledMod] = (),
+    mods: Sequence[ScannedMod] = (),
     *,
     game_dir: Path | None = None,
 ) -> campaigns.CampaignCatalog:

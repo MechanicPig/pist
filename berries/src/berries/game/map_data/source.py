@@ -4,9 +4,9 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
-from berries.file_io import StrPath
-from berries.game.content import BadContentEntry, ContentEntry
-from berries.game.maps import Map, map_entry
+from berries.game.content import BadContentEntry, ContentPath, open_root
+from berries.game.maps import Map
+from berries.types import StrPath
 
 from .binary.reader import parse_map_bin
 from .model import MapData, RoomConflictResolver
@@ -18,27 +18,24 @@ def load_map_data(
     map_file: Map,
     *,
     observe_decode: MapDecodeObserver | None = None,
-    on_conflicts: RoomConflictResolver | None = None,
+    on_conflict: RoomConflictResolver | None = None,
 ) -> MapData:
     """Decode an active map. An observer receives the byte count before decoding."""
-    with map_file.open() as entry:
-        data = entry.read_bytes()
+    with map_file.open() as file:
+        data = file.read()
     with nullcontext() if observe_decode is None else observe_decode(len(data)):
-        return parse_map_bin(data, allow_trailing=True, on_conflicts=on_conflicts)
+        return parse_map_bin(data, allow_trailing=True, on_conflict=on_conflict)
 
 
 def load_map_data_from_path(
-    path: Path, map_file: StrPath, *, on_conflicts: RoomConflictResolver | None = None
+    path: Path, map_file: StrPath, *, on_conflict: RoomConflictResolver | None = None
 ) -> MapData:
     """Decode one map from a content directory or archive, allowing trailing payload."""
     try:
-        with ContentEntry(path) as root:
-            return parse_map_bin(
-                map_entry(root, map_file).read_bytes(),
-                allow_trailing=True,
-                on_conflicts=on_conflicts,
-            )
+        with open_root(path) as root:
+            data = (root / ContentPath(map_file)).read_bytes()
     except BadContentEntry as error:
         raise ValueError(f'Invalid map package path: {path!r}') from error
     except OSError as error:
         raise ValueError(f'Cannot read map {map_file!r} from {path!r}: {error}') from error
+    return parse_map_bin(data, allow_trailing=True, on_conflict=on_conflict)

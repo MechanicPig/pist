@@ -1,6 +1,6 @@
 """Collab journal-list loading widget."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable
 
 from textual import events, on
 from textual.app import ComposeResult
@@ -8,14 +8,14 @@ from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.reactive import reactive
 from textual.widget import Widget
-from textual.widgets import ListItem, LoadingIndicator, Static
+from textual.widgets import LoadingIndicator, Static
 
-from berries.game.levels import Level, LevelSide
-from berries.game.maps import Map
+from berries.game.levels import Level, LevelRef, LevelSide
+from berries.game.localizer import LocalizedDialogs
 from pist.saves import SaveProgress
 from pist.ui.mouse import LEFT_MOUSE_BUTTON
 
-from .map_list import MapItem, MapSideButton, SideGroup
+from .map_list import MapItem, MapSideButton, MapSourceName, SideGroup
 
 
 class CollabMapList(Vertical):
@@ -23,13 +23,11 @@ class CollabMapList(Vertical):
 
     def __init__(
         self,
-        map_groups: Iterable[Iterable[tuple[Level, LevelSide]]],
+        map_groups: Iterable[Iterable[LevelRef]],
         lang: str,
-        dialogs: Mapping[str, Mapping[str, str]],
+        dialogs: LocalizedDialogs,
         save_slot: SaveProgress | None,
-        source_name_for: Callable[[Map], str],
-        *,
-        extra_items: Iterable[ListItem] = (),
+        source_name_for: MapSourceName,
     ) -> None:
         super().__init__(classes='collab-map-list is-loading')
         self.map_groups = tuple(tuple(group) for group in map_groups)
@@ -38,8 +36,7 @@ class CollabMapList(Vertical):
         self.dialogs = dialogs
         self.save_slot = save_slot
         self.source_name_for = source_name_for
-        self.extra_items = tuple(extra_items)
-        self.icon_order: tuple[tuple[Level, LevelSide], ...] | None = None
+        self.icon_order: tuple[LevelRef, ...] | None = None
         self._progress = Static('正在读取日志图标…')
 
     def compose(self) -> ComposeResult:
@@ -93,9 +90,9 @@ class LobbyMapItem(MapItem):
         level: Level,
         side: LevelSide,
         lang: str,
-        dialogs: Mapping[str, Mapping[str, str]],
+        dialogs: LocalizedDialogs,
         save_slot: SaveProgress | None,
-        source_name_for: Callable[[Map], str],
+        source_name_for: MapSourceName,
         submission_maps: Widget,
         *children: Widget,
     ) -> None:
@@ -135,9 +132,9 @@ class SideLobbyMapItem(LobbyMapItem):
         level: Level,
         sides: SideGroup,
         lang: str,
-        dialogs: Mapping[str, Mapping[str, str]],
+        dialogs: LocalizedDialogs,
         save_slot: SaveProgress | None,
-        source_name_for: Callable[[Map], str],
+        source_name_for: MapSourceName,
         submission_maps: Widget,
     ) -> None:
         self._sides = tuple(sorted(sides))

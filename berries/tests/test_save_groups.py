@@ -15,6 +15,7 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.save import ModSave
 from berries.game.saves.slot import SaveSlot
 from berries.text_doc_io import TextDocIOMixin
+from berries.utils import format_error
 from test_support.save_docs import normal_save_xml
 
 
@@ -466,7 +467,7 @@ def test_strict_load_checks_all_stored_partitions(
     open_save = SavesDir(tmp_path).slots[0].backup if backup else SavesDir(tmp_path).slots[0].main
     with pytest.raises(BadProgressSave) as caught:
         open_save()
-    message = '\n'.join((str(caught.value), *caught.value.__notes__))
+    message = format_error(caught.value)
     assert (
         str(path) in message and 'Pack/Map' in message and 'Wrong' in message and 'Pack' in message
     )

@@ -13,20 +13,16 @@ from berries.game.map_hiders import MapHiderIssue, MapHiderRules
 from berries.game.maps import VanillaMap
 from pist.campaign_catalog import CatalogLoadResult, journal_messages, missing_ref_messages
 from test_support.catalog import make_catalog
-from test_support.mod_factory import make_installed_mod
+from test_support.mod_factory import make_scanned_mod
 
 
 def test_application_catalog_formats_dependencies_and_preserves_snapshot() -> None:
-    optional = make_installed_mod(
-        source='zip',
-        filename='Helper.zip',
+    optional = make_scanned_mod(
         path='Helper.zip',
         metadata_name='Optional',
         metadata_version='1.0.0',
     )
-    unavailable = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    unavailable = make_scanned_mod(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -44,9 +40,7 @@ def test_application_catalog_formats_dependencies_and_preserves_snapshot() -> No
 
 
 def test_application_catalog_formats_reserved_levelset_collision() -> None:
-    mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
+    mod = make_scanned_mod(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -71,9 +65,7 @@ def test_application_catalog_formats_hider_settings_failure(
     path = tmp_path / 'Saves' / 'ChroniaHelper' / 'MapHider.yaml'
     path.parent.mkdir(parents=True)
     path.write_text(content, encoding='utf-8')
-    mod = make_installed_mod(
-        source='zip',
-        filename='ChroniaHelper.zip',
+    mod = make_scanned_mod(
         path='ChroniaHelper.zip',
         metadata_name='ChroniaHelper',
         metadata_version='1.0.0',

@@ -1,18 +1,7 @@
 import pytest
 
 from berries.game.content import ContentPath
-from berries.game.maps import campaign_dir_for_map_file, split_map_side_suffix
-
-
-@pytest.mark.parametrize(
-    ('filename', 'base', 'side'),
-    [('Map-B.bin', 'Map.bin', 'B'), ('Map.bin', 'Map.bin', None), ('Map-b.bin', 'Map-b.bin', None)],
-)
-def test_split_map_side_suffix_is_case_sensitive(
-    filename: str, base: str, side: str | None
-) -> None:
-    directory = ContentPath('Maps/Author/Pack')
-    assert split_map_side_suffix(directory / filename) == (directory / base, side)
+from berries.game.maps import campaign_dir_for_map_file
 
 
 def test_campaign_dir_for_map_file_requires_a_maps_path() -> None:

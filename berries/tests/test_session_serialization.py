@@ -7,7 +7,11 @@ from berries.game.saves.codecs.xml import tree
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.progress.session import Session
-from berries.game.saves.unknown import UnknownSaveFieldError, UnknownSaveFieldWarning
+from berries.game.saves.unknown import (
+    UnknownSaveFieldError,
+    UnknownSaveFieldWarning,
+    unknown_fields_context,
+)
 from test_support.save_docs import normal_save_xml, require_map
 
 
@@ -67,8 +71,8 @@ def test_document_diff_uses_canonical_before_after_and_unknown_input_is_explicit
     original = etree.fromstring(source)
     with pytest.raises(UnknownSaveFieldError):
         save_type.fromstring(source)
-    with pytest.warns(UnknownSaveFieldWarning):
-        document = save_type.frombytes(source.encode(), unknown='warn')
+    with unknown_fields_context(warn=True), pytest.warns(UnknownSaveFieldWarning):
+        document = save_type.frombytes(source.encode())
     before = document.tostring()
     assert '<Unknown' not in before
     assert original.find('LevelSets/LevelSetStats/Areas/AreaStats/Unknown') is not None

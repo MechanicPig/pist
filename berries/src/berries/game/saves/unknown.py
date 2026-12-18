@@ -1,11 +1,23 @@
 """Explicit handling of fields outside a supported save schema."""
 
 import warnings
-from collections.abc import Iterable
-from collections.abc import Set as AbstractSet
-from typing import Literal
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
-type UnknownFieldPolicy = Literal['error', 'warn']
+_warn_unknown = ContextVar('warn_unknown', default=False)
+
+
+@contextmanager
+def unknown_fields_context(warn: bool) -> Generator[None]:
+    """Warn and discard unknown fields when true, or reject them when false.
+
+    Lazy sessions use the context active when their XML is decoded.
+    """
+    if not isinstance(warn, bool):
+        raise TypeError('warn must be a bool.')
+    with _warn_unknown.set(warn):
+        yield
 
 
 class UnknownSaveFieldError(ValueError):
@@ -24,20 +36,8 @@ class UnknownSaveFieldWarning(UserWarning):
         super().__init__(f'Unknown save field {path!r}; it will be omitted from output.')
 
 
-def validate_fields(
-    fields: Iterable[str],
-    known: AbstractSet[str],
-    *,
-    path: str,
-    unknown: UnknownFieldPolicy,
-) -> None:
-    """Report unknown names without inspecting their unrecognized payloads."""
-    if unknown not in ('error', 'warn'):
-        raise ValueError(f'Invalid unknown-field policy: {unknown!r}.')
-    for name in fields:
-        if name in known:
-            continue
-        field_path = f'{path}.{name}'
-        if unknown == 'error':
-            raise UnknownSaveFieldError(field_path)
-        warnings.warn(UnknownSaveFieldWarning(field_path), stacklevel=3)
+def report_unknown_field(path: str) -> None:
+    """Raise or warn for one unknown field at its full save path."""
+    if not _warn_unknown.get():
+        raise UnknownSaveFieldError(path)
+    warnings.warn(UnknownSaveFieldWarning(path), stacklevel=2)

@@ -1,7 +1,8 @@
-from operator import index
+import operator as op
 from pathlib import Path
 
 import pytest
+from collex import CaseFoldDict
 
 from berries.game import collab
 from berries.game.content import ContentPath
@@ -11,21 +12,16 @@ from berries.game.levels import (
     assemble_mod_levels,
     assemble_vanilla_levels,
     local_sid_for_map_file,
+    parse_mod_name,
 )
-from berries.game.localization import Localization
+from berries.game.localizer import Localizer
 from berries.game.map_data import MapData, MapElement
 from berries.game.maps import Map, ModMap, VanillaMap
-from test_support.mod_factory import make_installed_mod
+from berries.game.mods import LocalMod
 
 
 def _mod_map(path: str) -> Map:
-    mod = make_installed_mod(
-        source='zip',
-        filename='Example.zip',
-        path='Example.zip',
-        metadata_name='Example',
-        metadata_version='1.0.0',
-    )
+    mod = LocalMod('Example.zip')
     return ModMap(ContentPath(path), mod)
 
 
@@ -40,35 +36,70 @@ def _vanilla_map(path: str) -> Map:
 def test_side_is_a_sequence_index_with_an_explicit_text_name(
     side: LevelSide, i: int, name: str
 ) -> None:
-    assert index(side) == i
+    assert op.index(side) == i
     assert LevelSide(i) is side and LevelSide[name] is side
     assert ('a', 'b', 'c')[side] == name.lower()
     assert not isinstance(side, str)
 
 
+def test_map_markers_are_distinct_from_side_names() -> None:
+    for side in LevelSide:
+        assert LevelSide.get(side.name) is side
+    for marker, expected in (('H', LevelSide.B), ('X', LevelSide.C)):
+        assert LevelSide.get(marker) is expected
+        with pytest.raises(KeyError):
+            _ = LevelSide[marker]
+    assert tuple(LevelSide.__members__) == ('A', 'B', 'C')
+    for marker in ('', 'b', 'BSide', '1'):
+        assert LevelSide.get(marker) is None
+
+
 @pytest.mark.parametrize(
-    ('path', 'expected'),
+    ('stem', 'order', 'name', 'side'),
     [
-        ('Maps/1-ForsakenCity.bin', 'AREA_1'),
-        ('Maps/1H-ForsakenCity.bin', 'AREA_1'),
-        ('Maps/1X-ForsakenCity.bin', 'AREA_1'),
-        ('Maps/LostLevels.bin', 'AREA_10'),
+        ('Map-B', None, 'Map', LevelSide.B),
+        ('Map', None, 'Map', LevelSide.A),
+        ('Map-b', None, 'Map-b', LevelSide.A),
+        ('01B-Map-X', 1, 'Map', LevelSide.B),
+        ('1-Map-X', 1, 'Map', LevelSide.C),
+        ('1-H', None, '1', LevelSide.B),
+        ('2147483648C-Map', None, 'Map', LevelSide.C),
+    ],
+)
+def test_parse_mod_name_reads_side_candidates(
+    stem: str, order: int | None, name: str, side: LevelSide
+) -> None:
+    parsed = parse_mod_name(stem)
+    assert (parsed.order, parsed.name, parsed.local_side) == (order, name, side)
+
+
+def test_local_base_stems_keep_order_spelling_and_reject_false_a_sides() -> None:
+    assert set(parse_mod_name('01H-Map').local_base_stems()) == {'01-Map', '01A-Map', '01-Map-A'}
+    assert set(parse_mod_name('1C-B').local_base_stems()) == {'1A-B', '1-B-A'}
+    assert set(parse_mod_name('1-X').local_base_stems()) == {'1', '1-A'}
+
+
+@pytest.mark.parametrize(
+    ('path', 'vanilla_key', 'mod_key'),
+    [
+        ('Maps/1-ForsakenCity.bin', 'AREA_1', '1_ForsakenCity'),
+        ('Maps/1H-ForsakenCity.bin', 'AREA_1', '1H_ForsakenCity'),
+        ('Maps/1X-ForsakenCity.bin', 'AREA_1', '1X_ForsakenCity'),
+        ('Maps/LostLevels.bin', 'AREA_10', 'LostLevels'),
     ],
 )
 def test_level_dialog_key_distinguishes_original_content_from_same_named_mod(
-    path: str, expected: str
+    path: str, vanilla_key: str, mod_key: str
 ) -> None:
     original = assemble_vanilla_levels((_vanilla_map(path),))[0]
     mod = assemble_mod_levels((_mod_map(path),))[0]
-    assert original.dialog_key == expected
-    assert mod.dialog_key == mod.maps[0].dialog_key
-    assert original.dialog_key != mod.dialog_key
+    assert original.dialog_key == vanilla_key
+    assert mod.dialog_key == mod_key
 
 
-def test_map_info_key_keeps_side_suffix_while_level_key_uses_assembled_base() -> None:
+def test_level_dialog_key_uses_the_assembled_base_path() -> None:
     a_map = _mod_map('Maps/Example/Map.bin')
     b_map = _mod_map('Maps/Example/Map-B.bin')
-    assert b_map.dialog_key == 'Example_Map_B'
     assert assemble_mod_levels((a_map, b_map))[0].dialog_key == 'Example_Map'
     assert assemble_mod_levels((b_map,))[0].dialog_key == 'Example_Map_B'
 
@@ -81,12 +112,15 @@ def test_level_names_are_base_names_without_side_formatting() -> None:
             _mod_map('Maps/Example/Map-B.bin'),
         ),
     )
-    dialogs = {'en': {'Example_Map': 'English'}, 'zh-cn': {'Example_Map': '名称'}}
-    resolver = Localization(dialogs, 'zh-cn')
-    assert resolver.level_names(level) == {'en': 'English', 'zh-cn': '名称'}
-    assert resolver.level_name(level) == '名称'
-    assert resolver.level_fallback(level) == 'Example_Map'
-    assert Localization({}, 'en').level_name(level) == resolver.level_fallback(level)
+    dialogs = {
+        'en': CaseFoldDict({'Example_Map': 'English', 'Example_Map_B': 'Remix'}),
+        'zh-cn': CaseFoldDict({'Example_Map': '名称'}),
+    }
+    localizer = Localizer(dialogs, 'zh-cn')
+    assert localizer.level_names(level) == {'en': 'English', 'zh-cn': '名称'}
+    assert localizer.level_name(level) == '名称'
+    assert localizer.level_fallback(level) == 'Example_Map'
+    assert Localizer({}, 'en').level_name(level) is None
 
 
 def test_level_owns_an_immutable_consecutive_side_tuple() -> None:
@@ -132,6 +166,43 @@ def test_mod_levels_merge_complete_a_b_c_sides() -> None:
     assert levels[0].sid == 'Example/Map'
     assert levels[0].dialog_key == 'Example_Map'
     assert levels[0].sides == (LevelSide.A, LevelSide.B, LevelSide.C)
+
+
+@pytest.mark.parametrize(
+    ('a', 'b', 'c'),
+    [
+        ('1A-ForsakenSite', '1B-ForsakenSite', '1C-ForsakenSite'),
+        ('01-Map', '1H-Map', '1X-Map'),
+        ('1-Map-A', '1B-Map', '1-Map-C'),
+        ('Map-A', 'Map-H', 'Map-X'),
+        ('1', '1-B', '1-C'),
+    ],
+)
+def test_mod_levels_match_everest_names_but_keep_the_actual_a_sid(a: str, b: str, c: str) -> None:
+    a_map, b_map, c_map = (_mod_map(f'Maps/Pack/{stem}.bin') for stem in (a, b, c))
+    other = _mod_map('Maps/Pack/Other.bin')
+
+    levels = assemble_mod_levels((c_map, other, b_map, a_map))
+
+    assert levels == [Level(f'Pack/{a}', (a_map, b_map, c_map)), Level('Pack/Other', (other,))]
+
+
+@pytest.mark.parametrize(
+    'paths',
+    [
+        ('Pack/1A-Map', 'Other/1B-Map', 'Pack/2B-Map', 'Pack/1B-map', 'Pack/1b-Map'),
+        ('Pack/1A-Map', 'Pack/1C-Map'),
+        ('Pack/1B-Map', 'Pack/1C-Map'),
+        ('Pack/1-Map', 'Pack/1A-Map', 'Pack/1B-Map'),
+        ('Pack/1A-Map', 'Pack/1B-Map', 'Pack/1-Map-B'),
+    ],
+)
+def test_mod_levels_keep_unmatched_or_ambiguous_numbered_sides(paths: tuple[str, ...]) -> None:
+    maps = tuple(_mod_map(f'Maps/{path}.bin') for path in paths)
+
+    assert assemble_mod_levels(maps) == [
+        Level(path, (asset,)) for path, asset in zip(paths, maps, strict=True)
+    ]
 
 
 def test_mod_levels_keep_incomplete_side_combinations_independent() -> None:
@@ -214,13 +285,7 @@ def test_journal_refs_preserve_source_order_and_report_invalid_triggers(
     path = tmp_path / 'Maps/Example/0-Lobbies/1-Beginner.bin'
     path.parent.mkdir(parents=True)
     path.write_bytes(b'map')
-    mod = make_installed_mod(
-        source='directory',
-        filename='Example',
-        path=tmp_path,
-        metadata_name='Example',
-        metadata_version='1.0.0',
-    )
+    mod = LocalMod(tmp_path)
     loaded_map = ModMap(ContentPath('Maps/Example/0-Lobbies/1-Beginner.bin'), mod)
     triggers = (
         *(
@@ -248,13 +313,7 @@ def test_journal_refs_preserve_source_order_and_report_invalid_triggers(
 def test_journal_refs_normalize_invalid_content_source(tmp_path: Path) -> None:
     archive = tmp_path / 'Example.zip'
     archive.write_bytes(b'not a zip')
-    mod = make_installed_mod(
-        source='zip',
-        filename=archive.name,
-        path=archive,
-        metadata_name='Example',
-        metadata_version='1.0.0',
-    )
+    mod = LocalMod(archive)
     loaded_map = ModMap(ContentPath('Maps/Example/0-Lobbies/1-Beginner.bin'), mod)
 
     with pytest.raises(ValueError, match='Invalid content source for map'):

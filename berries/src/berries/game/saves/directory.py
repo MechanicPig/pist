@@ -2,11 +2,12 @@
 
 from collections.abc import Iterable, Iterator, Sequence
 from functools import cached_property
-from os import PathLike
 from pathlib import Path
 from stat import S_ISLNK, S_ISREG
 from types import EllipsisType
 from typing import Self, overload
+
+from berries.types import StrPath
 
 from .paths import save_slot_path, settings_dir
 from .slot import SaveSlot
@@ -22,7 +23,7 @@ class SaveSlots(Sequence[SaveSlot]):
     documents are loaded; each slot still checks current files when accessed.
     """
 
-    def __init__(self, path: str | PathLike[str]) -> None:
+    def __init__(self, path: StrPath) -> None:
         self._path = Path(path)
 
     def __len__(self) -> int:
@@ -104,7 +105,7 @@ class SaveSlots(Sequence[SaveSlot]):
 class SavesDir:
     """A save directory; locating slots never creates or reserves files."""
 
-    def __init__(self, path: str | PathLike[str]) -> None:
+    def __init__(self, path: StrPath) -> None:
         self._path = Path(path)
         self._slots = SaveSlots(self._path)
 
@@ -117,5 +118,5 @@ class SavesDir:
         return self._slots
 
     @classmethod
-    def from_game_dir(cls, game_dir: str | PathLike[str]) -> Self:
+    def from_game_dir(cls, game_dir: StrPath) -> Self:
         return cls(settings_dir(Path(game_dir)))

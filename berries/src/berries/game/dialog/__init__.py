@@ -1,6 +1,6 @@
 """Read, edit and combine Celeste Dialog."""
 
-from .catalog import Catalog, Dialog, FrozenCatalog, FrozenDialog, merge
+from .catalog import Catalog, merge
 from .cst import (
     BlankLine,
     Command,
@@ -19,20 +19,16 @@ from .cst import (
     serialize,
 )
 from .dumper import PortraitFormat, dump, dumps
-from .keys import (
-    LANGUAGE_FILENAMES,
-    key_from_campaign_dir,
-    key_from_map_file,
-    language_from_filename,
-    to_key,
-)
 from .loader import (
+    LANG_FILENAMES,
     DialogReadError,
     LoadMode,
     clean,
     clean_all,
+    lang_from_filename,
     load,
     load_dir,
+    load_files,
     loads,
     normalize,
     normalize_all,
@@ -40,19 +36,21 @@ from .loader import (
     resolve_all,
 )
 from .refactor import rename, rename_many
+from .types import Dialog, DialogDefinitions, DialogEntries, FrozenDialog
 
 __all__ = [
-    'LANGUAGE_FILENAMES',
+    'LANG_FILENAMES',
     'BlankLine',
     'Catalog',
     'Command',
     'CommandPart',
     'Comment',
     'Dialog',
+    'DialogDefinitions',
+    'DialogEntries',
     'DialogReadError',
     'Document',
     'Entry',
-    'FrozenCatalog',
     'FrozenDialog',
     'LoadMode',
     'Part',
@@ -67,11 +65,10 @@ __all__ = [
     'compose',
     'dump',
     'dumps',
-    'key_from_campaign_dir',
-    'key_from_map_file',
-    'language_from_filename',
+    'lang_from_filename',
     'load',
     'load_dir',
+    'load_files',
     'loads',
     'merge',
     'normalize',
@@ -82,5 +79,4 @@ __all__ = [
     'resolve',
     'resolve_all',
     'serialize',
-    'to_key',
 ]

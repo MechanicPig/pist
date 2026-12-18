@@ -1,6 +1,6 @@
 """Reusable map-list widgets for the map browser catalog."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 
 from textual import events, on
 from textual.containers import Horizontal
@@ -10,13 +10,15 @@ from textual.widgets import ListItem, ListView, Static
 
 from berries.game import maps as backend
 from berries.game.content import ContentPath
-from berries.game.levels import Level, LevelSide
+from berries.game.levels import Level, LevelRef, LevelSide
+from berries.game.localizer import LocalizedDialogs
 from berries.game.maps import Map
 from pist.saves import SaveProgress
 from pist.ui.mouse import LEFT_MOUSE_BUTTON
 
 from .catalog import map_detail_lines, map_save_stats, map_title
 
+type MapSourceName = Callable[[Map], str]
 type SideGroup = tuple[LevelSide, *tuple[LevelSide, ...]]
 
 type MapItemFactory = Callable[
@@ -24,16 +26,16 @@ type MapItemFactory = Callable[
         Level,
         SideGroup,
         str,
-        Mapping[str, Mapping[str, str]],
+        LocalizedDialogs,
         SaveProgress | None,
-        Callable[[Map], str],
+        MapSourceName,
     ],
     'MapItem',
 ]
 
 
 def _map_side_groups(
-    maps: Iterable[tuple[Level, LevelSide]],
+    maps: Iterable[LevelRef],
 ) -> tuple[tuple[Level, SideGroup], ...]:
     """Group selected sides by their owning Level without creating a domain wrapper."""
     grouped: dict[int, tuple[Level, list[LevelSide]]] = {}
@@ -75,9 +77,9 @@ class MapItem(ListItem):
         level: Level,
         side: LevelSide,
         lang: str,
-        dialogs: Mapping[str, Mapping[str, str]],
+        dialogs: LocalizedDialogs,
         save_slot: SaveProgress | None,
-        source_name_for: Callable[[Map], str],
+        source_name_for: MapSourceName,
         *children: Widget,
         leading: Widget | None = None,
         classes: str | None = None,
@@ -190,9 +192,9 @@ class SideMapItem(MapItem):
         level: Level,
         sides: SideGroup,
         lang: str,
-        dialogs: Mapping[str, Mapping[str, str]],
+        dialogs: LocalizedDialogs,
         save_slot: SaveProgress | None,
-        source_name_for: Callable[[Map], str],
+        source_name_for: MapSourceName,
     ) -> None:
         self._sides = tuple(sorted(sides))
         self._index = 0
@@ -244,49 +246,40 @@ class SideMapItem(MapItem):
                 break
 
 
+def default_map_item(
+    level: Level,
+    sides: SideGroup,
+    lang: str,
+    dialogs: LocalizedDialogs,
+    save_slot: SaveProgress | None,
+    source_name_for: MapSourceName,
+) -> MapItem:
+    if len(sides) > 1:
+        return SideMapItem(level, sides, lang, dialogs, save_slot, source_name_for)
+    return MapItem(level, sides[0], lang, dialogs, save_slot, source_name_for)
+
+
 class MapList(ListView):
     """A map list with a caller-defined stable display order."""
 
     def __init__(
         self,
-        maps: Iterable[tuple[Level, LevelSide]],
+        maps: Iterable[LevelRef],
         lang: str,
-        dialogs: Mapping[str, Mapping[str, str]],
+        dialogs: LocalizedDialogs,
         save_slot: SaveProgress | None,
-        source_name_for: Callable[[Map], str],
+        source_name_for: MapSourceName,
         *,
-        item_factory: MapItemFactory | None = None,
-        extra_items: Iterable[ListItem] = (),
+        item_factory: MapItemFactory = default_map_item,
     ) -> None:
         self.maps = tuple(maps)
-        self._dialogs = dialogs
-        self._side_groups = _map_side_groups(self.maps)
-        self._item_factory = item_factory
-        self.source_name_for = source_name_for
         super().__init__(
             *(
-                self.item_for(level, sides, lang, dialogs, save_slot, source_name_for)
-                for level, sides in self._side_groups
+                item_factory(level, sides, lang, dialogs, save_slot, source_name_for)
+                for level, sides in _map_side_groups(self.maps)
             ),
-            *extra_items,
             classes='map-list',
         )
-
-    def item_for(
-        self,
-        level: Level,
-        sides: SideGroup,
-        lang: str,
-        dialogs: Mapping[str, Mapping[str, str]],
-        save_slot: SaveProgress | None,
-        source_name_for: Callable[[Map], str],
-    ) -> MapItem:
-        """Build the list item while preserving a specialized lobby item factory."""
-        if self._item_factory is None:
-            if len(sides) > 1:
-                return SideMapItem(level, sides, lang, dialogs, save_slot, source_name_for)
-            return MapItem(level, sides[0], lang, dialogs, save_slot, source_name_for)
-        return self._item_factory(level, sides, lang, dialogs, save_slot, source_name_for)
 
     @property
     def map_items(self) -> tuple[MapItem, ...]:

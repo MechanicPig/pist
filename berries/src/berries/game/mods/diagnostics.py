@@ -1,0 +1,172 @@
+"""Explain the difference between installed, selected and loadable Mod packages."""
+
+from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
+from typing import ClassVar, Literal
+
+import nographs as nog
+
+from berries.game.everest import Dependency, Version
+
+from .inventory import Provider
+from .loading import ModLoading
+from .requirements import satisfies
+
+
+@dataclass(frozen=True)
+class _Issue:
+    source: Provider
+    providers: tuple[Provider, ...]
+
+    @property
+    def filename(self) -> str:
+        return self.source.filename
+
+    @property
+    def name(self) -> str:
+        return self.source.name
+
+
+@dataclass(frozen=True)
+class DuplicateName(_Issue):
+    kind: ClassVar[Literal['duplicate']] = 'duplicate'
+    selected: Provider | None
+    builtin_version: Version | None
+
+
+@dataclass(frozen=True)
+class DepIssue(_Issue):
+    dependency: Dependency
+    optional: bool
+
+
+class MissingDep(DepIssue):
+    kind: ClassVar[Literal['missing']] = 'missing'
+
+
+class DisabledDep(DepIssue):
+    kind: ClassVar[Literal['disabled']] = 'disabled'
+
+
+@dataclass(frozen=True)
+class IncompatibleDep(DepIssue):
+    kind: ClassVar[Literal['version']] = 'version'
+    selected: Provider | None
+    builtin_version: Version | None
+
+
+class BlockedDep(DepIssue):
+    kind: ClassVar[Literal['blocked']] = 'blocked'
+
+
+class CyclicDep(DepIssue):
+    kind: ClassVar[Literal['cycle']] = 'cycle'
+
+
+type ModIssue = DuplicateName | MissingDep | DisabledDep | IncompatibleDep | BlockedDep | CyclicDep
+
+
+def _strong_components(blocked: dict[Provider, set[Provider]]) -> dict[Provider, int]:
+    """Use Tarjan's algorithm to label each component with its root's DFS index.
+
+    Adapted from the NoGraphs example for non-recursive Tarjan traversal.
+    https://nographs.readthedocs.io/en/latest/reduction_of_other_problems.html#strongly-connected-components
+    """
+    if not blocked:
+        return {}
+    dfs: nog.TraversalDepthFirst[Provider, None] = nog.TraversalDepthFirst(
+        lambda p, _: blocked.get(p, ())
+    )
+    dfs.start_from(
+        start_vertices=blocked,
+        compute_index=True,
+        compute_trace=True,
+        report=nog.DFSEvent.IN_OUT | nog.DFSEvent.SOME_NON_TREE_EDGE,
+    )
+    # Insertion order doubles as the stack of entries not yet assigned a component.
+    low: dict[Provider, int] = {}
+    components: dict[Provider, int] = {}
+    for node in dfs:
+        if dfs.event in nog.DFSEvent.ENTERING:
+            low[node] = dfs.index[node]
+            continue
+        if dfs.event == nog.DFSEvent.SOME_NON_TREE_EDGE:
+            if node not in low:
+                continue
+            link = dfs.index[node]
+        elif (link := low[node]) == dfs.index[node]:
+            while True:
+                member, _ = low.popitem()
+                components[member] = link
+                if member == node:
+                    break
+            continue
+
+        # A non-tree edge contributes its target's index, a returning child its low-link.
+        parent = dfs.trace[-2]
+        low[parent] = min(low[parent], link)
+    return components
+
+
+def diagnose(
+    loading: ModLoading,
+    providers: Mapping[str, Sequence[Provider]],
+    enabled: AbstractSet[str],
+    builtin_versions: Mapping[str, Version],
+) -> tuple[ModIssue, ...]:
+    issues: list[ModIssue] = []
+    for skipped in loading.duplicates:
+        issues.append(
+            DuplicateName(
+                skipped,
+                tuple(providers[skipped.name]),
+                loading.providers.get(skipped.name),
+                builtin_versions.get(skipped.name),
+            )
+        )
+
+    # A name can identify several delayed entries with different requirements.
+    # Follow only edges that could actually satisfy this specific declaration.
+    blocked: dict[Provider, set[Provider]] = {}
+    for issue in loading.issues:
+        for failure in issue.required:
+            if failure.loaded is None:
+                dep = failure.dependency
+                blocked.setdefault(issue.provider, set()).update(
+                    p
+                    for p in providers.get(dep.name, ())
+                    if p.filename in enabled and satisfies(p.metadata, dep)
+                )
+    components = _strong_components(blocked)
+    for issue in loading.issues:
+        source = issue.provider
+        for optional, failures in ((False, issue.required), (True, issue.optional)):
+            for failure in failures:
+                dep = failure.dependency
+                builtin = (
+                    None if failure.loaded is None else builtin_versions.get(failure.loaded.name)
+                )
+                available = () if builtin is not None else tuple(providers.get(dep.name, ()))
+                compatible = [p for p in available if satisfies(p.metadata, dep)]
+                active = [p for p in compatible if p.filename in enabled]
+                if failure.loaded is not None or (available and not compatible):
+                    issues.append(
+                        IncompatibleDep(
+                            source,
+                            available,
+                            dep,
+                            optional,
+                            loading.providers.get(dep.name) if builtin is None else None,
+                            builtin,
+                        )
+                    )
+                elif not available:
+                    issues.append(MissingDep(source, available, dep, optional))
+                elif not active:
+                    issues.append(DisabledDep(source, available, dep, optional))
+                elif any(components[source] == components[p] for p in active):
+                    issues.append(CyclicDep(source, available, dep, optional))
+                else:
+                    issues.append(BlockedDep(source, available, dep, optional))
+    return tuple(issues)

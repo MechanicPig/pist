@@ -1,12 +1,12 @@
 """Small synthetic Smart Sheet schema factory for Pist's offline tests."""
 
+import sqlite3
 from copy import deepcopy
-from sqlite3 import Row
 
+from berries.pydantic_types import JsonObject
 from pist.records.store import RecordStore
 from pist.smartsheet.models import (
     FieldsResult,
-    JsonObject,
     MainSheetSnapshot,
     RecordWrite,
     SmartSheetField,
@@ -14,9 +14,9 @@ from pist.smartsheet.models import (
 )
 
 
-def observed_sheet_rows(store: RecordStore, record_id: int) -> list[Row]:
+def observed_sheet_rows(store: RecordStore, record_id: int) -> list[sqlite3.Row]:
     with store.connect() as conn:
-        conn.row_factory = Row
+        conn.row_factory = sqlite3.Row
         return conn.execute(
             'SELECT * FROM record_sheet_snapshots WHERE local_id = ? ORDER BY file_id, sheet_id',
             (record_id,),

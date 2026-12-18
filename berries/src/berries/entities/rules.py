@@ -13,7 +13,7 @@ from pydantic import (
 
 from berries.game.map_data import AttrValue
 from berries.models import FrozenModel
-from berries.types import NonEmptyStr
+from berries.pydantic_types import NonEmptyStr
 
 from .values import typed_attrs_key
 
@@ -144,7 +144,7 @@ class EntityRulesForId(FrozenModel):
         return None if not rules else type(self)(rules=rules)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class EntityRuleConflict:
     """One local rule that overrides a shared rule with the same condition."""
 

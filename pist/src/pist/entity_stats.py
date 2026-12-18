@@ -10,14 +10,19 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints, ValidationError, model_validator
 
-from berries.entities.classification import ClassifiedEntity, classify_map_entities
+from berries.entities.classification import (
+    ClassifiedEntity,
+    classify_map_entities,
+    iter_entity_instances,
+)
 from berries.entities.rules import EntityRules
 from berries.game.map_data import MapData
+from berries.game.maps import runtime_room_name
 from berries.map_entity_id import MapEntityID
 from berries.models import FrozenModel
-from pist.timing import timed_detail
 
 from .records.fields import RECORD_ATTRIBUTES
+from .timing import timed_detail
 from .types import CellValue, RecordValues
 
 ENTITY_STATS_PATH = Path(__file__).parent / 'data' / 'entity_stats.toml'
@@ -89,7 +94,7 @@ class EntityStatRules(FrozenModel):
                     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class SelectConflict:
     """Distinct select values competing for one personal record field."""
 
@@ -98,7 +103,7 @@ class SelectConflict:
     values: frozenset[str]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MapEntityStats:
     """Entity summaries produced by the personal application's statistic rules."""
 
@@ -187,6 +192,7 @@ def map_entity_stats(
     entity_rules: EntityRules,
     stat_rules: EntityStatRules,
     excluded_entities: frozenset[str] = frozenset(),
+    everest_room_tags: bool = True,
 ) -> MapEntityStats:
     """Classify a map, then apply personal statistics after instance exclusions."""
     stat_rules.validate_kinds(entity_rules)
@@ -198,6 +204,7 @@ def map_entity_stats(
     for entity in classify_map_entities(map_data, rule_set=entity_rules):
         if entity.key in excluded_entities:
             continue
+        room = runtime_room_name(entity.room, everest_room_tags=everest_room_tags)
         for name, rule in stat_rules.stats.items():
             if not entity_rules.kind_is_a(entity.kind, rule.kind):
                 continue
@@ -206,7 +213,7 @@ def map_entity_stats(
                     counts[name] = counts.get(name, 0) + 1
                     if entity.entity_id is not None:
                         instance_ids.setdefault(name, set()).add(
-                            MapEntityID(entity.room, entity.entity_id)
+                            MapEntityID(room, entity.entity_id)
                         )
                 case EntityStatAggregation.EXIST:
                     existing.add(name)
@@ -221,28 +228,22 @@ def map_entity_stats(
         selected_stats=frozenset(selected),
         select_values={name: frozenset(values) for name, values in select_values.items()},
         instance_ids={name: frozenset(ids) for name, ids in instance_ids.items()},
-        duplicate_instance_ids=_duplicate_instance_ids(map_data),
+        duplicate_instance_ids=_duplicate_instance_ids(
+            map_data, everest_room_tags=everest_room_tags
+        ),
     )
 
 
-def _duplicate_instance_ids(map_data: MapData) -> frozenset[MapEntityID]:
+def _duplicate_instance_ids(
+    map_data: MapData, *, everest_room_tags: bool
+) -> frozenset[MapEntityID]:
     """Find identities shared by distinct map instances, regardless of rule projections."""
     seen: set[MapEntityID] = set()
     duplicates: set[MapEntityID] = set()
-    for room in map_data.iter_rooms():
-        entities = room.child('entities')
-        if entities is None:
-            continue
-        room_name = room.attrs.get('name')
-        room_name = room_name if isinstance(room_name, str) else ''
-        for entity in entities.children:
-            entity_id = entity.attrs.get('id')
-            if type(entity_id) is not int:
-                continue
-            instance_id = MapEntityID(room_name, entity_id)
-            if instance_id in seen:
-                duplicates.add(instance_id)
-            seen.add(instance_id)
+    for instance_id, _, _ in iter_entity_instances(map_data, everest_room_tags=everest_room_tags):
+        if instance_id in seen:
+            duplicates.add(instance_id)
+        seen.add(instance_id)
     return frozenset(duplicates)
 
 

@@ -11,8 +11,7 @@ from .fields import XmlFields, XmlText
 from .model import Xml
 
 if TYPE_CHECKING:
-    from berries.game.saves.progress.campaign import CampaignProgress
-    from berries.game.saves.progress.views import VanillaProgressView
+    from berries.game.saves.progress.views import AnyCampaignProgress
 
 
 class CampaignFields(XmlFields, elements=True):
@@ -32,7 +31,7 @@ class CampaignFields(XmlFields, elements=True):
         return self
 
 
-def metadata_fields(progress: CampaignProgress | VanillaProgressView) -> CampaignFields:
+def metadata_fields(progress: AnyCampaignProgress) -> CampaignFields:
     """Project representable metadata without copying or decoding any Levels."""
     return CampaignFields(
         name=progress.name,
@@ -42,7 +41,7 @@ def metadata_fields(progress: CampaignProgress | VanillaProgressView) -> Campaig
     )
 
 
-def encode_progress(progress: CampaignProgress | VanillaProgressView) -> etree.Element:
+def encode_progress(progress: AnyCampaignProgress) -> etree.Element:
     """Encode complete known campaign fields, rejecting unresolved identities."""
     progress.require_known_levels()
     fields = metadata_fields(progress)

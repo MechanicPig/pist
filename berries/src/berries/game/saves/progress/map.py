@@ -9,13 +9,13 @@ from lxml import etree
 from berries.game.duration import Duration
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.xml import fields as xml_fields
-from berries.game.saves.unknown import UnknownFieldPolicy
+from berries.game.saves.errors import BadProgressSave
 from berries.map_entity_id import MapEntityID
 
 _ZERO = Duration()
 
 
-@dataclass
+@dataclass(slots=True)
 class PersonalBests:
     """Stored values, including records not established by SingleRunCompleted.
 
@@ -34,15 +34,17 @@ class PersonalBests:
         self.deaths = self.dashes = 0
 
     @classmethod
-    def from_xml(
-        cls, root: etree.Element, *, strict: bool = False, path: str = 'AreaModeStats'
-    ) -> Self:
+    def from_xml(cls, root: etree.Element, *, strict: bool = False) -> Self:
         fields = xml_fields.PersonalBestFields.model_validate(dict(root.attrib))
         time = Duration.from_dotnet_ticks(fields.time)
         full_clear_time = Duration.from_dotnet_ticks(fields.full_clear_time)
         if strict:
-            values_codec.validate_timer_duration(time, path=f'{path}.BestTime')
-            values_codec.validate_timer_duration(full_clear_time, path=f'{path}.BestFullClearTime')
+            for name, value in (('BestTime', time), ('BestFullClearTime', full_clear_time)):
+                try:
+                    values_codec.validate_timer_duration(value)
+                except BadProgressSave as error:
+                    error.add_note(f'While reading {root.tag}.{name}.')
+                    raise
         return cls(
             time,
             full_clear_time,
@@ -91,11 +93,12 @@ class MapProgress:
         self._berry_offset = value - len(self.strawberries)
 
     def reset(self) -> None:
-        """Reset progress while retaining the independent historical berry-count offset."""
+        """Reset this side in place, including its stored strawberry count."""
         self.time_played = _ZERO
         self.deaths = 0
         self.completed = self.single_run_completed = self.full_clear = self.heart = False
         self.strawberries.clear()
+        self._berry_offset = 0
         self.checkpoints.clear()
         self.bests.reset()
 
@@ -105,10 +108,9 @@ class MapProgress:
         root: etree.Element,
         *,
         strict: bool = False,
-        unknown: UnknownFieldPolicy = 'error',
         path: str = 'AreaModeStats',
     ) -> Self:
-        fields = xml_fields.MapFields.from_xml(root, strict=strict, unknown=unknown, path=path)
+        fields = xml_fields.MapFields.from_xml(root, strict=strict, path=path)
         return cls(
             time_played=fields.time_played,
             deaths=fields.deaths,

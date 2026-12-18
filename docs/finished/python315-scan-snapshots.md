@@ -19,7 +19,7 @@ Pyright 1.1.414 随附的 typeshed 给 `frozendict` 多声明了一个无参 `__
 | 类型或阶段 | 迁移前 | 实施结果 |
 | --- | --- | --- |
 | `Dependency`、`ModMetadata`、Manifest | 模型已 frozen，依赖和 manifest 已是 tuple。 | 保留，避免重复迁移。 |
-| `InstalledMod` | 字段可赋值，`map_files` 为 list，Dialog 外层为 dict、内层为 `CaseFoldDict`。 | 字段冻结，路径使用 tuple，Dialog 发布只读映射。资源仍由 `DirMod`／`ZipMod.open()` 按需打开。 |
+| `InstalledMod` | 字段可赋值，`map_files` 为 list，Dialog 外层为 dict、内层为 `CaseFoldDict`。 | 字段冻结，路径使用 tuple，Dialog 发布只读映射。通过 `DirMod`／`ZipMod` 的 `content_root()` 按需访问内容。 |
 | Berries `ModScanReport` | mods、禁用文件名和禁用 metadata 名均为 list。 | 冻结报告字段，三组有序成员使用 tuple，保留物理包顺序与禁用名称排序。 |
 | Pist `ModScanReport` | 继承公共报告，诊断使用 list。 | 扫描时用 list 收集诊断，返回时一次构造 tuple。 |
 | Pist 展示排序 | 对公共报告中的 `mod.map_files` 原地排序。 | 仅在展示顺序需要改变时创建新包值，与原包共享只读 Dialog，保留物理包顺序与资源覆盖顺序。 |

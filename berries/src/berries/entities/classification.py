@@ -6,6 +6,7 @@ from enum import StrEnum
 from typing import cast
 
 from berries.game.map_data import AttrValue, MapData, MapElement, NumericAttrValue
+from berries.game.maps import runtime_room_name
 from berries.map_entity_id import MapEntityID
 
 from . import rules
@@ -26,7 +27,7 @@ class ClassifiedEntity:
 
     @property
     def key(self) -> str | None:
-        """Return the Game-compatible key when this entity has an editor ID."""
+        """Return the raw map key used by previews and route exclusions."""
         if self.entity_id is None:
             return None
         return str(MapEntityID(self.room, self.entity_id))
@@ -77,6 +78,7 @@ class CollectedEntityRuleIssue:
     entity_name: str | None = None
     attrs: dict[str, AttrValue] | None = None
     meta: dict[str, AttrValue] | None = None
+    raw_room: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +94,7 @@ class CollectedEntityRuleCheck:
     entity: MapElement | None
     rule: rules.EntityRule | None
     meta: Mapping[str, AttrValue]
+    raw_room: str | None = None
 
     @property
     def issue(self) -> CollectedEntityRuleIssue | None:
@@ -113,7 +116,20 @@ class CollectedEntityRuleCheck:
             self.entity.name,
             dict(self.entity.attrs),
             dict(self.meta) or None,
+            self.raw_room,
         )
+
+
+def iter_entity_instances(
+    map_data: MapData, *, everest_room_tags: bool = True
+) -> Iterator[tuple[MapEntityID, str, MapElement]]:
+    """Yield runtime IDs, raw room names and entities, including unclassified duplicates."""
+    for room in map_data.iter_rooms():
+        raw_room = _str_attr(room.attrs.get('name'))
+        name = runtime_room_name(raw_room, everest_room_tags=everest_room_tags)
+        for entity in _room_entities(room):
+            if (entity_id := _int_attr(entity.attrs.get('id'))) is not None:
+                yield MapEntityID(name, entity_id), raw_room, entity
 
 
 def check_collected_entity_rules(
@@ -121,6 +137,7 @@ def check_collected_entity_rules(
     collected: frozenset[MapEntityID],
     *,
     rule_set: rules.EntityRules,
+    everest_room_tags: bool = True,
 ) -> tuple[CollectedEntityRuleCheck, ...]:
     """Resolve saved pickup IDs and their rules in stable room/ID order.
 
@@ -128,23 +145,22 @@ def check_collected_entity_rules(
     are checked; no human-review state is consulted. Duplicate map IDs retain the
     last occurrence, as in the existing lookup; uniqueness checks are separate.
     """
-    by_id: dict[MapEntityID, MapElement] = {}
-    for room, entity in _map_entities(map_data):
-        entity_id = _int_attr(entity.attrs.get('id'))
-        if entity_id is not None and (key := MapEntityID(room, entity_id)) in collected:
-            by_id[key] = entity
-    metadata = map_mode_metadata(map_data.root)
-    return tuple(
-        CollectedEntityRuleCheck(
-            collected_id,
-            entity := by_id.get(collected_id),
-            None
-            if entity is None
-            else rule_set.matching_entity_rule(entity.name, entity.attrs, meta=metadata),
-            metadata,
+    by_id = {
+        key: (room, entity)
+        for key, room, entity in iter_entity_instances(
+            map_data, everest_room_tags=everest_room_tags
         )
-        for collected_id in sorted(collected, key=lambda item: (item.room, item.entity_id))
-    )
+        if key in collected
+    }
+    metadata = map_mode_metadata(map_data.root)
+    checks: list[CollectedEntityRuleCheck] = []
+    for collected_id in sorted(collected, key=lambda item: (item.room, item.entity_id)):
+        room, entity = by_id.get(collected_id, (None, None))
+        rule = None
+        if entity is not None:
+            rule = rule_set.matching_entity_rule(entity.name, entity.attrs, meta=metadata)
+        checks.append(CollectedEntityRuleCheck(collected_id, entity, rule, metadata, room))
+    return tuple(checks)
 
 
 def collected_entity_rule_issues(
@@ -152,11 +168,14 @@ def collected_entity_rule_issues(
     collected: frozenset[MapEntityID],
     *,
     rule_set: rules.EntityRules,
+    everest_room_tags: bool = True,
 ) -> tuple[CollectedEntityRuleIssue, ...]:
     """Find saved pickup IDs that are missing, unmatched or explicitly excluded."""
     return tuple(
         issue
-        for check in check_collected_entity_rules(map_data, collected, rule_set=rule_set)
+        for check in check_collected_entity_rules(
+            map_data, collected, rule_set=rule_set, everest_room_tags=everest_room_tags
+        )
         if (issue := check.issue) is not None
     )
 

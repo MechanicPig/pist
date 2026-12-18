@@ -15,7 +15,6 @@ from berries.game.saves.errors import (
     UnsupportedProgressError,
 )
 from berries.game.saves.partition import ProgressPartition
-from berries.game.saves.unknown import UnknownFieldPolicy
 
 from .level import LevelProgress, UnresolvedLevelProgress, campaign_name
 from .members.level_members import LevelMembers
@@ -77,7 +76,6 @@ class CampaignProgress:
         strict: bool = True,
         on_conflict: LevelConflictResolver | None = None,
         partition: ProgressPartition = ProgressPartition.MODS,
-        unknown: UnknownFieldPolicy = 'error',
         path: str = 'LevelSetStats',
     ) -> Self:
         """Decode a complete LevelSetStats element using its stored Name."""
@@ -85,7 +83,6 @@ class CampaignProgress:
             root,
             attributes={'Name'},
             children={'Areas', 'Poem', 'UnlockedAreas', 'TotalStrawberries'},
-            unknown=unknown,
             path=path,
         )
         return cls._from_xml_fields(
@@ -94,7 +91,6 @@ class CampaignProgress:
             strict=strict,
             on_conflict=on_conflict,
             partition=partition,
-            unknown=unknown,
             path=path,
         )
 
@@ -105,7 +101,6 @@ class CampaignProgress:
         *,
         strict: bool = True,
         on_conflict: LevelConflictResolver | None = None,
-        unknown: UnknownFieldPolicy = 'error',
         path: str = 'SaveData',
     ) -> Self:
         """Read vanilla progress fields directly from the main-save root.
@@ -120,11 +115,14 @@ class CampaignProgress:
             strict=strict,
             on_conflict=on_conflict,
             partition=ProgressPartition.VANILLA,
-            unknown=unknown,
             path=path,
         )
         if strict:
-            vanilla_codec.validate_progress_input(root, result, path=path)
+            try:
+                vanilla_codec.validate_progress_input(root, result)
+            except BadProgressSave as error:
+                error.add_note(f'While reading {path}.')
+                raise
         return result
 
     @classmethod
@@ -136,7 +134,6 @@ class CampaignProgress:
         strict: bool,
         on_conflict: LevelConflictResolver | None,
         partition: ProgressPartition,
-        unknown: UnknownFieldPolicy,
         path: str,
     ) -> Self:
         """Decode shared campaign fields without changing the input tree."""
@@ -146,15 +143,13 @@ class CampaignProgress:
         total = xml_tree.child(root, 'TotalStrawberries')
         for field, node in (('UnlockedAreas', unlocked), ('TotalStrawberries', total)):
             if node is not None:
-                schema.validate_element(node, unknown=unknown, path=f'{path}.{field}')
+                schema.validate_element(node, path=f'{path}.{field}')
         fields = campaign_codec.CampaignFields.model_validate(
             {
                 'name': name,
                 'UnlockedAreas': 0 if unlocked is None else xml_tree.text(unlocked),
                 'TotalStrawberries': 0 if total is None else xml_tree.text(total),
-                'poem': schema.strings(
-                    xml_tree.child(root, 'Poem'), unknown=unknown, path=f'{path}.Poem'
-                ),
+                'poem': schema.strings(xml_tree.child(root, 'Poem'), path=f'{path}.Poem'),
             }
         )
         campaign = cls(
@@ -166,16 +161,13 @@ class CampaignProgress:
         areas = xml_tree.child(root, 'Areas')
         loaded: dict[str, LevelProgress] = {}
         if areas is not None:
-            for i, area in enumerate(
-                schema.members(areas, 'AreaStats', unknown=unknown, path=f'{path}.Areas')
-            ):
+            for i, area in enumerate(schema.members(areas, 'AreaStats', path=f'{path}.Areas')):
                 area_path = f'{path}.Areas[{i}]'
                 try:
                     level = LevelProgress.from_xml(
                         area,
                         vanilla=partition is ProgressPartition.VANILLA,
                         strict=strict,
-                        unknown=unknown,
                         path=area_path,
                     )
                 except UnresolvedLevelIdentityError:
@@ -185,7 +177,6 @@ class CampaignProgress:
                         UnresolvedLevelProgress.from_xml(
                             area,
                             strict=False,
-                            unknown=unknown,
                             path=area_path,
                         )
                     )

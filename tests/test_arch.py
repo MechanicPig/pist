@@ -2,8 +2,15 @@ import ast
 from importlib.util import resolve_name
 from pathlib import Path
 
+from check_imports import check_imports
+
 PUBLIC_FILES = (*Path('berries/src/berries').rglob('*.py'),)
 FORBIDDEN_PREFIXES = ('pist',)
+
+
+def test_project_import_conventions() -> None:
+    errors = list(check_imports())
+    assert not errors, '\n'.join(errors)
 
 
 def _import_target(path: Path, node: ast.ImportFrom) -> str:
@@ -31,6 +38,57 @@ def test_public_modules_do_not_import_application_or_audit_modules() -> None:
                     violations.append(f'{path}:{node.lineno}: {module}')
 
     assert violations == []
+
+
+def _assert_import_boundary(
+    path: Path, forbidden: tuple[str, ...], *, allowed: tuple[str, ...] = ()
+) -> None:
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    aliases = {
+        alias.asname: alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.asname
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            module = _import_target(path, node)
+            modules = (module, *(f'{module}.{alias.name}' for alias in node.names))
+        elif isinstance(node, ast.Import):
+            modules = tuple(alias.name for alias in node.names)
+        elif (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in aliases
+        ):
+            modules = (f'{aliases[node.value.id]}.{node.attr}',)
+        else:
+            continue
+        assert not any(
+            module == prefix or module.startswith(f'{prefix}.')
+            for module in modules
+            if not any(module == name or module.startswith(f'{name}.') for name in allowed)
+            for prefix in forbidden
+        ), f'{path}:{node.lineno}'
+
+
+def test_dialog_does_not_depend_on_other_game_modules_or_zip_backends() -> None:
+    game = Path('berries/src/berries/game')
+    paths = tuple((game / 'dialog').rglob('*.py'))
+    assert paths
+    for path in paths:
+        _assert_import_boundary(
+            path,
+            (
+                'berries.game',
+                'berries.filesystem.zip_fs',
+                'berries.filesystem.ZipPath',
+                'berries.filesystem.ZipFileSystem',
+                'zipfile',
+            ),
+            allowed=('berries.game.dialog',),
+        )
 
 
 def test_raw_map_reader_does_not_depend_on_map_interpretation() -> None:
@@ -98,17 +156,4 @@ def test_save_codecs_and_operations_keep_their_dependency_direction() -> None:
         paths = tuple((saves / directory).rglob('*.py'))
         assert paths, directory
         for path in paths:
-            tree = ast.parse(path.read_text(encoding='utf-8'))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom):
-                    module = _import_target(path, node)
-                    modules = (module, *(f'{module}.{alias.name}' for alias in node.names))
-                elif isinstance(node, ast.Import):
-                    modules = tuple(alias.name for alias in node.names)
-                else:
-                    continue
-                assert not any(
-                    module == prefix or module.startswith(f'{prefix}.')
-                    for module in modules
-                    for prefix in forbidden
-                ), f'{path}:{node.lineno}'
+            _assert_import_boundary(path, forbidden)

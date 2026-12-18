@@ -8,8 +8,9 @@ from yaml.nodes import MappingNode, Node, SequenceNode
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
-from berries.game.saves.codecs.yaml import nodes as yaml_nodes
-from berries.game.saves.codecs.yaml.enders_blender import FIELDS, RoomFields, dictionary, scalar
+
+from .codecs.yaml import nodes as yaml_nodes
+from .codecs.yaml.enders_blender import FIELDS, RoomFields, dictionary, scalar
 
 
 def room_key(sid: str, side: LevelSide) -> str:
@@ -40,23 +41,19 @@ class RoomStats:
         self.pause_flags.clear()
 
     @classmethod
-    def from_yaml(cls, fields: Mapping[str, Node], *, key: str, prefix: str) -> Self:
+    def from_yaml(cls, fields: Mapping[str, Node]) -> Self:
         raw: dict[str, object] = {}
         for name, node in fields.items():
             if name == 'room_order':
                 if not isinstance(node, SequenceNode):
-                    raise ValueError(f'Expected a room sequence at {key!r}.')
+                    raise ValueError('Expected a room sequence.')
                 raw[name] = [yaml_nodes.scalar(item) for item in node.value]
             else:
                 raw[name] = {
                     room: yaml_nodes.scalar(value)
                     for room, value in yaml_nodes.mapping(node).items()
                 }
-        try:
-            data = RoomFields.model_validate(raw)
-        except ValueError as error:
-            sources = ', '.join(f'{prefix}_{FIELDS[name]}' for name in raw)
-            raise ValueError(f'Invalid Blender statistics {key!r} ({sources}): {error}') from error
+        data = RoomFields.model_validate(raw)
         stats = cls(
             data.room_order,
             data.room_deaths,
@@ -118,10 +115,15 @@ def read_records(entries: Mapping[str, Node], prefix: str) -> dict[str, RoomStat
             continue
         for key, value in yaml_nodes.mapping(node).items():
             fields.setdefault(key, {})[name] = value
-    return {
-        key: RoomStats.from_yaml(fragments, key=key, prefix=prefix)
-        for key, fragments in fields.items()
-    }
+    records: dict[str, RoomStats] = {}
+    for key, fragments in fields.items():
+        try:
+            records[key] = RoomStats.from_yaml(fragments)
+        except ValueError as error:
+            sources = ', '.join(f'{prefix}_{FIELDS[name]}[{key!r}]' for name in fragments)
+            error.add_note(f'While reading {sources}.')
+            raise
+    return records
 
 
 def write_records(

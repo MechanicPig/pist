@@ -122,7 +122,7 @@ class EntityAuditSummary:
     rules_complete: bool | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RuleGenerationResult:
     """Generated rules and candidates that still prevent complete publication."""
 
@@ -176,7 +176,7 @@ class VariantObservation:
     evidence: str | None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class EntityKindConfirmation:
     """A deliberate classification that applies to every variant of one entity."""
 
@@ -218,7 +218,7 @@ class EntityVariantSignature:
     meta: TypedAttrsKey
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class EntityAuditDetail:
     """The second-level review data for one entity ID."""
 

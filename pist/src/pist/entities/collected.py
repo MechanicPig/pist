@@ -24,6 +24,7 @@ class UnreviewedCollectedEntity:
     entity_name: str
     attrs: dict[str, AttrValue]
     meta: dict[str, AttrValue] | None = None
+    raw_room: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,7 @@ class CollectedEntityRuleMismatch:
     confirmed_kind: str | None
     rule_kind: str | None
     meta: dict[str, AttrValue] | None = None
+    raw_room: str | None = None
 
 
 type CollectedEntityReviewIssue = (
@@ -50,6 +52,7 @@ def collected_entity_review_issues(
     collected: frozenset[MapEntityID],
     *,
     rule_set: EntityRules,
+    everest_room_tags: bool = True,
     needs_variant_review: VariantReview | None = None,
     variant_review_loader: VariantReviewLoader | None = None,
 ) -> tuple[CollectedEntityReviewIssue, ...]:
@@ -63,7 +66,9 @@ def collected_entity_review_issues(
     """
     if needs_variant_review is not None and variant_review_loader is not None:
         raise ValueError('Specify either a variant review checker or loader, not both.')
-    checks = classification.check_collected_entity_rules(map_data, collected, rule_set=rule_set)
+    checks = classification.check_collected_entity_rules(
+        map_data, collected, rule_set=rule_set, everest_room_tags=everest_room_tags
+    )
     if variant_review_loader is not None and (
         names := frozenset(check.entity.name for check in checks if check.entity is not None)
     ):
@@ -83,6 +88,7 @@ def collected_entity_review_issues(
                     entity.name,
                     dict(entity.attrs),
                     dict(check.meta) or None,
+                    check.raw_room,
                 )
             )
         elif (
@@ -99,6 +105,7 @@ def collected_entity_review_issues(
                     outcome.kind,
                     check.rule.kind,
                     dict(check.meta) or None,
+                    check.raw_room,
                 )
             )
         elif (issue := check.issue) is not None:

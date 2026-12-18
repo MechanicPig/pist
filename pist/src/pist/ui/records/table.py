@@ -16,7 +16,7 @@ HEADER_TOOLTIPS = {
 }
 
 
-@dataclass(slots=True)
+@dataclass
 class ColumnDrag:
     """Origin of one ongoing column resize in screen coordinates."""
 
@@ -26,7 +26,7 @@ class ColumnDrag:
     last_width: int
 
 
-@dataclass(slots=True)
+@dataclass
 class RowDrag:
     """Stable source identity and whether a vertical drag has actually started."""
 
