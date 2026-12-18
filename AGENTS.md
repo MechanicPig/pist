@@ -44,7 +44,7 @@ Pist 用于扫描本地 Celeste 与已启用 Mod，辅助记录地图初见数�
 ## 常用命令
 
 ```sh
-uv sync --all-packages --frozen
+uv sync --all-packages --frozen --inexact
 uv run --package pist pist --help
 
 # 专项验证时指定测试文件
