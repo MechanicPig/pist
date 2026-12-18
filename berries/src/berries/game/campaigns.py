@@ -267,7 +267,10 @@ def _merge_mod_content(
         if raw:
             sources.append(dialog.Catalog.from_raw(raw))
     dialogs = dialog.Catalog.merge(sources)
-    loaded_mods = frozendict((snapshot.mod, snapshot) for snapshot in mods)
+    loaded_mods = frozendict(
+        (snapshot.mod, snapshot)  # pyright: ignore[reportCallIssue]
+        for snapshot in mods
+    )
     active_maps: dict[content.ContentPath, ModMap] = {}
     overrides: list[MapOverride] = []
     for snapshot in mods:

@@ -138,7 +138,11 @@ class ModView:
 
     @cached_property
     def duplicates(self) -> Mapping[str, tuple[Provider, ...]]:
-        return frozendict((n, ps) for n, ps in self.graph.by_name.items() if len(ps) > 1)
+        return frozendict(
+            (n, ps)  # pyright: ignore[reportCallIssue]
+            for n, ps in self.graph.by_name.items()
+            if len(ps) > 1
+        )
 
     @cached_property
     def missing(self) -> Mapping[str, tuple[DepStatus, ...]]:
@@ -218,7 +222,10 @@ class ModView:
                     continue
                 if not d.providers or (not missing_only and not d.compatible):
                     groups[d.name].append(d)
-        return frozendict((name, tuple(items)) for name, items in groups.items())
+        return frozendict(
+            (name, tuple(items))  # pyright: ignore[reportCallIssue]
+            for name, items in groups.items()
+        )
 
     def conflicts(self, rules: Iterable[ModConflict]) -> list[ModConflict]:
         """Match rules for display without changing loading diagnoses or selecting an action."""
@@ -236,7 +243,7 @@ class ModView:
         files = self.graph.mods.keys() if scope == 'installed' else self.check.selection.enabled_set
         impact = removal_impact(self.graph, targets & files, files)
         return frozendict(
-            (
+            (  # pyright: ignore[reportCallIssue]
                 name,
                 tuple(
                     dep

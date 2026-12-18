@@ -53,7 +53,7 @@ class ModManager:
         occupied_filenames: Iterable[str] = (),
         builtin_versions: Mapping[str, Version] = frozendict(),
     ) -> None:
-        self._builtin_versions = frozendict(builtin_versions)
+        self._builtin_versions = frozendict(builtin_versions)  # pyright: ignore[reportCallIssue]
         self._graph = DepGraph(mods)
         self._skipped_filenames = tuple(_targets(skipped_filenames))
         self._occupied_filenames = frozenset(

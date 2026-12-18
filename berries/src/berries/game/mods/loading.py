@@ -161,8 +161,11 @@ def resolve_mod_loading[M: InstalledMod](
     loader.retry(final=True)
     return ModLoading(
         tuple(loader.crawled.values()),
-        frozendict((name, p.metadata) for name, p in loader.providers.items()),
+        frozendict(
+            (name, p.metadata)  # pyright: ignore[reportCallIssue]
+            for name, p in loader.providers.items()
+        ),
         tuple(loader.issue(entry) for entry in loader.pending),
-        frozendict(loader.providers),
+        frozendict(loader.providers),  # pyright: ignore[reportCallIssue]
         tuple(loader.duplicates),
     )

@@ -66,7 +66,7 @@
 
 ## 后续评估与低优先级事项
 
-- [ ] 下一次升级 Pyright 时，确认正式版已包含 `frozendict` 构造签名的修复，清理为这项误报添加的 `# pyright: ignore[reportCallIssue]`（包括 `dialog_keys` 和 `dialog.loader` 中的两处），并用新版自带的存根跑全量 Pyright。见 [Pyright #11742](https://github.com/microsoft/pyright/issues/11742)。
+- [ ] 下一次升级 Pyright 时，确认正式版已包含 `frozendict` 构造签名的修复，清理 `dialog_keys`、`dialog.loader`、`campaigns` 和 `mods` 中为这项误报添加的 `# pyright: ignore[reportCallIssue]`。用新版原装存根跑全量 Pyright，本地修补过的存根会掩盖这类 CI 错误。见 [Pyright #11742](https://github.com/microsoft/pyright/issues/11742)。
 - [ ] 集中审查 Berries 和 Pist 的静态类型契约与运行时校验。移除只重复类型注解、对实际运行契约没有作用的检查，并保留外部输入校验、数据不变量及有意保证的异常行为。沿用 `berries/tests/typechecking/` 与 pytest 分开的组织方式，盘点公开 API，补齐合法与非法参数、重载和返回类型推断、泛型及解析参数转发的静态回归，纳入现有 Pyright 检查。运行时测试继续覆盖实际行为与错误处理。见[静态类型回归约定](testing.md#静态类型回归)。
 - [x] 按值比较、哈希、字段冻结与继承需求审查 dataclass。对照地图浏览、地图解码、存档和 Dialog 编辑中的累计创建数、峰值存活数、内存与类创建成本，按实例用途调整 `slots`。
 - [x] 补齐 `SaveSlot.mod()` 的解析参数静态转发：具体格式可以声明必选参数；类型回归覆盖遗漏参数、错误类型、未知关键字和具体返回类型。见[自定义 Mod 存档示例](berries-usage.md#查询和编辑存档)。

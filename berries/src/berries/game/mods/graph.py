@@ -62,8 +62,11 @@ class DepGraph:
                         declarations.append(item)
                         self._forward.setdefault(metadata.name, []).append(item)
                         self._reverse.setdefault(dep.name, []).append(item)
-        self._mods = frozendict(packages)
-        self._by_name = frozendict((name, tuple(items)) for name, items in providers.items())
+        self._mods = frozendict(packages)  # pyright: ignore[reportCallIssue]
+        self._by_name = frozendict(
+            (name, tuple(items))  # pyright: ignore[reportCallIssue]
+            for name, items in providers.items()
+        )
 
     @property
     def mods(self) -> Mapping[str, InstalledMod]:
