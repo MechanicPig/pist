@@ -1,16 +1,12 @@
 """Resolve manual review coverage after classification-irrelevant attributes are removed."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+lazy from collections.abc import Iterable, Mapping
 
-from .models import (
-    EntityVariantSignature,
-    ObservationQuestion,
-    ObservationStatus,
-    VariantObservation,
-)
+from .models import ObservationQuestion, ObservationStatus
+lazy from .models import EntityVariantSignature, VariantObservation
 
 
 @dataclass(frozen=True, slots=True)

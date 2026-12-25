@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from berries import GameInstallation
+from berries import CampaignCatalog
 
 
 def main() -> None:
@@ -11,7 +11,7 @@ def main() -> None:
     parser.add_argument('game_dir', type=Path)
     args = parser.parse_args()
 
-    catalog = GameInstallation(args.game_dir).load_catalog()
+    catalog = CampaignCatalog.from_game_dir(args.game_dir)
     for campaign in catalog.campaigns:
         print(campaign.directory)
         for level, side in campaign.iter_sides():

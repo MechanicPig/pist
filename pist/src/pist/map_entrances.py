@@ -1,12 +1,9 @@
 """Application policy for packaged and user-local map entrance rules."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
-from berries.map_entrances import (
-    SHARED_MAP_ENTRANCES_PATH,
-    MapEntranceRules,
-    load_map_entrance_rules,
-)
+from berries.map_entrances import SHARED_MAP_ENTRANCES_PATH, load_map_entrance_rules
+lazy from berries.map_entrances import MapEntranceRules
 
 from .paths import PIST_DIR
 

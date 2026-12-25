@@ -1,9 +1,9 @@
 from contextlib import nullcontext
 from dataclasses import replace
-from pathlib import Path
 from struct import pack
-from typing import Literal
 from zipfile import ZipFile
+lazy from pathlib import Path
+lazy from typing import Literal
 
 import pytest
 
@@ -13,8 +13,9 @@ from berries.game.map_data import MapData, MapElement
 from berries.game.map_data.binary import (
     BadMapBin,
 )
-from berries.game.maps import Map, ModMap, VanillaMap
+from berries.game.maps import ModMap, VanillaMap
 from berries.game.mods import LocalMod
+lazy from berries.game.maps import Map
 
 
 def test_transform_map_edits_members_and_rebuilds_only_changed_ancestors() -> None:

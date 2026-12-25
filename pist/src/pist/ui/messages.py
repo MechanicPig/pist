@@ -1,18 +1,20 @@
 """Shared warning cards and runtime diagnostics for Textual applications."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
-from typing import ClassVar
+lazy from collections.abc import Callable
+lazy from typing import ClassVar
 
 from textual import events, on
-from textual.app import App, ComposeResult
+from textual.app import App
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message
-from textual.notifications import SeverityLevel
-from textual.screen import ModalScreen, Screen
-from textual.widget import AwaitMount
+from textual.screen import ModalScreen
 from textual.widgets import Button, Static, TabbedContent, TabPane
+lazy from textual.app import ComposeResult
+lazy from textual.notifications import SeverityLevel
+lazy from textual.screen import Screen
+lazy from textual.widget import AwaitMount
 
 from .context_menu import ContextMenuScreen
 from .mouse import RIGHT_MOUSE_BUTTON

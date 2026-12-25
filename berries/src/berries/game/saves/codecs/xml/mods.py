@@ -1,32 +1,29 @@
 """Mod progress protocol names, encoding and Celeste entry constraints."""
 
 import operator as op
-from collections.abc import Mapping
 from copy import copy
-from typing import TYPE_CHECKING, TypedDict
+from typing import TypedDict
+lazy from collections.abc import Mapping
 
 from collex import KeyedDict
 from lxml import etree
 
 from berries.game.saves.conflicts import (
-    CampaignConflictResolver,
     LevelConflictContext,
-    LevelConflictResolver,
     resolve_campaign,
     validate_level_result,
 )
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress.campaign import CampaignProgress
-from berries.game.saves.progress.level import LevelProgress, campaign_name
+from berries.game.saves.progress.level import campaign_name
 from berries.game.saves.progress.members.campaign_members import CampaignMembers
+lazy from berries.game.saves.conflicts import CampaignConflictResolver, LevelConflictResolver
+lazy from berries.game.saves.mod_save_data import ModSaveData
+lazy from berries.game.saves.progress.level import LevelProgress
+lazy from berries.game.saves.progress.views import AnyCampaignProgress
 
-from . import schema
-from . import tree as xml_tree
-
-if TYPE_CHECKING:
-    from berries.game.saves.mod_save_data import ModSaveData
-    from berries.game.saves.progress.views import AnyCampaignProgress
+from . import schema, tree as xml_tree
 
 FIELDS = ('LevelSets', 'LevelSetRecycleBin', 'LastArea_Safe', 'CurrentSession_Safe')
 

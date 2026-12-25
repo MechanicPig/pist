@@ -5,15 +5,13 @@ Collab documents. Call them only when the associated active session is copied,
 moved or discarded. I/O errors propagate; previous changes are not rolled back.
 """
 
+import errno
 import shutil
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from berries.types import StrPath
-
 from .paths import mod_session_path
-from .slot import SaveSlot
+lazy from .slot import SaveSlot
 
 
 def clear_mod_sessions(slot: SaveSlot) -> None:
@@ -22,14 +20,24 @@ def clear_mod_sessions(slot: SaveSlot) -> None:
         path.unlink()
 
 
-def _copy_replace(
-    source: StrPath, destination: StrPath, *, preserve_metadata: bool = False
-) -> None:
-    target = Path(destination)
+def _move_replace(source: Path, target: Path) -> None:
+    # Windows rename refuses an existing target even on the same volume.
+    try:
+        source.replace(target)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        _copy_replace(source, target, preserve_metadata=True)
+        source.unlink()
+
+
+def _copy_replace(source: Path, target: Path, *, preserve_metadata: bool = False) -> None:
     with TemporaryDirectory(dir=target.parent) as directory:
         staged = Path(directory) / target.name
-        copy_file = shutil.copy2 if preserve_metadata else shutil.copyfile
-        copy_file(source, staged)
+        if preserve_metadata:
+            shutil.copy2(source, staged, follow_symlinks=False)
+        else:
+            shutil.copyfile(source, staged)
         staged.replace(target)
 
 
@@ -51,14 +59,10 @@ def _transfer(source: SaveSlot, target: SaveSlot, *, move: bool) -> None:
     previous = target.mod_session_paths()
     for name, path in incoming.items():
         destination = destinations[name]
-        # shutil.move accepts directories as destinations. Here a destination
-        # always means a file, not a directory to move the file into.
         if destination.is_dir():
             raise IsADirectoryError(f'Expected a Mod session file: {destination!r}.')
         if move:
-            shutil.move(
-                path, destination, copy_function=partial(_copy_replace, preserve_metadata=True)
-            )
+            _move_replace(path, destination)
         else:
             _copy_replace(path, destination)
     # Replace the complete group: an absent source module means the target must
@@ -82,7 +86,7 @@ def copy_mod_sessions(source: SaveSlot, target: SaveSlot) -> None:
 def move_mod_sessions(source: SaveSlot, target: SaveSlot) -> None:
     """Move each file natively, then remove target-only files.
 
-    Uses shutil.move, including its cross-filesystem fallback. A failure can
+    Falls back to a metadata-preserving copy only across filesystems. A failure can
     leave some files moved and others at source; no rollback is attempted.
     """
     _transfer(source, target, move=True)

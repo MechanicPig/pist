@@ -1,18 +1,20 @@
-from collections.abc import Buffer, Mapping, MutableMapping
+from collections.abc import MutableMapping
 from dataclasses import replace
 from io import BytesIO
-from pathlib import Path
 from struct import pack
+lazy from collections.abc import Buffer, Mapping
+lazy from pathlib import Path
 
 import pytest
 
-from berries.game.map_data import AttrValue, MapData, MapElement
+from berries.game.map_data import MapData, MapElement
 from berries.game.map_data.binary import (
     BadMapBin,
     BinMapFile,
     MapStringDecodeWarning,
     parse_map_meta,
 )
+lazy from berries.game.map_data import AttrValue
 
 
 def _room(name: str, *children: MapElement) -> MapElement:

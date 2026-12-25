@@ -1,6 +1,6 @@
 """Shared protocol values and independent save-file queries."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 
@@ -68,7 +68,7 @@ def test_save_paths_follow_everest_filename_conventions(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize('number', (0, 6, -1))
 def test_mod_session_filename_roundtrip_and_other_files(number: int, tmp_path: Path) -> None:
-    path = mod_session_path(tmp_path, number, 'Mod.with-hyphen')
+    path = mod_session_path(tmp_path, number, module_name='Mod.with-hyphen')
     assert parse_mod_session_name(path.name, number) == 'Mod.with-hyphen'
     assert parse_mod_session_name(path.name + '.bak', number) is None
     assert parse_mod_session_name(path.name, number + 1) is None
@@ -79,7 +79,7 @@ def test_mod_session_filename_roundtrip_and_other_files(number: int, tmp_path: P
 @pytest.mark.parametrize('name', ('', '.', '..', '../other', 'folder/file', '/absolute', 'a\0b'))
 def test_mod_path_builders_reject_invalid_names(name: str, tmp_path: Path) -> None:
     for build in (mod_save_path, mod_session_path):
-        with pytest.raises(ValueError, match='single Mod name'):
+        with pytest.raises(ValueError, match='single module name'):
             build(tmp_path, 0, name)
 
 

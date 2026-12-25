@@ -1,7 +1,7 @@
 """Unrelated backend selection stays under keyring's configuration."""
 
-import pytest
 from keyring.backends.null import Keyring
+lazy import pytest
 
 from pist.credentials import backend
 

@@ -1,10 +1,11 @@
 """One-shot path and stream adapters for editable text documents."""
 
 import os
-from typing import IO, Protocol, cast, overload
+from typing import Protocol, cast, overload
+lazy from typing import IO
 
 from .file_io import read_binary, write_text
-from .types import AnyFile, BinaryFile, StrPath
+lazy from .types import AnyFile, BinaryFile, StrPath
 
 
 class SupportsFromString[**P, T](Protocol):

@@ -1,6 +1,7 @@
 """Root-owned values, stable projections and explicit prepared installations."""
 
 from copy import copy, deepcopy
+from typing import get_type_hints
 from unittest.mock import patch
 
 import pytest
@@ -19,7 +20,13 @@ from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.map_ref import MapRef
 from berries.game.saves.progress.members.campaign_members import CampaignMembers
 from berries.game.saves.progress.members.level_members import LevelMembers
+from berries.game.saves.progress.views import ModsProgressView, VanillaProgressView
 from test_support.save_docs import parsed_session
+
+
+def test_view_owner_annotations_resolve_at_runtime() -> None:
+    assert get_type_hints(VanillaProgressView.__init__)['owner'] is MainSaveData
+    assert get_type_hints(ModsProgressView.__init__)['owner'] is ModSaveData
 
 
 @pytest.mark.parametrize('kind', (ModSaveData, ModBackupSave))

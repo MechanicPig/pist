@@ -1,8 +1,8 @@
 """Restore theme settings and persist changes made through Textual's own controls."""
 
-from textual.app import App
+lazy from textual.app import App
 
-from pist.settings import PistSettings, SettingsStore
+lazy from pist.settings import PistSettings, SettingsStore
 
 
 def configure_theme[ReturnType](

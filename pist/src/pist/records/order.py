@@ -1,14 +1,16 @@
 """Plan explicit corrections to play order without changing record identities."""
 
-from pydantic import PositiveInt
+lazy from collections.abc import Iterable
 
-from berries.models import FrozenModel
+from pydantic import BaseModel
+lazy from pydantic import PositiveInt
+
 from pist.timing import timed
 
-from .models import MapRecord
+lazy from .models import MapRecord
 
 
-class RecordNumberChange(FrozenModel):
+class RecordNumberChange(BaseModel, frozen=True, extra='forbid'):
     """One record's old and proposed place in the existing number sequence."""
 
     local_id: PositiveInt
@@ -17,7 +19,7 @@ class RecordNumberChange(FrozenModel):
     new_number: PositiveInt
 
 
-class RecordOrderPlan(FrozenModel):
+class RecordOrderPlan(BaseModel, frozen=True, extra='forbid'):
     """A preview and its expected complete numbered order for stale-plan detection."""
 
     expected: tuple[tuple[PositiveInt, PositiveInt], ...]
@@ -26,7 +28,7 @@ class RecordOrderPlan(FrozenModel):
 
 @timed
 def plan_record_move(
-    records: tuple[MapRecord, ...], local_id: int, target_id: int, *, before: bool
+    records: Iterable[MapRecord], local_id: int, target_id: int, *, before: bool
 ) -> RecordOrderPlan:
     """Move one numbered record around another, preserving existing numbers and gaps."""
     numbered = sorted(

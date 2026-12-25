@@ -1,36 +1,28 @@
 """Pist's map, campaign and source labels for records, browsing and previews."""
 
-from berries.game.campaigns import Campaign, CampaignCatalog, ModCampaign, VanillaCampaign
+from berries.game.campaigns import ModCampaign, VanillaCampaign
 from berries.game.content import MAPS_DIR
-from berries.game.levels import Level, LevelSide
-from berries.game.localizer import LocalizedDialogs, Localizer, Translations
-from berries.game.maps import Map, ModMap
+from berries.game.levels import LevelSide
+from berries.game.localizer import Localizer
+from berries.game.maps import ModMap
+lazy from berries.game.campaigns import Campaign, CampaignCatalog
+lazy from berries.game.levels import Level
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from berries.game.maps import Map
 
 
 def source_name(map_file: Map, catalog: CampaignCatalog | None = None) -> str:
-    """Prefer this catalog's metadata, falling back to the package filename without I/O."""
+    """Prefer this catalog's metadata, falling back to the mod filename without I/O."""
     if not isinstance(map_file, ModMap):
         return '原版'
     if catalog is not None and (snapshot := catalog.mod_for(map_file)) is not None:
-        return snapshot.metadata_name
+        return snapshot.primary.name
     return map_file.mod.filename
 
 
 def side_name(name: str, side: LevelSide) -> str:
     """Keep A-side names unchanged and append the B/C side to application names."""
     return name if side is LevelSide.A else f'{name} {side.name}'
-
-
-def localized_names(level: Level, side: LevelSide, dialogs: LocalizedDialogs) -> Translations:
-    """Return localized map names with Pist's side suffix convention."""
-    return {
-        lang: side_name(name, side) for lang, name in Localizer(dialogs).level_names(level).items()
-    }
-
-
-def fallback_name(level: Level, side: LevelSide) -> str:
-    """Return a side-qualified fallback for an assembled map."""
-    return side_name(Localizer.level_fallback(level), side)
 
 
 def display_name(
@@ -40,8 +32,17 @@ def display_name(
     lang: str,
 ) -> str:
     """Resolve a side-qualified name using the caller's language preference."""
-    name = Localizer(dialogs, lang).level_name(level)
-    return fallback_name(level, side) if name is None else side_name(name, side)
+    return side_name(Localizer(dialogs, lang).level_name(level, fallback=True), side)
+
+
+def english_name(level: Level, side: LevelSide, dialogs: LocalizedDialogs, lang: str) -> str | None:
+    """Return an actual English translation when it differs from the chosen title."""
+    if lang == 'en':
+        return None
+    english = Localizer(dialogs, 'en').level_name(level)
+    if english is None or english == Localizer(dialogs, lang).level_name(level):
+        return None
+    return side_name(english, side)
 
 
 def campaign_fallback(campaign: Campaign) -> str:

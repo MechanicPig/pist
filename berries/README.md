@@ -5,9 +5,9 @@ Reusable Python tools for reading Celeste, Everest Mods, saves, map metadata, en
 ```python
 from pathlib import Path
 
-from berries import GameInstallation
+from berries import CampaignCatalog
 
-catalog = GameInstallation(Path(r'D:\Games\Celeste')).load_catalog()
+catalog = CampaignCatalog.from_game_dir(Path(r'D:\Games\Celeste'))
 for campaign in catalog.campaigns:
     print(campaign.directory)
 ```

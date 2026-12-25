@@ -1,27 +1,29 @@
 """Reconcile one local experience record with its explicitly associated remote row."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from aiohttp import ClientError
-from pydantic import JsonValue
+lazy from pydantic import JsonValue
 
-from berries.pydantic_types import JsonObject
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.fields import SheetFields, load_sheet_fields
-from pist.smartsheet.models import (
+from pist.smartsheet.fields import load_sheet_fields
+from pist.smartsheet.response import needs_option_refresh, submitted_response_values
+from pist.timing import Measurement, timed_async
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.smartsheet.fields import SheetFields
+lazy from pist.smartsheet.models import (
     FieldsResult,
     MainSheetSnapshot,
     RecordWrite,
     SmartSheetRecord,
 )
-from pist.smartsheet.response import needs_option_refresh, submitted_response_values
-from pist.timing import Measurement, timed_async
 
-from .models import MapRecord
-from .store import RecordSheetAddAttempt, RecordSheetLink, RecordStore
+from .store import RecordSheetAddAttempt, RecordSheetLink
+lazy from .models import MapRecord
+lazy from .store import RecordStore
 
 
 class RecordSheetClient(Protocol):
@@ -219,7 +221,7 @@ class RecordSyncService:
         return RecordSyncCheck(snapshot, remote, issues, differences)
 
     def _add_recovery(
-        self, attempts: tuple[RecordSheetAddAttempt, ...], snapshot: MainSheetSnapshot
+        self, attempts: Sequence[RecordSheetAddAttempt], snapshot: MainSheetSnapshot
     ) -> RecordAddRecovery:
         if len(attempts) != 1:
             raise ValueError('存在多个未确认的新增尝试，不能自动恢复。')
@@ -234,7 +236,7 @@ class RecordSyncService:
             for row in snapshot.records
             if row.record_id is not None
             and row.record_id not in bound
-            and self.fields.decode(map_spec, row.values.get('地图名')) == attempt.map_name
+            and (self.fields.decode(map_spec, row.values.get('地图名')) or '') == attempt.map_name
             and (self.fields.decode(mod_spec, row.values.get('Mod元数据名')) or '')
             == attempt.mod_metadata_name
         )
@@ -413,7 +415,7 @@ class RecordSyncService:
     async def response_schema(
         self,
         checked: MainSheetSnapshot,
-        responses: tuple[tuple[JsonObject, SmartSheetRecord], ...],
+        responses: Iterable[tuple[Mapping[str, JsonValue], SmartSheetRecord]],
     ) -> MainSheetSnapshot:
         """Refresh schema at most once when a write introduces unknown select options."""
         if not any(

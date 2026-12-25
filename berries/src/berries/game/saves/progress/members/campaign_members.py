@@ -1,20 +1,20 @@
 """Partition-owned Campaign collections."""
 
 import operator as op
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Mapping
 from copy import deepcopy
-from typing import TYPE_CHECKING, Self, overload
+from typing import overload
 from weakref import WeakSet
+lazy from collections.abc import Callable, Collection, Iterable, Iterator
+lazy from typing import Self
 
 from collex import IdentityDict, KeyedOrderedDict
 
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.partition import ProgressPartition
+lazy from berries.game.saves.progress.campaign import CampaignProgress
 
-from ._level_index_state import LevelIndexState
-
-if TYPE_CHECKING:
-    from berries.game.saves.progress.campaign import CampaignProgress
+lazy from ._level_index_state import LevelIndexState
 
 type _Member = CampaignProgress
 

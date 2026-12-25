@@ -47,8 +47,20 @@ preview = true
 explicit-preview-rules = true
 extend-select = ["UP010", "ANN", "I001", "TID252", "SLF001", "PLC2701"]
 
+[tool.ruff.lint.flake8-bugbear]
+# Ruff matches the import path, including public re-exports.
+extend-immutable-calls = [
+    "berries.game.duration.Duration",
+    "berries.game.duration.duration.Duration",
+    "berries.game.mods.dependencies.BuiltinVersions",
+    "berries.game.mods.dependencies.requirements.BuiltinVersions",
+]
+
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "parents"
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
 
 [tool.ruff.format]
 quote-style = "single"

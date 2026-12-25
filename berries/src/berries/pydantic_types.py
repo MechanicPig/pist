@@ -1,10 +1,10 @@
 """Shared scalar types and conversions for Pydantic validation."""
 
 import re
-from typing import Annotated
+lazy from typing import Annotated
 
-from annotated_types import MinLen
-from pydantic import BeforeValidator, JsonValue, StrictInt
+lazy from annotated_types import MinLen
+lazy from pydantic import BeforeValidator, JsonValue, StrictInt
 
 
 def parse_decimal_int(value: object) -> int:

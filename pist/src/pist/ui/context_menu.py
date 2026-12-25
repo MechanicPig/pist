@@ -1,7 +1,7 @@
 """Shared positioning and dismissal for small cursor-anchored context menus."""
 
 from pathlib import Path
-from typing import ClassVar
+lazy from typing import ClassVar
 
 from textual import events, on
 from textual.containers import Vertical

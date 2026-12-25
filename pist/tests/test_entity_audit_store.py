@@ -1,7 +1,7 @@
 import json
 import sqlite3
-from collections.abc import Iterable
-from pathlib import Path
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 import pytest
 from audit_factory import save_observation
@@ -16,7 +16,6 @@ from berries.entities.rules import (
     EntityRules,
 )
 from berries.entities.serialization import entity_rules_toml
-from berries.game.map_data import AttrValue
 from pist.entities.audit import (
     AttrAuditStatus,
     AuditMapOccurrences,
@@ -27,11 +26,12 @@ from pist.entities.audit import (
     ObservationQuestion,
     ObservationStatus,
     RuleCandidate,
+    store as audit_store,
 )
-from pist.entities.audit import store as audit_store
 from pist.entities.audit.models import AuditGroup, AuditOccurrence, AuditReport, VariantKey
-from pist.entities.collected import VariantReview
 from pist.ui.entities.audit.classification import classification_groups
+lazy from berries.game.map_data import AttrValue
+lazy from pist.entities.collected import VariantReview
 
 
 @pytest.mark.parametrize('scope', ('vanilla', 'mod'))

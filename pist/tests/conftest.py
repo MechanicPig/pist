@@ -1,7 +1,7 @@
 """Reject accidental access to the application's persistent development database."""
 
-import sqlite3
-from contextlib import AbstractContextManager
+lazy import sqlite3
+lazy from contextlib import AbstractContextManager
 
 import pytest
 

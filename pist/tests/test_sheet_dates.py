@@ -1,14 +1,14 @@
 """Test date boundaries in positive and negative system-local time zones."""
 
 from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
-from typing import Self
+lazy from typing import Self
 
 import pytest
 from sheet_factory import make_sheet_fields
 
-from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.smartsheet import encoding, fields
+lazy from berries.pydantic_types import JsonObject
 
 
 def use_timezone(monkeypatch: pytest.MonkeyPatch, offset: int) -> tzinfo:

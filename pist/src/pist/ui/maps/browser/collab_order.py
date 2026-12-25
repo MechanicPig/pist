@@ -1,23 +1,23 @@
 """Coordinate Collab journal ordering, caching, and save-aware list refreshes."""
 
 import asyncio
-from collections.abc import Callable, Iterable
 from threading import Event
 from zipfile import BadZipFile
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from textual.dom import DOMNode
+lazy from textual.dom import DOMNode
 
-from berries.game import collab, mods
+from berries.game import collab
 from berries.game.content import BadContentEntry, ContentPath
-from berries.game.levels import LevelRef
-from berries.game.map_data.binary import (
-    BadMapBin,
-    MapStringDecodeWarning,
-)
-from berries.game.maps import Map, ModMap
+from berries.game.map_data.binary import BadMapBin
+from berries.game.maps import ModMap
 from pist import catalog_fingerprint, save_progress
-from pist.catalog_cache import CatalogCache, CollabJournalIconPaths
-from pist.saves import SaveProgress
+lazy from berries.game import mods
+lazy from berries.game.levels import LevelRef
+lazy from berries.game.map_data.binary import MapStringDecodeWarning
+lazy from berries.game.maps import Map
+lazy from pist.catalog_cache import CatalogCache, CollabJournalIconPaths
+lazy from pist.saves import SaveProgress
 
 from .collab_list import CollabMapList
 from .map_list import MapItem, MapList, SideMapItem
@@ -42,7 +42,7 @@ def maps_by_progress(
 
 def maps_by_campaign_icon_order(
     map_groups: Iterable[Iterable[LevelRef]],
-    icons: CollabJournalIconPaths,
+    icons: Mapping[str, str | None],
 ) -> tuple[LevelRef, ...]:
     """Order each referenced Campaign independently, then concatenate the groups."""
     content_icons = {ContentPath(path): icon for path, icon in icons.items()}
@@ -128,7 +128,7 @@ class CollabMapOrderController:
                 self._on_map_warning(map_file, warning)
 
         def read_group(
-            mod: mods.LocalMod, maps: list[LevelRef], start: int
+            mod: mods.LocalMod, maps: Sequence[LevelRef], start: int
         ) -> CollabJournalIconPaths:
             loaded_maps = {level[side].file_path: level[side] for level, side in maps}
             group_infos = tuple(level[side].file_path for level, side in maps)
@@ -160,8 +160,8 @@ class CollabMapOrderController:
             return group_icons
 
         try:
-            for package, maps in groups.items():
-                icons.update(await asyncio.to_thread(read_group, package, maps, completed))
+            for mod, maps in groups.items():
+                icons.update(await asyncio.to_thread(read_group, mod, maps, completed))
                 completed += len(maps)
         except asyncio.CancelledError:
             cancelled.set()

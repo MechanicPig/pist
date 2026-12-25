@@ -1,32 +1,25 @@
 """Validated XML field groups."""
 
 import math
-from typing import Annotated
+lazy from typing import Annotated
 
-from pydantic import (
-    AfterValidator,
-    BeforeValidator,
-    ConfigDict,
-    Field,
-    StrictStr,
-    TypeAdapter,
-    ValidationInfo,
-)
+from pydantic import Field, TypeAdapter
+lazy from pydantic import AfterValidator, BeforeValidator, StrictStr, ValidationInfo
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
-from berries.game.saves.codecs.values import (
+from berries.game.saves.codecs.values import validate_duration, validate_timer_duration
+from berries.map_entity_id import MapEntityID
+lazy from berries.game.saves.codecs.values import (
     SaveBool,
     SaveCount,
     SaveDuration,
     SaveSingle,
     SaveTicks,
-    validate_duration,
-    validate_timer_duration,
 )
-from berries.map_entity_id import MapEntityID
 
-from .model import Xml, XmlModel, XmlReadContext
+from .model import XmlModel, XmlReadContext
+lazy from .model import Xml
 
 # XML 1.0 Char: whitespace and valid scalar values, without control
 # characters, surrogate code points or U+FFFE/U+FFFF.
@@ -86,17 +79,15 @@ def _entity_id(value: str | MapEntityID) -> MapEntityID:
 type XmlEntityID = Annotated[MapEntityID, BeforeValidator(_entity_id)]
 
 
-class XmlFields(XmlModel):
+class XmlFields(XmlModel, frozen=True):
     """Immutable boundary snapshots, unlike editable save domain models."""
 
-    model_config = ConfigDict(frozen=True)
 
-
-class StringItems(XmlFields):
+class StringItems(XmlFields, frozen=True):
     values: Annotated[list[XmlText], Xml('string')] = Field(default_factory=list)
 
 
-class MapFlags(XmlFields):
+class MapFlags(XmlFields, frozen=True):
     completed: Annotated[SaveBool, Xml('@Completed', strict_required=True)] = Field(
         default=False, alias='Completed'
     )
@@ -111,11 +102,11 @@ class MapFlags(XmlFields):
     )
 
 
-class MapFields(MapFlags):
+class MapFields(MapFlags, frozen=True):
     xml_nillable = False
 
     time_played: Annotated[XmlTimerDuration, Xml('@TimePlayed', strict_required=True)] = Field(
-        default_factory=Duration, alias='TimePlayed'
+        default=Duration(), alias='TimePlayed'
     )
     deaths: Annotated[SaveCount, Xml('@Deaths', strict_required=True)] = Field(
         default=0, alias='Deaths'
@@ -124,11 +115,11 @@ class MapFields(MapFlags):
         Field(default=0, alias='TotalStrawberries')
     )
     best_time: Annotated[XmlTimerDuration, Xml('@BestTime', strict_required=True)] = Field(
-        default_factory=Duration, alias='BestTime'
+        default=Duration(), alias='BestTime'
     )
     best_full_clear_time: Annotated[
         XmlTimerDuration, Xml('@BestFullClearTime', strict_required=True)
-    ] = Field(default_factory=Duration, alias='BestFullClearTime')
+    ] = Field(default=Duration(), alias='BestFullClearTime')
     best_deaths: Annotated[SaveCount, Xml('@BestDeaths', strict_required=True)] = Field(
         default=0, alias='BestDeaths'
     )
@@ -167,13 +158,13 @@ def _parse_side(value: object) -> object:
 type XmlSide = Annotated[LevelSide, BeforeValidator(_parse_side)]
 
 
-class PersonalBestFields(XmlFields):
+class PersonalBestFields(XmlFields, frozen=True):
     time: SaveTicks = Field(0, alias='BestTime')
     full_clear_time: SaveTicks = Field(0, alias='BestFullClearTime')
     deaths: SaveCount = Field(0, alias='BestDeaths')
     dashes: SaveCount = Field(0, alias='BestDashes')
 
 
-class RespawnFields(XmlFields, elements=True):
+class RespawnFields(XmlFields, elements=True, frozen=True):
     x: XmlFiniteSingle = Field(alias='X')
     y: XmlFiniteSingle = Field(alias='Y')

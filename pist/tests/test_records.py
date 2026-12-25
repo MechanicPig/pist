@@ -1,12 +1,12 @@
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Literal
+lazy from pathlib import Path
+lazy from typing import Literal
 
 import pytest
 from collex import CaseFoldDict
 
 from berries.game.duration import Duration
-from berries.game.levels import LevelRef, LevelSide
+from berries.game.levels import LevelSide
 from berries.gamebanana import GameBananaSubmission
 from berries.map_entity_id import MapEntityID
 from pist.entity_stats import MapEntityStats
@@ -21,10 +21,11 @@ from pist.saves import MapStats
 from pist.smartsheet.encoding import encode_record_values
 from pist.smartsheet.models import FieldsResult
 from test_support.map_factory import make_level_side
-from test_support.mod_factory import make_scanned_mod
+from test_support.mod_factory import make_mod_snapshot
 from test_support.saves import make_save_progress
+lazy from berries.game.levels import LevelRef
 
-EXAMPLE_MOD = make_scanned_mod(
+EXAMPLE_MOD = make_mod_snapshot(
     path='C:/Celeste/Mods/Example.zip',
     metadata_name='ExampleMetadata',
     metadata_version='1.0.0',
@@ -287,6 +288,33 @@ def test_create_map_record_uses_local_map_and_native_save_data(
     assert record.model_dump(include={'n_strawberries'}) == {'n_strawberries': None}
 
 
+@pytest.mark.parametrize(
+    ('translations', 'expected', 'english'),
+    [
+        ({'en': ''}, '', None),
+        ({'zh-cn': '', 'en': 'English'}, '', 'English'),
+        ({'zh-cn': '中文', 'en': ''}, '中文', ''),
+        ({'zh-cn': '中文'}, '中文', None),
+        ({}, '{Sunny_starlight_starlight}', None),
+    ],
+)
+def test_record_map_name_distinguishes_empty_dialog_from_missing_key(
+    translations: dict[str, str], expected: str, english: str | None
+) -> None:
+    dialogs = {
+        lang: CaseFoldDict({'Sunny_starlight': 'Starlight!', 'Sunny_starlight_starlight': name})
+        for lang, name in translations.items()
+    }
+    record = create_map_record(
+        *_example_map('Maps/Sunny/starlight/starlight.bin'),
+        mod=EXAMPLE_MOD,
+        save_slot=make_save_progress(0, {}),
+        dialogs=dialogs,
+    )
+    assert record.map_name == expected
+    assert record.map_english_name == english
+
+
 def test_create_map_record_preserves_configured_record_values() -> None:
     record = create_map_record(
         *_example_map('Maps/Example/Map.bin'),
@@ -504,6 +532,41 @@ def test_record_store_preserves_missing_stats_without_inventing_a_number(tmp_pat
     saved = store.load(store.save(record))
     assert saved.time_played is None
     assert saved.record_number is None
+
+
+@pytest.mark.parametrize(
+    ('old_sid', 'old_side', 'name', 'matches'),
+    [
+        ('Example/Map', LevelSide.A, '', True),
+        ('Example/Map', LevelSide.B, 'Map', False),
+        ('Example/Other', LevelSide.A, '', False),
+        ('Example/Other', None, 'Map', False),
+        (None, None, '', False),
+        (None, None, '  ', False),
+        (None, None, 'Map', True),
+    ],
+)
+def test_legacy_matching_and_merge_agree(
+    tmp_path: Path, old_sid: str | None, old_side: LevelSide | None, name: str, matches: bool
+) -> None:
+    current = MapRecord(
+        created_at=datetime(2026, 10, 4, tzinfo=UTC),
+        mod_metadata_name='Example',
+        map_file='Maps/Example/Map.bin',
+        sid='Example/Map',
+        side=LevelSide.A,
+        map_name=name,
+    )
+    old = current.model_copy(update={'map_file': None, 'sid': old_sid, 'side': old_side})
+    store = RecordStore(tmp_path / 'records.sqlite3')
+    saved = store.load(store.save(old))
+    if matches:
+        assert store.matching_ids(current) == (saved.local_id,)
+        assert current.with_saved_fields(saved).local_id == saved.local_id
+    else:
+        assert store.matching_ids(current) == ()
+        with pytest.raises(ValueError, match='different Mods or maps'):
+            current.with_saved_fields(saved)
 
 
 def test_new_records_of_the_same_map_remain_separate(tmp_path: Path) -> None:

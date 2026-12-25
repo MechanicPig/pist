@@ -213,14 +213,14 @@ def _join(tokens: list[_Token]) -> str:
     result: list[str] = []
     previous = ''
     for token in tokens:
-        if result and _needs_separator(previous, token.value):
+        if result and _needs_sep(previous, token.value):
             result.append(' ')
         result.append(token.value)
         previous = token.value
     return ''.join(result)
 
 
-def _needs_separator(previous: str, current: str) -> bool:
+def _needs_sep(previous: str, current: str) -> bool:
     if previous == '-' and current == '-':
         return True
     if previous == '..' or current == '..':

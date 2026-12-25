@@ -1,14 +1,14 @@
 """Generated-rule diff presentation for the entity-audit workflow."""
 
 import difflib
-from typing import ClassVar
+lazy from typing import ClassVar
 
 from rich.text import Text
 from textual import on
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
+lazy from textual.app import ComposeResult
 
 from berries.entities.rules import (
     EntityRuleLayer,

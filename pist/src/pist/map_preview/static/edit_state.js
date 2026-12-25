@@ -11,25 +11,29 @@ export class EditState {
     this.readOnly = state.readOnly;
     this.selected = new Set(state.selected);
     this.roomCounts = new Map(state.rooms.map(room => [room.name, room.roomCount ?? 1]));
-    this.excludedEntities = new Set(state.rooms.flatMap(room => room.entities.filter(entity => entity.excluded).map(entity => entity.key)));
-    this.markSaved();
+    this.excludedEntities = new Set(state.excludedEntities);
+    this.statistics = state.statistics;
+    this.collectibleKeys = new Set(this.statistics.flatMap(group => group.entries.map(entry => entry.key)));
+    this.savedState = JSON.stringify(this.payload());
   }
 
-  editableState() {
+  payload() {
     const rooms = this.rooms.filter(room => this.selected.has(room.name));
-    return JSON.stringify({
+    return {
       rooms: rooms.map(room => room.name),
       roomCounts: Object.fromEntries(rooms.map(room => [room.name, this.roomCounts.get(room.name) ?? 1])),
       excludedEntities: [...this.excludedEntities].sort(),
-    });
+    };
   }
 
-  markSaved() {
-    this.savedState = this.editableState();
+  async save(send) {
+    const submitted = this.payload();
+    await send(submitted);
+    this.savedState = JSON.stringify(submitted);
   }
 
   get dirty() {
-    return this.rooms !== undefined && !this.readOnly && this.editableState() !== this.savedState;
+    return this.rooms !== undefined && !this.readOnly && JSON.stringify(this.payload()) !== this.savedState;
   }
 
   get roomCount() {
@@ -58,37 +62,17 @@ export class EditState {
     else this.excludedEntities.add(key);
   }
 
-  payload() {
-    return { rooms: [...this.selected], roomCounts: Object.fromEntries([...this.selected].map(name => [name, this.roomCounts.get(name) ?? 1])), excludedEntities: [...this.excludedEntities] };
-  }
-
   collectibleSummaryText() {
-    const groups = new Map();
-    for (const room of this.rooms) {
-      for (const entity of room.entities) {
-        if (!entity.summary || !entity.key) continue;
-        const key = entity.summary.kind;
-        let group = groups.get(key);
-        if (!group) {
-          group = { ...entity.summary, total: 0, active: 0, values: new Set() };
-          groups.set(key, group);
-        }
-        group.total += 1;
-        if (!this.excludedEntities.has(entity.key)) {
-          group.active += 1;
-          if (entity.summary.stat === 'select' && entity.summary.value) {
-            group.values.add(entity.summary.value);
-          }
-        }
-      }
-    }
-    return [...groups.values()].map(group => {
-      if (group.stat === 'count') return `${group.label} ${group.active}/${group.total}`;
-      if (group.stat === 'exist') return `${group.label} ${group.active ? '有' : '无'}（${group.active}/${group.total}）`;
-      const values = [...group.values];
-      if (values.length === 0) return `${group.label} 无`;
-      if (values.length === 1) return `${group.label} ${values[0]}（${group.active}/${group.total}）`;
-      return `${group.label} 冲突（${values.join(' / ')}）`;
+    return this.statistics.map(({ label, aggregation, entries, absentValue }) => {
+      const active = entries.filter(entry => !this.excludedEntities.has(entry.key));
+      const count = '' + active.length + '/' + entries.length;
+      if (aggregation === 'count') return label + ' ' + count;
+      if (aggregation === 'exist') return label + (active.length ? ' 有（' : ' 无（') + count + '）';
+      const values = [...new Set(active.map(entry => entry.value).filter(Boolean))];
+      if (!active.length) return label + ' ' + (absentValue ?? '未确定');
+      if (!values.length) return label + ' 未确定';
+      if (values.length === 1) return label + ' ' + values[0] + '（' + count + '）';
+      return label + ' 冲突（' + values.join(' / ') + '）';
     }).join(' · ');
   }
 }

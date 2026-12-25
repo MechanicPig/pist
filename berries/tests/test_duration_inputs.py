@@ -2,8 +2,8 @@
 
 import subprocess
 import sys
-from collections.abc import Callable
 from fractions import Fraction
+lazy from collections.abc import Callable
 
 import pytest
 

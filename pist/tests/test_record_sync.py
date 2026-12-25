@@ -1,19 +1,18 @@
 import asyncio
 from copy import deepcopy
 from datetime import UTC, date, datetime
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
-from sheet_factory import FakeSheet, observed_sheet_rows
-from sheet_factory import make_sheet_fields as fields
+from sheet_factory import FakeSheet, make_sheet_fields as fields, observed_sheet_rows
 
 from berries.game.duration import Duration
-from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
 from pist.records.sync import RecordAddRecoveryRequired, RecordSyncConflict, RecordSyncService
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.models import MainSheetSnapshot, SmartSheetRecord
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.smartsheet.models import MainSheetSnapshot, SmartSheetRecord
 
 NOW = datetime(2026, 10, 10, tzinfo=UTC)
 
@@ -93,6 +92,23 @@ def test_unbound_record_is_new_even_when_an_unbound_remote_row_has_the_same_name
     assert client.rows['existing-unbound'] == previous
     assert result.record.local_id is not None
     assert store.sheet_links(result.record.local_id)[0].record_id == 'created'
+
+
+def test_recovery_matches_blank_map_name_and_still_requires_matching_mod(
+    tmp_path: Path, record: MapRecord
+) -> None:
+    store = RecordStore(tmp_path / 'records.sqlite3')
+    client = FakeSheet()
+    service, saved = uncertain_add(store, client, record.model_copy(update={'map_name': ''}))
+    client.rows = {
+        'same': {'地图名': [], 'Mod元数据名': [{'text': 'Example'}]},
+        'other': {'地图名': [], 'Mod元数据名': [{'text': 'Other'}]},
+        'named': {'地图名': [{'text': 'Map'}], 'Mod元数据名': [{'text': 'Example'}]},
+    }
+    with pytest.raises(RecordAddRecoveryRequired) as error:
+        asyncio.run(service.check(saved))
+    assert [row.record_id for row in error.value.recovery.candidates] == ['same']
+    assert len(client.writes) == 1
 
 
 def test_recovery_uses_submitted_identity_and_excludes_bound_rows(

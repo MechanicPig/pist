@@ -1,10 +1,10 @@
 import asyncio
 from copy import deepcopy
 from datetime import UTC, datetime
-from pathlib import Path
-from types import TracebackType
-from typing import Self
 from unittest.mock import Mock
+lazy from pathlib import Path
+lazy from types import TracebackType
+lazy from typing import Self
 
 import pytest
 from sheet_factory import FakeSheet, make_sheet_fields

@@ -5,17 +5,15 @@ from lxml import etree
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.codecs.xml import tree as xml_tree
-from berries.game.saves.files.collab_utils2 import CollabUtils2Save
-from berries.game.saves.files.communal_helper import CommunalHelperSave
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
-from berries.game.saves.progress.map import MapProgress
 from berries.game.saves.progress.session import Session
 from berries.game.vanilla import VANILLA_SIDS
-from berries.text_doc_io import SupportsToString
-
-_ZERO_DURATION = Duration()
+lazy from berries.game.saves.files.collab_utils2 import CollabUtils2Save
+lazy from berries.game.saves.files.communal_helper import CommunalHelperSave
+lazy from berries.game.saves.progress.map import MapProgress
+lazy from berries.text_doc_io import SupportsToString
 
 type BuiltinSave = (
     MainSave | ModBackupSave | CollabUtils2Save | CommunalHelperSave | EndersBlenderSave
@@ -34,7 +32,7 @@ def parsed_session(
     *,
     room: str = '',
     respawn: tuple[float, float] | None = None,
-    time_played: Duration = _ZERO_DURATION,
+    time_played: Duration = Duration(),
     deaths: int = 0,
     room_deaths: int = 0,
     in_level: bool = True,

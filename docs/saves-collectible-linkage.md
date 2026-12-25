@@ -122,7 +122,7 @@ CommunalHelper 的持久数据位于对应编号的 `modsave-CommunalHelper` 文
 
 CustomSummitGemManager 的 gemIds 可引用当前地图或其他地图的宝石。源码按逗号拆分并去掉各项前后空白；某项包含少于两个斜杠时，将其作为相对引用，在前面补当前地图 SID。
 
-本次会话已拿心时结束流程；否则，每颗宝石先检查 CommunalHelper 会话集合。历史尚未拿心，或者宝石来自其他 SID 时，也接受持久集合中的记录。历史已拿心且宝石来自当前地图时，只接受本次会话收集。跨地图判断从键中去掉最后两个部分，再与当前 SID 比较，不按资源提供者或 Mod 包名判断。
+本次会话已拿心时结束流程；否则，每颗宝石先检查 CommunalHelper 会话集合。历史尚未拿心，或者宝石来自其他 SID 时，也接受持久集合中的记录。历史已拿心且宝石来自当前地图时，只接受本次会话收集。跨地图判断从键中去掉最后两个部分，再与当前 SID 比较，不按资源提供者或 Mod 文件名判断。
 
 Manager 读取其他地图的宝石不意味着拥有那些宝石。移动某张地图时，不得把其 Manager 引用的所有宝石都随之移动；应从实际宝石实体确定参与键，再读取对应集合中的收集状态。碎裂动画不会删除持久集合中的记录。
 
@@ -144,7 +144,7 @@ Custom 身份没有 side，不同 side 使用相同 SID、房间名与 index 时
 
 `Session.summit_gems: list[bool] | None` 是本次会话，不是主存档历史。缺失时采用游戏构造器默认的六项 false，显式 nil 则保留 None 供修复；写出只允许六项非 null 数组。列表原地修改会被 iter_changed_fields() 识别，恢复原值后不再视作修改，主文件的同身份双会话编码会协调此字段。赋值不自动改变 DoNotLoad、HeartGem、FullClear 或主存档历史。缺失字段且未修改时保持缺失，不为此改变无关 XML。
 
-`CommunalHelperSave` 从 `berries.game.saves.files` 导入，继承单文件读写接口，`mod_name = 'CommunalHelper'`，可用 `slot.mod(CommunalHelperSave)` 定位。其 `summit_gems: set[str] | None` 保留持久集合与 null 的区别，未知 YAML 内容及其别名保留原值，不随已解释集合的编辑变化；这里不读取 modsession 文件。字符串保持原文，不解析为路径、不把数值样式键转为数字。输出采用确定的 Python 字符串排序，不承诺复刻 .NET InvariantCulture 的排列或 Unicode 文化比较等价；潜在文化比较碰撞由调用方处理，不能将这里的精确字符串比较宣称为完整 SortedSet 比较器模拟。
+`CommunalHelperSave` 从 `berries.game.saves.files` 导入，继承单文件读写接口，`module_name = 'CommunalHelper'`，可用 `slot.mod(CommunalHelperSave)` 定位。其 `summit_gems: set[str] | None` 保留持久集合与 null 的区别，未知 YAML 内容及其别名保留原值，不随已解释集合的编辑变化；这里不读取 modsession 文件。字符串保持原文，不解析为路径、不把数值样式键转为数字。输出采用确定的 Python 字符串排序，不承诺复刻 .NET InvariantCulture 的排列或 Unicode 文化比较等价；潜在文化比较碰撞由调用方处理，不能将这里的精确字符串比较宣称为完整 SortedSet 比较器模拟。
 
 标准原版 7A 拥有六个持久宝石位，因此 Map／Level／Campaign 操作包含该 Map 时自动联动六项；B/C 和其他原版地图不改它。merge 按位或，overwrite 使用源历史，move 成功后清除源六项，clear 仅清除所选范围；目标有宝石历史时 exclusive 拒绝。源从未收集且目标被覆盖时可回到 None，不从存档莓集合推测是否取得宝石。覆盖原版 7A 而改变宝石归属的 Mod 不在此内置范围规则的支持假设内，需要调用方另行处理。
 

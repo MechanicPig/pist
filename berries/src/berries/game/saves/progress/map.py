@@ -1,8 +1,8 @@
 """Complete AreaModeStats values, independent of their input XML."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Self
+lazy from collections.abc import Iterable
+lazy from typing import Self
 
 from lxml import etree
 
@@ -10,9 +10,7 @@ from berries.game.duration import Duration
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.xml import fields as xml_fields
 from berries.game.saves.errors import BadProgressSave
-from berries.map_entity_id import MapEntityID
-
-_ZERO = Duration()
+lazy from berries.map_entity_id import MapEntityID
 
 
 @dataclass(slots=True)
@@ -24,13 +22,13 @@ class PersonalBests:
     discarded merely because that flag is false or a time is nonpositive.
     """
 
-    time: Duration = _ZERO
-    full_clear_time: Duration = _ZERO
+    time: Duration = Duration()
+    full_clear_time: Duration = Duration()
     deaths: int = 0
     dashes: int = 0
 
     def reset(self) -> None:
-        self.time = self.full_clear_time = _ZERO
+        self.time = self.full_clear_time = Duration()
         self.deaths = self.dashes = 0
 
     @classmethod
@@ -59,7 +57,7 @@ class MapProgress:
     def __init__(
         self,
         *,
-        time_played: Duration = _ZERO,
+        time_played: Duration = Duration(),
         deaths: int = 0,
         completed: bool = False,
         single_run_completed: bool = False,
@@ -94,7 +92,7 @@ class MapProgress:
 
     def reset(self) -> None:
         """Reset this side in place, including its stored strawberry count."""
-        self.time_played = _ZERO
+        self.time_played = Duration()
         self.deaths = 0
         self.completed = self.single_run_completed = self.full_clear = self.heart = False
         self.strawberries.clear()

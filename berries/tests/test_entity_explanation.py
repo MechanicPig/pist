@@ -6,7 +6,8 @@ from berries.entities.classification import (
     explain_map_entities,
 )
 from berries.entities.rules import EntityKind, EntityRule, EntityRules, EntityRulesForId
-from berries.game.map_data import AttrValue, MapData, MapElement
+from berries.game.map_data import MapData, MapElement
+lazy from berries.game.map_data import AttrValue
 
 
 @pytest.mark.parametrize('metadata', ({}, {'HeartIsEnd': False}, {'HeartIsEnd': True}))

@@ -1,6 +1,6 @@
 """Exercise the test-only guard before any persistent database can be opened."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 
@@ -19,6 +19,6 @@ def test_personal_database_is_rejected(path: Path) -> None:
         pytest.fail('The personal database must not be opened.')
 
 
-def test_temporary_database_remains_usable(tmp_path: Path) -> None:
+def test_temp_database_remains_usable(tmp_path: Path) -> None:
     with SQLiteStore(tmp_path / 'isolated.sqlite3').connect() as connection:
         assert connection.execute('SELECT 1').fetchone() == (1,)

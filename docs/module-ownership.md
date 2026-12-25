@@ -16,9 +16,9 @@ loopback 预览的 HTTP 集成测试使用共享辅助工具约束启动与请�
 
 ## 公共 Celeste 能力
 
-`berries.types` 只依赖标准库，集中定义路径和文件流等通用别名。文件读写操作由 `berries.file_io` 提供。`berries.pydantic_types` 定义跨领域复用的校验类型，如 `NonEmptyStr` 和 `DecimalInt`。`berries.models` 提供共享模型基类。具体领域的别名和模型留在对应模块。
+`berries.types` 只依赖标准库，集中定义路径和文件流等通用别名。文件读写操作由 `berries.file_io` 提供。`berries.pydantic_types` 定义跨领域复用的校验类型，如 `NonEmptyStr` 和 `DecimalInt`。`berries.model_behavior` 提供按字段控制比较和复制的 `FieldModel`。具体领域的别名和模型留在对应模块。
 
-- `berries.installation`：面向第三方应用的高层只读入口；
+- `berries.game.installation` 提供只读安装对象，缓存程序集检测结果，并提供原版内容、Mod 加载器和存档的访问入口。
 - `berries.game.*`：游戏、Mod、存档、Campaign、Level、Map 与 Collab 事实读取；
 - `berries.game.map_data`：内存地图树、BinaryPacker 编解码和地图资源读取，供布局解释、实体统计及 Collab 日志共用；
 - `berries.entities.rules`、`berries.entities.classification` 提供规则模型、匹配与实体分类，`berries.entities.config` 读取并合并指定规则层，`berries.entities.serialization` 输出 TOML。
@@ -38,19 +38,27 @@ Celeste 原版格式与磁盘事实
 Everest 激活、覆盖与 Mod 组合语义
 ```
 
-`game.content`、`game.vanilla`、地图二进制格式和原生存档读取属于基础层；`game.everest`、`game.mods`、`game.mod_scan` 以及基于加载顺序构建 Campaign 目录的能力建立在基础层之上。共享的 Map、Level 等领域模型不因内容来源而复制。
+`game.content`、`game.vanilla`、地图二进制格式和原生存档读取属于基础层。`game.version` 定义版本值及兼容性，`game.assemblies` 静态读取游戏程序集中的版本。`game.mods` 以及基于加载顺序构建 Campaign 目录的能力建立在基础层之上。共享的 Map、Level 等领域模型不因内容来源而复制。
 
-`game.content` 定义虚拟路径、资源目录名和校验规则，负责打开内容根、选择 Everest ZIP 成员和发现地图及 Dialog 文件。语言文件保留 ZIP 中的资源注册顺序。`game.dialog_keys` 将 SID、地图文件路径和地图集目录转换为查询键。`game.dialog` 负责 Dialog 格式的读写、编辑、合并和求值，使用 `filesystem` 提供的读取能力和诊断位置，不依赖其他 `game` 模块或具体 ZIP 后端。
+`game.content` 定义虚拟路径、资源目录名和校验规则，负责打开内容根、配置 `filesystem.ZipFileSystem` 的 Everest 成员选择规则和发现地图及 Dialog 文件。语言文件保留 ZIP 中的资源注册顺序。`game.dialog_keys` 将 SID、地图文件路径和地图集目录转换为查询键。`game.dialog` 负责 Dialog 格式的读写、编辑、合并和求值，使用 `filesystem` 提供的读取能力和诊断位置，不依赖其他 `game` 模块或具体 ZIP 后端。
 
-`game.mods.LocalMod` 和 `game.vanilla.VanillaContent` 是可独立访问的资源来源。`game.dialog.Catalog` 共享来源的原始定义缓存，每个视图独立求值。
+`game.mods.LocalMod` 和 `game.vanilla.VanillaContent` 是可独立访问的资源来源。`LocalMod.open()` 立即打开 Mod，返回的 `ModReader` 持有文件系统，在同一会话内读取清单、合集标识、地图路径和 Dialog，退出上下文或调用 `close()` 时释放资源。两种来源的 `dialog_catalog()` 每次创建独立的惰性目录。合并已有目录时，`game.dialog.Catalog` 共享来源的原始定义缓存，每个视图独立求值。
 
-`game.mod_scan` 负责发现 Mod、应用启用规则、报告扫描进度与诊断。扫描器复用 `game.mods` 中的清单和 Collab ID 查找与解析逻辑。`InstalledMod` 关联一个 `LocalMod`，保存扫描时取得的清单与物理来源类型。`ScannedMod` 额外保存 Collab ID、地图路径与原始 Dialog。`CampaignCatalog.dialogs` 由实际参与加载的来源快照组成。
+`game.mods.scanner` 负责发现 Mod、应用启用规则、报告扫描进度与诊断。扫描器通过 `ModReader` 读取 Mod 内容，决定清单回退与读取失败后的恢复策略。`ModInfo` 关联一个 `LocalMod`，保存扫描时取得的清单与物理来源类型。`ModSnapshot` 额外保存 Collab ID、地图路径与原始 Dialog。`CampaignCatalog.dialogs` 由实际参与加载的来源快照组成。
 
-`game.mods` 负责本地物理包、Everest 静态加载、依赖求解、启停与增删分析、名单读写。目录和管理命令共用 `resolve_mod_loading()`。管理使用只读清单扫描，`DepGraph` 索引原始声明，`ModManager` 提供加载检查、影响查询、受约束的启停计划及增删预览，`ModView` 按清单条目索引依赖状态。冲突规则和用户操作分开，下载、安装、替换和卸载由使用方负责，`berries mods` 命令按参数显式写入名单。应用层的 `GameInstallation` 仍只提供读取入口。
+`game.dialog_sources` 组合原版、Mod 扫描和加载推演，按来源和行号追踪指定语言中的覆盖。它通过 `ModScanner.iter_mod_data()` 在同一次打开中读取清单与所需资源。`game.dialog` 负责解析单个文本的重复定义与跨来源求值，保持独立于 Mod 管理和游戏安装。
 
-`CampaignCatalog.from_game_dir()` 负责扫描启用的 Mod、读取原版地图与 Dialog，并协调依赖解析、内容覆盖和地图集组装。目录的 `issues` 保留结构化加载问题，扫描和原版 Dialog 读取失败分别由 `on_scan_error` 与 `on_error` 处理，默认抛出。Pist 将诊断与目录组合成 `CatalogLoadResult`。进度式扫描的调用方可显式传入同一游戏目录的 `scan_report`，避免重复扫描。原始输入组装仅作为内部实现，不提供公共 `from_mods()` 入口。`MapHiderRules` 的默认声明随 Berries 发布，动态目标来自游戏安装目录中的 Helper 设置，不读取 Pist 个人配置。替代规则须由调用方显式提供。
+`game.mods.manifest` 定义清单模型和 YAML 解析，`inventory` 保存安装快照，`selection` 表达启用范围及差量，`lists` 处理名单格式。名单读写只依赖选择模型。上层能力按依赖方向分为三个子包。
 
-这条边界用于约束依赖和测试，不代表面向两类用户提供两个并列产品。首版不拆分单独的原版发行包，也不增加 `VanillaInstallation` 一类稳定入口。`GameInstallation` 继续返回游戏实际生效的内容；没有启用 Mod 时，其结果自然退化为原版目录。只有出现真实的纯原版消费者后，才重新评估是否公开专用入口。
+- `dependencies` 索引声明、解释依赖、推演加载并诊断问题，提供影响分析和自定义冲突匹配。地图目录、Dialog 溯源和管理命令共用 `resolve_mod_loading()` 和[加载策略](berries-usage.md#加载顺序和自定义策略)，依赖分析可独立于求解器使用。
+- `resolution` 将业务约束编码为 SAT 子句，选择候选并用加载推演验证，保留冲突来源。
+- `management` 通过 `ModManager` 组合查询、检查、求解、启停与增删预览，`ModView` 按清单条目展示依赖状态。
+
+`berries.cli` 负责命令解析、默认参数、结果展示和显式写入。`cli.mods` 复用 Mod 管理与查询接口，`cli.maps` 复用地图目录、地图树和房间几何。库代码不依赖 CLI 或 Cyclopts。下载、安装、替换和卸载由使用方负责，`GameInstallation` 保持只读。
+
+`CampaignCatalog.from_game_dir()` 新建 `GameInstallation` 并委托给 `CampaignCatalog.from_installation()`。后者复用安装对象的程序集检测结果，扫描启用的 Mod、读取原版地图与 Dialog，并协调依赖解析、内容覆盖和地图集组装。目录的 `issues` 保留结构化加载问题，扫描和原版 Dialog 读取失败分别由 `on_scan_error` 与 `on_error` 处理，默认抛出。Pist 将诊断与目录组合成 `CatalogLoadResult`。进度式扫描的调用方可显式传入同一游戏目录的 `scan_report`，避免重复扫描。原始输入组装仅作为内部实现，不提供公共 `from_mods()` 入口。`MapHiderRules` 的默认声明随 Berries 发布，动态目标来自游戏安装目录中的 Helper 设置，不读取 Pist 个人配置。替代规则须由调用方显式提供。
+
+这条边界用于约束依赖和测试，不代表面向两类用户提供两个并列产品。首版不拆分单独的原版发行包，也不增加 `VanillaInstallation` 一类稳定入口。`CampaignCatalog` 表达游戏实际生效的内容。没有启用 Mod 时，其结果自然退化为原版目录。只有出现真实的纯原版消费者后，才重新评估是否公开专用入口。
 
 `CollabHubCampaign` 与 `CollabSubCampaign` 是 `ModCampaign` 的兄弟类型：前者表示合集的 `0-Lobbies` 地图集，后者表示其余合集 LevelSet，包括 Gym 等目录；两者均持有必填的 `collab_id`。具体大厅身份仍由 `Level.is_lobby` 表达，Hub 地图集中的序章不因此成为大厅。子地图集在常规选图入口隐藏遵循 CollabUtils2 的游戏行为，不能仅视为 Pist 的展示策略。
 

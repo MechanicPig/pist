@@ -1,13 +1,16 @@
 """Canonical TOML serialization for entity rules and category definitions."""
 
 from collections.abc import Mapping
+lazy from collections.abc import Sequence
 
 import tomlkit
-from tomlkit.items import Array, InlineTable
+from tomlkit.items import InlineTable
+lazy from tomlkit.items import Array
 
-from berries.game.map_data import AttrValue
+lazy from berries.game.map_data import AttrValue
 
-from .rules import EntityKindLayer, EntityRule, EntityRuleLayer, EntityRules
+from .rules import EntityRuleLayer
+lazy from .rules import EntityKindLayer, EntityRule, EntityRules
 
 
 def entity_kinds_toml(kinds: EntityKindLayer) -> str:
@@ -32,7 +35,7 @@ def entity_rules_toml(
     return tomlkit.dumps(document)
 
 
-def _toml_rules(rules: tuple[EntityRule, ...]) -> Array:
+def _toml_rules(rules: Sequence[EntityRule]) -> Array:
     if not rules:
         return tomlkit.array()
     values = tomlkit.array().multiline(True)

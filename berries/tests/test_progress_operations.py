@@ -1,7 +1,7 @@
 """Independent progress actions share preparation without partially editing saves."""
 
 from copy import copy, deepcopy
-from typing import Literal
+lazy from typing import Literal
 
 import pytest
 
@@ -293,11 +293,11 @@ def test_queries_report_missing_as_empty_but_unknown_input_is_rejected() -> None
     save = _save(empty=True)
     assert ops.is_empty_map_progress(save, 'Pack/Missing', LevelSide.A, poem_id=None)
     assert ops.is_empty_campaign_progress(save, 'Missing')
-    before, separator, mods = save_bytes(save).partition(b'<LevelSets>')
+    before, sep, mods = save_bytes(save).partition(b'<LevelSets>')
     with pytest.raises(UnknownSaveFieldError):
         read_save(
             MainSave,
-            before + separator + mods.replace(b'Deaths="0"', b'Deaths="0" Unknown="keep"', 1),
+            before + sep + mods.replace(b'Deaths="0"', b'Deaths="0" Unknown="keep"', 1),
         )
 
 

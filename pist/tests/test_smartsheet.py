@@ -1,13 +1,14 @@
 import asyncio
 import json
 import logging
-from collections.abc import Iterator
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Self, cast
+from typing import cast
+lazy from collections.abc import Iterator
+lazy from pathlib import Path
+lazy from typing import Self
 
 import pytest
-from aiohttp import ClientSession, ClientTimeout, TCPConnector
+lazy from aiohttp import ClientSession, ClientTimeout, TCPConnector
 
 from berries.game.levels import LevelSide
 from berries.pydantic_types import JsonObject
@@ -15,8 +16,7 @@ from pist.credentials.store import CredentialStore, TencentDocsCredentials
 from pist.records.models import MapRecord
 from pist.records.store import RecordStore
 from pist.records.sync import RecordSyncService
-from pist.smartsheet import client as backend
-from pist.smartsheet import encoding, models
+from pist.smartsheet import client as backend, encoding, models
 
 
 def test_unknown_remote_field_type_is_preserved_and_rejected_when_encoding() -> None:

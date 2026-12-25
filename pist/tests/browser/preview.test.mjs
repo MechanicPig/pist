@@ -6,17 +6,19 @@ import { RoomList } from '../../src/pist/map_preview/static/room_list.js';
 import { MapGeometry } from '../../../berries/src/berries/map_preview/static/geometry.js';
 
 function state(readOnly = false) {
-  return { readOnly, selected: ['start'], rooms: [
+  return { readOnly, selected: ['start'], excludedEntities: ['two'],
+    statistics: [{ aggregation: 'count', label: '草莓', entries: [{ key: 'one' }, { key: 'two' }] }],
+    rooms: [
     { name: 'start', x: 0, y: 0, width: 100, height: 100, roomCount: 2,
       background: [], solids: [], respawns: [], firstClearTime: '00:01', firstClearCumulativeTime: '00:01',
-      entities: [{ x: 10, y: 10, kind: 'strawberry', key: 'one', summary: { kind: 'berry', label: '草莓', stat: 'count' } }] },
+      entities: [{ x: 10, y: 10, kind: 'strawberry', key: 'one' }] },
     { name: 'end', x: 100, y: 0, width: 100, height: 100,
       background: [], solids: [], respawns: [], firstClearTime: '00:02', firstClearCumulativeTime: '00:03',
-      entities: [{ x: 10, y: 10, kind: 'strawberry', key: 'two', excluded: true, summary: { kind: 'berry', label: '草莓', stat: 'count' } }] },
+      entities: [{ x: 10, y: 10, kind: 'strawberry', key: 'two' }] },
   ], firstClearRooms: ['start', 'end'], entrances: [] };
 }
 
-test('edits track selection, counts and exclusions, and load restores the saved snapshot', () => {
+test('edits track selection, counts and exclusions, and load restores the saved snapshot', async () => {
   const edit = new EditState();
   assert.equal(edit.dirty, false);
   edit.load(state());
@@ -27,7 +29,7 @@ test('edits track selection, counts and exclusions, and load restores the saved 
   edit.toggleEntity('two');
   assert.equal(edit.dirty, true);
   assert.deepEqual(edit.payload(), { rooms: ['start', 'end'], roomCounts: { start: 2, end: 3 }, excludedEntities: [] });
-  edit.markSaved();
+  await edit.save(async () => {});
   assert.equal(edit.dirty, false);
   edit.toggleRoom('start');
   edit.load(state());
@@ -77,12 +79,11 @@ test('read-only state is never dirty and summary changes follow exclusions', () 
 test('exist and select summaries preserve absence and conflicting values', () => {
   const edit = new EditState();
   const next = state();
-  next.rooms[0].entities = [
-    { key: 'cassette', summary: { kind: 'cassette', label: '磁带', stat: 'exist' } },
-    { key: 'end-heart', summary: { kind: 'heart', label: '心', stat: 'select', value: 'end' } },
-  ];
-  next.rooms[1].entities = [
-    { key: 'extra-heart', summary: { kind: 'heart', label: '心', stat: 'select', value: 'extra' } },
+  next.statistics = [
+    { aggregation: 'exist', label: '磁带', entries: [{ key: 'cassette' }] },
+    { aggregation: 'select', label: '心', absentValue: '无', entries: [
+      { key: 'end-heart', value: 'end' }, { key: 'extra-heart', value: 'extra' },
+    ] },
   ];
   edit.load(next);
   assert.equal(edit.collectibleSummaryText(), '磁带 有（1/1） · 心 冲突（end / extra）');
@@ -91,6 +92,34 @@ test('exist and select summaries preserve absence and conflicting values', () =>
   assert.equal(edit.collectibleSummaryText(), '磁带 无（0/1） · 心 end（1/2）');
   edit.toggleEntity('end-heart');
   assert.equal(edit.collectibleSummaryText(), '磁带 无（0/1） · 心 无');
+});
+
+test('save confirms only the submitted snapshot and failed requests leave the baseline intact', async () => {
+  const edit = new EditState();
+  edit.load(state());
+  edit.toggleEntity('one');
+  const pending = Promise.withResolvers();
+  const saving = edit.save(payload => {
+    assert.deepEqual(payload.excludedEntities, ['one', 'two']);
+    return pending.promise;
+  });
+  edit.toggleEntity('two');
+  pending.resolve();
+  await saving;
+  assert.ok(edit.dirty);
+  await assert.rejects(edit.save(async () => { throw Error('write failed'); }), /write failed/);
+  assert.ok(edit.dirty);
+  edit.toggleEntity('two');
+  assert.equal(edit.dirty, false);
+});
+
+test('unkeyed instances still count and unmapped select values do not indicate absence', () => {
+  const edit = new EditState();
+  const next = state();
+  next.statistics[0].entries.push({});
+  next.statistics.push({ aggregation: 'select', label: '心', entries: [{}], absentValue: '无' });
+  edit.load(next);
+  assert.equal(edit.collectibleSummaryText(), '草莓 2/3 · 心 未确定');
 });
 
 test('canvas labels switch between room and cumulative time without changing list data', () => {

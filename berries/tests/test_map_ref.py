@@ -3,10 +3,11 @@
 import pytest
 from lxml import etree
 
-from berries.game.levels import LevelSide, MapKey
+from berries.game.levels import LevelSide
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.progress.map_ref import MapRef
 from berries.game.vanilla import VANILLA_SIDS
+lazy from berries.game.levels import MapKey
 
 
 @pytest.mark.parametrize('side', list(LevelSide))

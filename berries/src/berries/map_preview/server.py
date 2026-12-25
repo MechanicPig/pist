@@ -1,31 +1,31 @@
 """Read-only loopback browser preview for Celeste maps."""
 
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+lazy from collections.abc import Callable, Mapping
 
 from aiohttp import web
-from pydantic import Field
+from pydantic import BaseModel, Field
 
-from berries import map_layout
-from berries.entities.rules import EntityRules
-from berries.game.content import ContentPath
-from berries.game.levels import LevelRef
-from berries.game.localizer import LocalizedDialogs
-from berries.game.map_data.binary import (
+from berries.game.maps import Map
+lazy from berries import map_layout
+lazy from berries.entities.rules import EntityRules
+lazy from berries.game.content import ContentPath
+lazy from berries.game.levels import LevelRef
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from berries.game.map_data.binary import (
     MapStringDecodeWarning,
 )
-from berries.game.maps import Map
-from berries.map_entrances import MapEntranceRules
-from berries.models import FrozenModel
+lazy from berries.map_entrances import MapEntranceRules
 
-from .navigation import EntranceResp, OpenMapReq, PreviewNavigation
+from .navigation import OpenMapReq, PreviewNavigation
 from .responses import PreviewEntityResp, PreviewRoomResp
 from .session import PreviewAssets, PreviewSession
+lazy from .navigation import EntranceResp
 
 _RoomResp = PreviewRoomResp[PreviewEntityResp]
 
 
-class _StateResp(FrozenModel):
+class _StateResp(BaseModel, frozen=True, extra='forbid'):
     title: str
     rooms: tuple[_RoomResp, ...]
     entrances: tuple[EntranceResp, ...]
@@ -110,18 +110,7 @@ class MapPreview:
             height=room.height,
             background=room.background,
             solids=room.solids,
-            entities=tuple(
-                PreviewEntityResp(
-                    x=entity.x,
-                    y=entity.y,
-                    kind=entity.kind,
-                    key=entity.key,
-                    sprite=entity.sprite,
-                    entity_id=entity.entity_name,
-                    attrs=None if entity.attrs is None else dict(entity.attrs),
-                )
-                for entity in entities
-            ),
+            entities=tuple(PreviewEntityResp.from_entity(entity) for entity in entities),
             respawns=room.respawns,
         )
 
@@ -143,7 +132,7 @@ class MapPreview:
         self._navigation.append(
             _PreviewPage(
                 target.file_path,
-                self._navigation.level_title(target_level),
+                self._navigation.localizer.level_name(target_level, fallback=True),
                 layout,
             )
         )

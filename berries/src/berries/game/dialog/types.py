@@ -1,10 +1,10 @@
 """Single-language Dialog values and read-only multilingual mappings."""
 
-from collections.abc import Mapping
-from typing import Annotated
+lazy from collections.abc import Mapping
+lazy from typing import Annotated
 
-from collex import CaseFoldDict, FrozenCaseFoldDict
-from pydantic import PlainSerializer, ValidateAs
+lazy from collex import CaseFoldDict, FrozenCaseFoldDict
+lazy from pydantic import PlainSerializer, ValidateAs
 
 type Dialog = CaseFoldDict[str]
 type FrozenDialog = Annotated[

@@ -1,9 +1,8 @@
-from collections.abc import Callable
-from pathlib import Path
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 import pytest
 
-from berries.game.map_data import AttrValue
 from berries.map_entrances import (
     EntranceValue,
     MapEntranceRegion,
@@ -13,6 +12,7 @@ from berries.map_entrances import (
     load_map_entrance_rules,
     parse_map_entrance_rules,
 )
+lazy from berries.game.map_data import AttrValue
 
 
 def _region() -> MapEntranceRegion:

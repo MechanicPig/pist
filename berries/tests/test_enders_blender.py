@@ -1,6 +1,6 @@
 """Ender's Blender file queries use explicit raw protocol keys."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 import yaml

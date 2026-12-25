@@ -8,8 +8,7 @@ from pydantic import Field, StrictBool, TypeAdapter
 from berries.game.saves.codecs.values import SaveBool
 from berries.game.saves.errors import BadProgressSave
 
-from . import schema
-from . import tree as xml_tree
+from . import schema, tree as xml_tree
 
 N_GEMS = 6
 

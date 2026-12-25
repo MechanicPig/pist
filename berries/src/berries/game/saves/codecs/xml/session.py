@@ -1,18 +1,15 @@
 """Current-session structure checks and protocol-specific XML encoding."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Mapping
 
 from lxml import etree
 
 from berries.game.saves.codecs import single
 from berries.game.saves.errors import BadProgressSave
 from berries.game.vanilla import VANILLA_SIDS
+lazy from berries.game.saves.progress.session import Session
 
-from . import fields, schema
-from . import tree as xml_tree
-
-if TYPE_CHECKING:
-    from berries.game.saves.progress.session import Session
+from . import fields, schema, tree as xml_tree
 
 
 def read_respawn(
@@ -51,7 +48,7 @@ def read_sliders(
     return result
 
 
-def write_sliders(values: dict[str, float]) -> etree.Element:
+def write_sliders(values: Mapping[str, float]) -> etree.Element:
     root = etree.Element('Sliders')
     for name, value in values.items():
         etree.SubElement(

@@ -1,21 +1,22 @@
 """Collab journal-list loading widget."""
 
-from collections.abc import Iterable
+lazy from collections.abc import Iterable
 
 from textual import events, on
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.reactive import reactive
-from textual.widget import Widget
 from textual.widgets import LoadingIndicator, Static
+lazy from textual.app import ComposeResult
+lazy from textual.widget import Widget
 
-from berries.game.levels import Level, LevelRef, LevelSide
-from berries.game.localizer import LocalizedDialogs
-from pist.saves import SaveProgress
 from pist.ui.mouse import LEFT_MOUSE_BUTTON
+lazy from berries.game.levels import Level, LevelRef, LevelSide
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from pist.saves import SaveProgress
 
-from .map_list import MapItem, MapSideButton, MapSourceName, SideGroup
+from .map_list import MapItem, MapSideButton
+lazy from .map_list import MapSourceName, SideGroup
 
 
 class CollabMapList(Vertical):

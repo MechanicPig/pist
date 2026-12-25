@@ -1,20 +1,21 @@
 """Reusable map-list widgets for the map browser catalog."""
 
-from collections.abc import Callable, Iterable
+lazy from collections.abc import Callable, Iterable
 
 from textual import events, on
 from textual.containers import Horizontal
 from textual.message import Message
-from textual.widget import Widget
 from textual.widgets import ListItem, ListView, Static
+lazy from textual.widget import Widget
 
-from berries.game import maps as backend
-from berries.game.content import ContentPath
-from berries.game.levels import Level, LevelRef, LevelSide
-from berries.game.localizer import LocalizedDialogs
-from berries.game.maps import Map
-from pist.saves import SaveProgress
+from berries.game.levels import LevelSide
 from pist.ui.mouse import LEFT_MOUSE_BUTTON
+lazy from berries.game import maps as backend
+lazy from berries.game.content import ContentPath
+lazy from berries.game.levels import Level, LevelRef
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from berries.game.maps import Map
+lazy from pist.saves import SaveProgress
 
 from .catalog import map_detail_lines, map_save_stats, map_title
 

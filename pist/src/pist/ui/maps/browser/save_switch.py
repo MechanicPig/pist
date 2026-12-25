@@ -1,9 +1,9 @@
 """Load immediately and coalesce pending slot selections into the latest target."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+lazy from collections.abc import Awaitable, Callable
 
-from pist.saves import SaveProgress, SaveProgressReader
+lazy from pist.saves import SaveProgress, SaveProgressReader
 
 
 class SaveSlotSwitch:

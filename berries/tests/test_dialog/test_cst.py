@@ -8,6 +8,15 @@ from berries.game import dialog
 from berries.game.dialog import BlankLine, Comment, Document, Entry, Reference, ValueLine, cmd, ref
 
 
+@pytest.mark.parametrize('key', ['', 'A-B', 'A B', 'A=B', 'A\nB', 'K\U00010400'])
+def test_serialize_rejects_an_edited_key_that_cannot_be_read_back(key: str) -> None:
+    doc = dialog.compose('A=first\nB=second')
+    doc.body[1].key = key
+    with pytest.raises(ValueError) as caught:
+        dialog.serialize(doc)
+    assert repr(key) in str(caught.value)
+
+
 def test_compose_preserves_format_and_assigns_trivia() -> None:
     doc = dialog.compose(
         '  # greeting \r\n\tHELLO= Hello  \r \r# conversation\r\n'

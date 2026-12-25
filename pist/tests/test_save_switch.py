@@ -4,9 +4,10 @@ from threading import Event
 
 import pytest
 
-from pist.saves import SaveProgress, SaveProgressReader
+from pist.saves import SaveProgressReader
 from pist.ui.maps.browser.save_switch import SaveSlotSwitch
 from test_support.saves import make_save_progress
+lazy from pist.saves import SaveProgress
 
 
 def test_save_switch_reports_discovery_failure_without_changing_selection() -> None:

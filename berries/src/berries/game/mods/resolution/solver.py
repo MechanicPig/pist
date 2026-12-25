@@ -1,27 +1,26 @@
 """Select a feasible set of files, then project only the requested dependency closure."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence, Set as AbstractSet
 
 import nographs as nog
 lazy from pysat.solvers import Solver
 
+from berries.game.mods.dependencies import ModConflictRule
+from berries.game.mods.dependencies.graph import reachable
+from berries.game.mods.dependencies.requirements import iter_required_modules
+lazy from berries.game.mods.dependencies import ModLoading
+lazy from berries.game.mods.inventory import Provider
+
 from .constraints import (
     Constraint,
     DuplicateProviders,
-    FileExclusion,
-    ModConflict,
     ModRequirement,
-    PackageRules,
     ResolutionCycle,
 )
-from .dependencies import reachable
-from .inventory import Provider
-from .loading import ModLoading, resolve_mod_loading
-from .requirements import iter_required_mods
+lazy from .constraints import ResolutionRules
 
 
 @dataclass(frozen=True)
@@ -30,7 +29,7 @@ class ResolutionConflict:
 
     requirements: tuple[ModRequirement, ...] = ()
     duplicates: tuple[DuplicateProviders, ...] = ()
-    rules: tuple[ModConflict, ...] = ()
+    rules: tuple[ModConflictRule, ...] = ()
     cycles: tuple[ResolutionCycle, ...] = ()
 
 
@@ -45,14 +44,14 @@ type ResolutionIssue = ResolutionConflict | ResolutionLimit
 
 
 @dataclass(frozen=True)
-class PackageSelection:
+class SolverSelection:
     files: frozenset[str]
     issues: tuple[ResolutionIssue, ...]
     decisions: tuple[int, ...] = ()
 
 
 def _project(
-    solver: Solver, active: dict[int, Constraint], rules: PackageRules
+    solver: Solver, active: Mapping[int, Constraint], rules: ResolutionRules
 ) -> tuple[frozenset[str], tuple[int, ...]]:
     """Test alternatives in request order. A SAT model can include unrelated true variables."""
     decisions: dict[int, None] = {}
@@ -65,7 +64,7 @@ def _project(
             edge = c.clauses[0]
             children[-edge[0]].append(edge[1:])
 
-    def choose(options: tuple[int, ...]) -> int:
+    def choose(options: Sequence[int]) -> int:
         if len(options) == 1:
             return options[0]
         # A previous choice may satisfy this declaration even if it ranks lower.
@@ -79,7 +78,7 @@ def _project(
         raise AssertionError('No provider for a satisfiable requirement')
 
     starts = [choose(group) for group in roots]
-    traversal: nog.TraversalBreadthFirst[int, None] = nog.TraversalBreadthFirst(
+    traversal = nog.TraversalBreadthFirst(
         lambda file, _: (choose(group) for group in children[file])
     )
     selected = set(starts).union(traversal.start_from(start_vertices=starts))
@@ -90,17 +89,15 @@ def _project(
 def collect_conflict(core: Iterable[Constraint]) -> ResolutionConflict:
     requirements: list[ModRequirement] = []
     duplicates: list[DuplicateProviders] = []
-    rules: list[ModConflict] = []
+    rules: list[ModConflictRule] = []
     cycles: list[ResolutionCycle] = []
     for constraint in core:
         match constraint.reason:
             case ModRequirement() as req:
                 requirements.append(req)
-            case FileExclusion(requests=requests):
-                requirements.extend(requests)
             case DuplicateProviders() as pair:
                 duplicates.append(pair)
-            case ModConflict() as rule:
+            case ModConflictRule() as rule:
                 rules.append(rule)
             case ResolutionCycle() as cycle:
                 cycles.append(cycle)
@@ -135,8 +132,8 @@ def choose_relaxation(core: Mapping[int, Constraint]) -> list[int]:
 
 
 def _solve(
-    rules: PackageRules, constraints: list[Constraint], rejected: list[list[int]]
-) -> PackageSelection | None:
+    rules: ResolutionRules, constraints: Sequence[Constraint], rejected: list[list[int]]
+) -> SolverSelection | None:
     last = max((abs(lit) for c in constraints for clause in c.clauses for lit in clause), default=0)
     active = dict(enumerate(constraints, max(last, len(rules.files)) + 1))
     issues: list[ResolutionIssue] = []
@@ -157,17 +154,17 @@ def _solve(
             for label in choose_relaxation(core):
                 del active[label]
         files, decisions = _project(solver, active, rules)
-        return PackageSelection(files, tuple(issues), decisions)
+        return SolverSelection(files, tuple(issues), decisions)
 
 
-def _cycle(rules: PackageRules, files: AbstractSet[str]) -> Constraint | None:
-    """Check mandatory registration order for the selected entries, never for a package as a whole."""
+def _cycle(rules: ResolutionRules, files: AbstractSet[str]) -> Constraint | None:
+    """Check mandatory registration order for the selected entries, never for a mod as a whole."""
     selected = {
         p.name: p for f in rules.files if f in files for p in rules.graph.mods[f].iter_providers()
     }
     sorter: TopologicalSorter[Provider] = TopologicalSorter()
     for p in selected.values():
-        sorter.add(p, *(selected[d.name] for d in iter_required_mods(p.metadata)))
+        sorter.add(p, *(selected[spec.name] for spec in iter_required_modules(p.metadata)))
     try:
         sorter.prepare()
     except CycleError as error:
@@ -178,23 +175,17 @@ def _cycle(rules: PackageRules, files: AbstractSet[str]) -> Constraint | None:
     return None
 
 
-def _replay(rules: PackageRules, enabled: AbstractSet[str]) -> ModLoading:
-    return resolve_mod_loading(
-        (rules.graph.mods[f] for f in rules.files if f in enabled),
-        builtin_versions=rules.versions,
-    )
-
-
-def select_packages(
-    rules: PackageRules,
-    roots: Sequence[ModRequirement],
+def select_mods(
+    rules: ResolutionRules,
+    roots: Iterable[ModRequirement],
     fixed: AbstractSet[str],
     *,
-    excluded: Mapping[tuple[str, ...], list[ModRequirement]] = frozendict(),
-    conflicts: Iterable[ModConflict] = (),
+    replay: Callable[[AbstractSet[str]], ModLoading],
+    excluded: Iterable[str] = (),
+    conflicts: Iterable[ModConflictRule] = (),
     include_optional: bool = False,
     max_cycle_rounds: int | None = None,
-) -> tuple[PackageSelection, ModLoading]:
+) -> tuple[SolverSelection, ModLoading]:
     """Retry proven cycles and load-order failures, keeping the first failed replay for diagnosis."""
     if max_cycle_rounds is None:
         max_cycle_rounds = max(32, len(rules.files))
@@ -202,7 +193,7 @@ def select_packages(
         raise ValueError('max_cycle_rounds must be a positive integer.')
     constraints = list(rules.iter_constraints(roots, fixed, excluded, conflicts, include_optional))
     rejected: list[list[int]] = []
-    fallback: tuple[PackageSelection, ModLoading] | None = None
+    fallback: tuple[SolverSelection, ModLoading] | None = None
     already_blocked: set[Provider] | None = None
     attempt = 0
     while True:
@@ -216,18 +207,18 @@ def select_packages(
             if attempt < max_cycle_rounds:
                 constraints.append(cut)
                 continue
-            result = PackageSelection(result.files, (ResolutionLimit(attempt),))
-        loading = _replay(rules, fixed | result.files)
+            result = SolverSelection(result.files, (ResolutionLimit(attempt),))
+        loading = replay(fixed | result.files)
         if result.issues or not loading.issues or not result.decisions:
             return result, loading
-        # An unrelated baseline failure must not start a traversal. Its package
+        # An unrelated baseline failure must not start a traversal. Its mod
         # can still connect a newly blocked entry to a choice that affects it.
         starts: set[str] = set()
         for issue in loading.issues:
             provider = issue.provider
             if provider.filename not in result.files:
                 if already_blocked is None:
-                    already_blocked = {i.provider for i in _replay(rules, fixed).issues}
+                    already_blocked = {i.provider for i in replay(fixed).issues}
                 if provider in already_blocked:
                     continue
             starts.add(provider.filename)
@@ -238,7 +229,7 @@ def select_packages(
         if not block:
             return result, loading
         if attempt == max_cycle_rounds:
-            return PackageSelection(result.files, (ResolutionLimit(attempt),)), loading
+            return SolverSelection(result.files, (ResolutionLimit(attempt),)), loading
         if fallback is None:
             fallback = result, loading
         rejected.append(block)

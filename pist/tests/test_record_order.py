@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 from rich.text import Text
@@ -437,7 +437,7 @@ def test_order_plan_sorts_unsorted_numbers_and_ignores_unnumbered_records() -> N
         MapRecord(created_at=NOW, local_id=2, record_number=1, map_name='Earlier'),
         MapRecord(created_at=NOW, local_id=3, map_name='Unnumbered', status='未开始'),
     )
-    plan = plan_record_move(records, 1, 2, before=True)
+    plan = plan_record_move(iter(records), 1, 2, before=True)
     assert plan.expected == ((2, 1), (1, 9))
     assert [(change.local_id, change.old_number, change.new_number) for change in plan.changes] == [
         (1, 9, 1),

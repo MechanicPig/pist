@@ -1,11 +1,12 @@
 """Record table with captured column resizing and explicit row-move requests."""
 
 from dataclasses import dataclass
+lazy from collections.abc import Sequence
 
 from rich.text import Text
-from textual import events
 from textual.message import Message
 from textual.widgets import DataTable
+lazy from textual import events
 
 from pist.ui.mouse import LEFT_MOUSE_BUTTON
 
@@ -202,7 +203,7 @@ class RecordTable(DataTable[Text]):
         self._display_order(keys)
         self.move_cursor(row=keys.index(source), scroll=False)
 
-    def _display_order(self, keys: list[str] | tuple[str, ...]) -> None:
+    def _display_order(self, keys: Sequence[str]) -> None:
         if list(keys) == [row.key.value for row in self.ordered_rows]:
             return
         # DataTable's public sort API receives cells, not row keys. Match the

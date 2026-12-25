@@ -1,11 +1,11 @@
 """Application save policy composes independent files and keeps deferred failures visible."""
 
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Never
+lazy from collections.abc import Iterator
+lazy from typing import Never
 
 import pytest
-from lxml import etree
+lazy from lxml import etree
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide

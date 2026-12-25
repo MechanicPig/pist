@@ -1,14 +1,16 @@
 """Assemble active map assets into community-facing levels and sides."""
 
 import re
-from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from enum import IntEnum
 from itertools import islice
+lazy from collections.abc import Iterable, Iterator
 
-from .content import ContentPath, validate_map_file_path
+from .content import validate_map_file_path
 from .dialog_keys import map_file_key
-from .maps import Map, VanillaMap
+from .maps import VanillaMap
+lazy from .content import ContentPath
+lazy from .maps import Map
 
 _MOD_MAP_PATTERN = re.compile(
     r'(?:(?P<order>\d+)(?P<prefix>[ABCHX]?)-)?(?P<name>.+?)(?:-(?P<suffix>[ABCHX]?))?'
@@ -135,7 +137,7 @@ def parse_mod_name(stem: str) -> ModMapName:
     return ModMapName(digits, name, LevelSide.A if side is None else side)
 
 
-def assemble_mod_levels(maps: Collection[Map]) -> list[Level]:
+def assemble_mod_levels(maps: Iterable[Map]) -> list[Level]:
     """Group matching Everest names, keeping ambiguous and orphaned maps independent."""
     groups: dict[tuple[ContentPath, int | None, str], dict[LevelSide, list[Map]]] = {}
     positions: dict[ContentPath, int] = {}

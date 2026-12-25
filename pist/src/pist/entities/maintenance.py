@@ -1,6 +1,6 @@
 """Explicit maintenance of the shared entity-rule library."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 from berries.entities.config import (
     SHARED_ENTITIES_PATH,
@@ -9,8 +9,9 @@ from berries.entities.config import (
     load_entity_rule_layer,
     load_entity_rules,
 )
-from berries.entities.rules import EntityKindLayer, EntityRuleLayer, EntityRules
+from berries.entities.rules import EntityKindLayer, EntityRules
 from berries.entities.serialization import entity_kinds_toml, entity_rules_toml
+lazy from berries.entities.rules import EntityRuleLayer
 
 
 class EntityRuleLibrary:

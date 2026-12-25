@@ -5,7 +5,6 @@ from .communal_helper import CommunalHelperSave as CommunalHelperSave
 from .enders_blender import EndersBlenderSave as EndersBlenderSave
 from .main import MainSave as MainSave
 from .mod_backup import ModBackupSave as ModBackupSave
-from .save import ModSave as ModSave
-from .save import SaveFile as SaveFile
+from .save import ModSave as ModSave, SaveFile as SaveFile
 from .xml_file import XmlFile as XmlFile
 from .yaml_file import YamlFile as YamlFile

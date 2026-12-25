@@ -5,24 +5,24 @@ No input tree is retained and no intermediate XML object tree is created.
 """
 
 from codecs import BOM_UTF8
-from collections.abc import Callable, Iterable
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from functools import cache, partial
 from types import UnionType
-from typing import Annotated, ClassVar, Protocol, Self, Union, Unpack, cast, get_args, get_origin
+from typing import Annotated, Protocol, Union, cast, get_args, get_origin
+lazy from collections.abc import Callable, Iterable, Set as AbstractSet
+lazy from typing import ClassVar, Self, Unpack
 
 from lxml import etree
-from pydantic import ConfigDict
-from pydantic.fields import FieldInfo
+from pydantic import BaseModel
 from pydantic_core import SchemaValidator, core_schema
+lazy from pydantic import ConfigDict
+lazy from pydantic.fields import FieldInfo
 
 from berries.game.duration import Duration
 from berries.game.saves.codecs import single, values
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.unknown import report_unknown_field
 from berries.model_behavior import FieldModel
-from berries.models import ExternalModel
 
 from . import tree
 
@@ -368,7 +368,9 @@ def _read_fields(
     return data, defaulted
 
 
-class XmlModel(ExternalModel):
+# Under PEP 681, explicitly naming Pydantic's metaclass lets Pyright treat XmlModel
+# as neither frozen nor mutable, so both snapshots and editable saves can inherit it.
+class XmlModel(BaseModel, metaclass=type(BaseModel), validate_by_name=True):
     """Validated field snapshot with cached attribute/element binding rules.
 
     Aliases bind to attributes by default, or scalar elements with elements=True.
@@ -380,7 +382,6 @@ class XmlModel(ExternalModel):
     xml_elements: ClassVar[bool] = False
     xml_tag: ClassVar[str | None] = None
     xml_nillable: ClassVar[bool] = True
-    model_config = ConfigDict(validate_by_name=True)
 
     def __init_subclass__(
         cls, *, elements: bool | None = None, **kwargs: Unpack[ConfigDict]

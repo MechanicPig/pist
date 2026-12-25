@@ -1,28 +1,31 @@
 """Browse and act on local records without consulting installed game content."""
 
 import asyncio
-from typing import ClassVar
+lazy from collections.abc import Iterable
+lazy from typing import ClassVar
 
 from aiohttp import ClientError
 from rich.text import Text
 from textual import on, work
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import Button, Checkbox, DataTable, Input, Static
+lazy from textual.app import ComposeResult
 
 from pist.records.batch import RecordSyncBatch
-from pist.records.models import MapRecord
-from pist.records.store import RecordStorageError, RecordSyncState, StoredRecord
-from pist.settings import RecordListMaxWidths, SettingsStore
-from pist.smartsheet.report import ManualRecordField
+from pist.records.store import RecordStorageError, RecordSyncState
+from pist.settings import RecordListMaxWidths
 from pist.timing import timed
+lazy from pist.records.models import MapRecord
+lazy from pist.records.store import StoredRecord
+lazy from pist.settings import SettingsStore
+lazy from pist.smartsheet.report import ManualRecordField
 
 from .background import RecordSyncChanged
-from .controller import RecordEditorController
 from .editor import RecordEditorScreen
 from .order import RecordOrderScreen
 from .table import RecordTable
+lazy from .controller import RecordEditorController
 
 SYNC_LABELS = {
     RecordSyncState.UNCHECKED: '待核对',
@@ -48,7 +51,7 @@ def display_cell(value: str, max_width: int | None) -> Text:
     return text
 
 
-def record_editor(record: MapRecord, fields: tuple[ManualRecordField, ...]) -> RecordEditorScreen:
+def record_editor(record: MapRecord, fields: Iterable[ManualRecordField]) -> RecordEditorScreen:
     """Edit persisted fields without inferring or refreshing game data."""
     return RecordEditorScreen(record, manual_fields=fields)
 

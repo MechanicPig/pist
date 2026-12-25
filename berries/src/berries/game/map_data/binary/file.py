@@ -1,21 +1,18 @@
 """Inspect and edit BinaryPacker rooms without decoding the whole map."""
 
-from collections.abc import Generator, Iterator, MutableMapping
+from collections.abc import MutableMapping
 from dataclasses import dataclass, replace
 from struct import Struct
-from types import TracebackType
-from typing import Self
+lazy from collections.abc import Generator, Iterator
+lazy from types import TracebackType
+lazy from typing import Self
 
 from collex import OrderedDict
 
 from berries.file_io import read_binary, write_binary
-from berries.game.map_data.model import (
-    MapData,
-    MapElement,
-    RoomConflictResolver,
-    named_room,
-)
-from berries.types import BinaryFile
+from berries.game.map_data.model import MapData, MapElement, named_room
+lazy from berries.game.map_data.model import RoomConflictResolver
+lazy from berries.types import BinaryFile
 
 from .reader import BadMapBin, BinReader, resolve_room_conflict, validate_room_tag
 from .writer import BinWriter, child_count

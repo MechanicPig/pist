@@ -1,22 +1,22 @@
 """Map actions and explicit Collab lobby projection dialogs."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar
+lazy from collections.abc import Iterable
+lazy from typing import ClassVar
 
 from rich.text import Text
 from textual import on
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, SelectionList, Static
+lazy from textual.app import ComposeResult
 
-from berries.game import campaigns
-from berries.game.localizer import LocalizedDialogs
-from berries.game.mods import LocalMod
 from pist import map_names
 from pist.ui.context_menu import ContextMenuScreen
+lazy from berries.game import campaigns
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from berries.game.mods import LocalMod
 
 
 def lobby_campaign_choices(

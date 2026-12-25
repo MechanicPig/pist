@@ -1,15 +1,15 @@
 """Preview moving a saved record within the player's actual play order."""
 
-from typing import ClassVar
+lazy from typing import ClassVar
 
 from textual import on
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Select, Static
+lazy from textual.app import ComposeResult
 
-from pist.records.models import MapRecord
 from pist.records.order import RecordOrderPlan, plan_record_move
+lazy from pist.records.models import MapRecord
 
 
 class RecordOrderScreen(ModalScreen[RecordOrderPlan | None]):

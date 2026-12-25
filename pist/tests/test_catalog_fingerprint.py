@@ -1,8 +1,8 @@
 """Catalog signatures follow physical map changes without parsing the maps."""
 
-from pathlib import Path
-from typing import Literal
 from zipfile import ZipFile
+lazy from pathlib import Path
+lazy from typing import Literal
 
 import pytest
 

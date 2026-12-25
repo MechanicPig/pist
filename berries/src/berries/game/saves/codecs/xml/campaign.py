@@ -1,20 +1,19 @@
 """Encode campaign values and bound vanilla fields without intermediate models."""
 
-from typing import TYPE_CHECKING, Annotated, Self
+lazy from typing import Annotated, Self
 
 from lxml import etree
 from pydantic import Field, model_validator
 
-from berries.game.saves.codecs import values
+lazy from berries.game.saves.codecs import values
+lazy from berries.game.saves.progress.views import AnyCampaignProgress
 
-from .fields import XmlFields, XmlText
-from .model import Xml
-
-if TYPE_CHECKING:
-    from berries.game.saves.progress.views import AnyCampaignProgress
+from .fields import XmlFields
+lazy from .fields import XmlText
+lazy from .model import Xml
 
 
-class CampaignFields(XmlFields, elements=True):
+class CampaignFields(XmlFields, elements=True, frozen=True):
     """Validated metadata shared by domain preparation and XML output."""
 
     name: Annotated[XmlText, Xml('@Name')]

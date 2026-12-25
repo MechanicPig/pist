@@ -1,14 +1,15 @@
 """Opt-in structured operation timings; applications configure the logging sink."""
 
 from asyncio import CancelledError
-from collections.abc import Awaitable, Callable, Coroutine
-from contextvars import ContextVar, Token
+from contextvars import ContextVar
 from functools import wraps
 from logging import INFO, getLogger
 from time import perf_counter
-from types import TracebackType
-from typing import Self
 from uuid import uuid4
+lazy from collections.abc import Awaitable, Callable, Coroutine
+lazy from contextvars import Token
+lazy from types import TracebackType
+lazy from typing import Self
 
 type TimingValue = str | int | float | bool | None
 

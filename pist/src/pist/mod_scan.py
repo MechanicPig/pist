@@ -1,20 +1,21 @@
 """Application policy for Mod scan diagnostics and map presentation order."""
 
 import re
-from collections.abc import Callable, Collection
 from itertools import chain
-from pathlib import Path
-from typing import Literal, Self
+lazy from collections.abc import Callable, Collection, Iterable
+lazy from pathlib import Path
+lazy from typing import Literal, Self
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from berries.game import campaigns
-from berries.game import mod_scan as backend
-from berries.game.content import ContentPath
 from berries.game.levels import parse_mod_name
-from berries.game.mods import COLLAB_ID_FILENAME, CollabIDIssue
-from berries.models import FrozenModel
+from berries.game.mods import scanner as backend
+from berries.game.mods.local import COLLAB_ID_FILENAME
 from berries.utils import format_error
+lazy from berries.game.content import ContentPath
+lazy from berries.game.mods.dependencies import LoadingStrategy
+lazy from berries.game.mods.local import CollabIDIssue
 
 from .campaign_catalog import CatalogLoadResult
 from .timing import timed
@@ -42,13 +43,13 @@ def map_sort_key(
     )
 
 
-class ModScanDiagnostic(FrozenModel):
+class ModScanDiagnostic(BaseModel, frozen=True, extra='forbid'):
     """One application-owned scan notice or continued-failure diagnostic."""
 
     mod_filename: str
     file_path: str
     message: str
-    stage: backend.ModScanStage = backend.ModScanStage.PACKAGE
+    stage: backend.ModScanStage = backend.ModScanStage.OPEN
     disabled: bool = False
     severity: Literal['info', 'warning'] = 'warning'
 
@@ -58,8 +59,8 @@ class ModScanDiagnostic(FrozenModel):
         cause = error.cause
         detail = _validation_error_detail(cause) if isinstance(cause, ValidationError) else None
         warning = cls(
-            mod_filename=error.path.name,
-            file_path=error.file_path,
+            mod_filename=error.mod_path.name,
+            file_path=error.relpath,
             message=format_error(cause, message=detail),
             stage=error.stage,
             disabled=error.disabled,
@@ -84,13 +85,18 @@ class ModScanReport(backend.ModScanReport, frozen=True):
 
     @timed
     def load_catalog(
-        self, game_dir: Path, *, dialog_languages: Collection[str] | None = None
+        self,
+        game_dir: Path,
+        *,
+        dialog_languages: Collection[str] | None = None,
+        loading_strategy: LoadingStrategy | None = None,
     ) -> CatalogLoadResult:
         """Compose scan diagnostics with the catalog's own content-loading diagnostics."""
         messages = list(self.diagnostics)
         catalog = campaigns.CampaignCatalog.from_game_dir(
             game_dir,
             scan_report=self,
+            loading_strategy=loading_strategy,
             dialog_languages=dialog_languages,
             on_error=lambda error: messages.append(format_error(error)),
         )
@@ -133,19 +139,19 @@ class ModScanner:
         game_dir: Path,
         *,
         whitelist_path: Path | None = None,
-        temporary_blacklist_path: Path | None = None,
+        temp_blacklist_path: Path | None = None,
         whitelist_full_override: bool = False,
-        dialog_languages: Collection[str] | None = None,
+        dialog_languages: Iterable[str] | None = None,
     ) -> None:
         self._scanner = backend.ModScanner(
             game_dir,
             whitelist_path=whitelist_path,
-            temporary_blacklist_path=temporary_blacklist_path,
+            temp_blacklist_path=temp_blacklist_path,
             whitelist_full_override=whitelist_full_override,
             dialog_languages=dialog_languages,
             on_error=self._collect_error,
             on_path_notice=self._collect_path_notice,
-            on_collab_id_notice=self._collect_collab_id_notice,
+            on_collab_id_warning=self._collect_collab_id_warning,
         )
         self._warnings: list[ModScanDiagnostic] = []
         self._infos: list[ModScanDiagnostic] = []
@@ -154,7 +160,7 @@ class ModScanner:
         """Record one failure and allow the game reader to continue."""
         self._warnings.append(ModScanDiagnostic.from_error(error))
 
-    def _collect_collab_id_notice(self, path: Path, issue: CollabIDIssue, disabled: bool) -> None:
+    def _collect_collab_id_warning(self, path: Path, issue: CollabIDIssue, disabled: bool) -> None:
         message = (
             'Collab ID 为空，已按未提供处理。'
             if issue == 'empty'
@@ -196,13 +202,13 @@ class ModScanner:
         read_disabled_metadata: bool = True,
         on_progress: Callable[[backend.ModScanProgress], None] | None = None,
     ) -> ModScanReport:
-        """Read enabled packages and apply application-only ordering and messages."""
+        """Read enabled mods and apply application-only ordering and messages."""
         self._warnings.clear()
         self._infos.clear()
         report = self._scanner.scan(
             read_disabled_metadata=read_disabled_metadata, on_progress=on_progress
         )
-        mods: list[backend.ScannedMod] = []
+        mods: list[backend.ModSnapshot] = []
         for mod in report.mods:
             sorted_paths = tuple(sorted(mod.map_files, key=map_sort_key))
             mods.append(
@@ -213,7 +219,7 @@ class ModScanner:
         return ModScanReport(
             mods_dir=report.mods_dir,
             disabled_filenames=report.disabled_filenames,
-            disabled_mod_names=report.disabled_mod_names,
+            disabled_module_names=report.disabled_module_names,
             mods=tuple(mods),
             warnings=tuple(self._warnings),
             infos=tuple(self._infos),

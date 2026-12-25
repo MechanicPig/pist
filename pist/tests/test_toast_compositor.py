@@ -3,12 +3,12 @@
 import asyncio
 
 import pytest
-from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.geometry import Region
 from textual.screen import ModalScreen
 from textual.widgets import Static
 from textual.widgets._toast import Toast  # noqa: PLC2701
+lazy from textual.app import ComposeResult
 
 from pist.ui.toast_compositor import ToastCompositor
 from pist.ui.tui import RefreshableCssApp

@@ -16,13 +16,13 @@ from pist import map_names
 from pist.map_preview.server import MapPreview
 from test_support.catalog import make_catalog
 from test_support.map_factory import make_level_side
-from test_support.mod_factory import make_scanned_mod
+from test_support.mod_factory import make_mod_snapshot
 from test_support.preview import preview_request
 
 
 def test_application_source_labels_use_mod_metadata_or_original_game_label() -> None:
     original, side = make_level_side(file_path='Maps/1-ForsakenCity.bin')
-    mod = make_scanned_mod(
+    mod = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -41,13 +41,10 @@ def test_application_names_add_side_suffix_without_changing_dialog_values(side: 
         'zh-cn': CaseFoldDict({'Example_Map': '名称'}),
     }
     suffix = '' if side is LevelSide.A else f' {side.name}'
-    assert map_names.localized_names(level, side, dialogs) == {
-        'en': f'English{suffix}',
-        'zh-cn': f'名称{suffix}',
-    }
     assert map_names.display_name(level, side, dialogs, 'zh-cn') == f'名称{suffix}'
-    assert map_names.display_name(level, side, {}, 'en') == f'Example_Map{suffix}'
-    assert map_names.fallback_name(level, side) == f'Example_Map{suffix}'
+    assert map_names.display_name(level, side, {}, 'en') == f'{{Example_Map}}{suffix}'
+    assert map_names.english_name(level, side, dialogs, 'zh-cn') == f'English{suffix}'
+    assert map_names.english_name(level, side, dialogs, 'en') is None
     assert dialogs['en']['Example_Map'] == 'English'
     assert Localizer(dialogs).level_names(level)['en'] == 'English'
 

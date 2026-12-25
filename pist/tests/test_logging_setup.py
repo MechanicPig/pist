@@ -4,9 +4,9 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler
-from pathlib import Path
+lazy from collections.abc import Iterator
+lazy from pathlib import Path
 
 import pytest
 

@@ -1,14 +1,15 @@
 """Synthetic campaign snapshots for application tests without installation scanning."""
 
-from collections.abc import Sequence
 from pathlib import Path
+lazy from collections.abc import Iterable
 
 from berries.game import campaigns
-from berries.game.mod_scan import ModScanReport, ScannedMod
+from berries.game.mods.scanner import ModScanReport
+lazy from berries.game.mods.scanner import ModSnapshot
 
 
 def make_campaign_catalog(
-    mods: Sequence[ScannedMod] = (),
+    mods: Iterable[ModSnapshot] = (),
     *,
     game_dir: Path | None = None,
 ) -> campaigns.CampaignCatalog:

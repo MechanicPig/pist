@@ -1,33 +1,32 @@
 """Coordinate record editing and sync decisions without parsing external data."""
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from typing import Literal
+lazy from collections.abc import AsyncGenerator, Callable
+lazy from typing import Literal
 
 from aiohttp import ClientError
-from textual.app import App
-from textual.screen import ModalScreen
+lazy from textual.app import App
+lazy from textual.screen import ModalScreen
 
-from pist.records.batch import RecordQueuedUpdate, RecordSyncBatch
-from pist.records.models import MANUAL_RECORD_FIELD_TITLES, MapRecord
-from pist.records.store import RecordStorageError, RecordStore, RecordSyncState
-from pist.records.sync import (
-    RecordAddRecoveryRequired,
-    RecordSheetClient,
-    RecordSyncCheck,
-    RecordSyncConflict,
-    RecordSyncService,
-)
-from pist.routes.models import MapRoute
+from pist.records.batch import RecordQueuedUpdate
+from pist.records.models import MANUAL_RECORD_FIELD_TITLES
+from pist.records.store import RecordStorageError, RecordSyncState
+from pist.records.sync import RecordAddRecoveryRequired, RecordSyncConflict, RecordSyncService
 from pist.smartsheet.fields import load_sheet_fields
 from pist.smartsheet.models import FieldType
 from pist.smartsheet.report import ManualRecordField, manual_fields_for_schema
+lazy from pist.records.batch import RecordSyncBatch
+lazy from pist.records.models import MapRecord
+lazy from pist.records.store import RecordStore
+lazy from pist.records.sync import RecordSheetClient, RecordSyncCheck
+lazy from pist.routes.models import MapRoute
 
 from .background import BackgroundRecordSync
-from .editor import RecordEditorScreen, RecordSaveModeScreen
+from .editor import RecordSaveModeScreen
 from .recovery import RecordAddRecoveryChoice, RecordAddRecoveryScreen, RecordAddRetryScreen
 from .sync import RecordConflictScreen, RecordOfflineScreen, RecordSyncChoice
+lazy from .editor import RecordEditorScreen
 
 type EditorFactory = Callable[[MapRecord, tuple[ManualRecordField, ...]], RecordEditorScreen]
 

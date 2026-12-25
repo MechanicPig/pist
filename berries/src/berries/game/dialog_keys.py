@@ -1,11 +1,7 @@
 """Derive Dialog lookup keys from virtual paths and SIDs."""
 
-from .content import (
-    MAPS_DIR,
-    ContentPath,
-    validate_campaign_dir_path,
-    validate_map_file_path,
-)
+from .content import MAPS_DIR, validate_campaign_dir_path, validate_map_file_path
+lazy from .content import ContentPath
 
 _KEY_TRANS = frozendict(str.maketrans('/-+ ', '____'))  # pyright: ignore[reportCallIssue]
 

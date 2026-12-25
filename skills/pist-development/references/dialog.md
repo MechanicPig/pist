@@ -4,6 +4,8 @@
 
 ## 原文和数据分开
 
+- 引用解析环境、批量改名的替换表和本地化查询的单语言输入用 `collex.CaseFoldMapping[str]`。普通原始定义仍可用 `DialogEntries`，原地编辑用 `Dialog`，冻结快照用 `FrozenDialog`。
+- 写出或重命名定义时，通过 `_syntax.validate_definition_key()` 复用 `is_identifier(key)`。仅在模拟 Everest 的缺失翻译诊断时显式传入 `ascii=True`。检查转换后的键，保留引用单独的语法。批量改名应在修改原对象前完成所有目标定义键的校验。
 - `compose → Document → serialize` 用具体语法树保留重复定义、注释、缩进、游离文件头、命令拼法和末尾空行。输出统一 LF，编码与 BOM 交给 I/O。借用流从当前位置读取，不关闭。数据映射的 `dump(s)` 只能写出已有定义，不能还原被覆盖的原文。
 - 两条路径共享 [词法规则](../../../berries/src/berries/game/dialog/_syntax.py)。修改命令、头像简写、引用或换行时，同时核对原文拆分和游戏文本。格式转换须验证整行展开后等价，邻接括号也会影响结果。批量重命名按修改前的键同时替换，覆盖命令及头像中的引用，跳过文件头和设置项。直接改定义与连带改引用是不同操作。
 
@@ -16,6 +18,6 @@
 ## 身份、语言与显示
 
 - 组装后的 `Level.dialog_key` 取主地图，独立成章的面别后缀仍参与派生。原版章节用 AREA 键。Campaign 从目录派生，原版重写为 Celeste。键转换集中在 [dialog_keys.py](../../../berries/src/berries/game/dialog_keys.py)，不要从展示名反推路径。
-- [Localizer](../../../berries/src/berries/game/localizer.py)借用最终映射，不缓存结果。任意键用 `get`，只查首选语言和英语，空串算命中。地图集和 Collab 先按候选键，再按语言查找。例如首选语言只有裸键、英语有带前缀的键时，优先英语的带前缀键。`select(campaign_names(...))` 可能改变此顺序。查询一个名字不必先构造所有翻译。
-- [Pist 展示](../../../pist/src/pist/map_names.py)负责面别后缀、官图、未分类和 Mod 消歧。地图集展示对空名回退，关卡展示保留空翻译。公共查询须保留两者需要的差异。公共扫描默认全语言，Pist 浏览用同一份设置决定扫描、整合和展示，读取首选语言及英语。预扫描中已跳过的语言不能靠后续过滤补回。
+- [Localizer](../../../berries/src/berries/game/localizer.py)借用最终映射，不缓存结果。任意键用 `get`，只查首选语言和英语，空串算命中。地图集和 Collab 先按候选键，再按语言查找。例如首选语言只有裸键、英语有带前缀的键时，优先英语的带前缀键。`select(campaign_names(...))` 可能改变此顺序。查询一个名字不必先构造所有翻译。章节、地图集和合集使用相同的 `*_name()`、`*_names()` 和 `*_fallback()` 接口，单名称查询仅在传入 `fallback=True` 且缺少翻译时生成展示名。
+- [Pist 展示](../../../pist/src/pist/map_names.py)负责面别后缀、官图、未分类和 Mod 消歧。地图集展示对空名回退，关卡展示通过 `Localizer.level_name(level, fallback=True)` 保留显式空翻译，缺少翻译时显示 Everest 的缺失标记。审计收录和新登记共用地图展示名，英文别名只取实际翻译。公共查询须保留两者需要的差异。公共扫描默认全语言，Pist 浏览用同一份设置决定扫描、整合和展示，读取首选语言及英语。预扫描中已跳过的语言不能靠后续过滤补回。
 - 对照 [Dialog 分阶段测试](../../../berries/tests/test_dialog/)、[跨来源组装](../../../berries/tests/test_campaigns.py)、[查询优先级](../../../berries/tests/test_localizer.py)、[CLI 语言筛选与诊断](../../../pist/tests/test_smoke.py)和[应用展示](../../../pist/tests/test_map_names.py)。优化时先比最终身份与目标语言的内容，再比成本，见[加载测量](../../../docs/finished/dialog-load-performance.md)。

@@ -3,12 +3,13 @@
 from enum import IntEnum
 from functools import cached_property
 
-from berries.game.content import ContentPath
-from berries.game.levels import LevelSide, MapKey, local_sid_for_map_file, parse_mod_name
+from berries.game.levels import LevelSide, local_sid_for_map_file, parse_mod_name
 from berries.game.saves.progress.level import campaign_name
+lazy from berries.game.content import ContentPath
+lazy from berries.game.levels import MapKey
 
-from .saves import MapStats, SaveProgressReader
 from .timing import timed
+lazy from .saves import MapStats, SaveProgressReader
 
 
 class MapProgress(IntEnum):

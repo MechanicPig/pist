@@ -1,24 +1,25 @@
 """Persist personal records and their explicit Smart Sheet associations."""
 
 import sqlite3
-from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path
+lazy from collections.abc import Generator
+lazy from pathlib import Path
 
-from pydantic import PositiveInt, TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
+lazy from pydantic import PositiveInt
 
-from berries.models import FrozenModel
 from berries.pydantic_types import JsonObject
 from pist.routes.models import MapRoute
-from pist.smartsheet.models import FieldsResult, MainSheetSnapshot
+from pist.smartsheet.models import FieldsResult
 from pist.sqlite_store import LOCAL_DATA_PATH, SQLiteStore
 from pist.timing import timed
+lazy from pist.smartsheet.models import MainSheetSnapshot
 
-from .models import MapRecord
-from .order import RecordOrderPlan
+from .models import MapRecord, RecordMap
 from .schema import RECORD_TABLE_SQL, record_columns, record_from_row
+lazy from .order import RecordOrderPlan
 
 _VALUES = TypeAdapter(JsonObject)
 
@@ -31,7 +32,7 @@ class RecordSyncState(StrEnum):
     SYNCED = 'synced'
 
 
-class StoredRecord(FrozenModel):
+class StoredRecord(BaseModel, frozen=True, extra='forbid'):
     """One persisted record together with its synchronization state."""
 
     record: MapRecord
@@ -43,7 +44,7 @@ class RecordStorageError(RuntimeError):
     """A local record operation failed at the filesystem or SQLite boundary."""
 
 
-class RecordSheetLink(FrozenModel):
+class RecordSheetLink(BaseModel, frozen=True, extra='forbid'):
     """Identify the remote row associated with one internal local record."""
 
     local_id: PositiveInt
@@ -54,7 +55,7 @@ class RecordSheetLink(FrozenModel):
     confirmed_at: datetime | None = None
 
 
-class RecordSheetAddAttempt(FrozenModel):
+class RecordSheetAddAttempt(BaseModel, frozen=True, extra='forbid'):
     """An add request whose remote row identity has not yet been durably recorded."""
 
     local_id: PositiveInt
@@ -254,17 +255,20 @@ class RecordStore(SQLiteStore):
 
     def matching_ids(self, record: MapRecord) -> tuple[int, ...]:
         """Find map candidates independently of the originating save slot."""
+        identity = record.map_identity
         with self.connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id FROM records WHERE mod_metadata_name = ? AND (
-                    (map_file IS NOT NULL AND map_file = ?) OR
-                    (map_file IS NULL AND map_name = ?)
-                ) ORDER BY id
+                SELECT id, mod_metadata_name, map_file, sid, side, map_name FROM records
+                WHERE mod_metadata_name = ? ORDER BY id
                 """,
-                (record.mod_metadata_name, record.map_file, record.map_name),
-            ).fetchall()
-        return tuple(row[0] for row in rows)
+                (identity.mod_metadata_name,),
+            )
+            return tuple(
+                id_
+                for id_, mod, file, sid, side, name in rows
+                if identity.matches(RecordMap(mod, file, sid, MapRecord.parse_side(side), name))
+            )
 
     def load(self, record_id: int) -> MapRecord:
         """Load a record by its internal ID, including its formal number."""

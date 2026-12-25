@@ -2,7 +2,7 @@
 
 import struct
 from copy import deepcopy
-from typing import Annotated
+lazy from typing import Annotated
 
 import pytest
 from lxml import etree
@@ -21,7 +21,8 @@ from berries.game.saves.unknown import (
 )
 from berries.game.vanilla import VANILLA_SIDS
 from berries.map_entity_id import MapEntityID
-from berries.model_behavior import FieldOptions, PrivateAttr
+from berries.model_behavior import PrivateAttr
+lazy from berries.model_behavior import FieldOptions
 
 _SESSION = """<Session Level="room" Time="170000" Deaths="4" DeathsInCurrentLevel="2"
  InArea="true" FirstLevel="false" DarkRoomAlpha="0.1" StartedFromBeginning="true"

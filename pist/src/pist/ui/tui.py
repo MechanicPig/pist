@@ -1,6 +1,6 @@
 """Shared Textual application helpers."""
 
-from typing import ClassVar
+lazy from typing import ClassVar
 
 from textual.css.errors import StylesheetError
 

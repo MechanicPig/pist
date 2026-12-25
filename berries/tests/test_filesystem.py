@@ -1,6 +1,7 @@
 from io import BytesIO
-from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from zipfile import ZipFile, ZipInfo
+lazy from pathlib import Path
 
 import pytest
 
@@ -211,6 +212,80 @@ def test_zip_filesystem_accepts_an_external_member_mapping(tmp_path: Path) -> No
 
         empty = fs.ZipFileSystem(archive, keep_last=False, members={})
         assert repr(empty) == f'ZipFileSystem({archive!r}, keep_last=False, members={{}})'
+
+
+@pytest.mark.parametrize('keep_last', [True, False])
+@pytest.mark.parametrize('normalize_seps', [True, False])
+def test_zip_member_selection_agrees_before_and_after_indexing(
+    tmp_path: Path, keep_last: bool, normalize_seps: bool
+) -> None:
+    path = tmp_path / 'mixed.zip'
+    name = 'Data/File.txt'
+    alternate = r'Data\File.txt'
+    with ZipFile(path, 'w') as archive:
+        for raw, value in [(alternate, b'first'), ('middle', b'middle'), (name, b'exact')]:
+            info = ZipInfo('placeholder')
+            info.filename = raw
+            archive.writestr(info, value)
+        last = ZipInfo('placeholder')
+        last.filename = alternate
+        with pytest.warns(UserWarning, match='Duplicate name'):
+            archive.writestr(last, b'last')
+
+    with fs.ZipFileSystem(path, keep_last=keep_last, normalize_seps=normalize_seps) as view:
+        assert ('normalize_seps=True' in repr(view)) == normalize_seps
+        entry = view.root / name
+        expected = (b'last' if keep_last else b'first') if normalize_seps else b'exact'
+        assert entry.read_bytes() == expected
+        info = entry.zip_info
+        assert '_index' not in vars(view)
+        assert list(view.members) == (
+            [name, 'middle'] if normalize_seps else [alternate, 'middle', name]
+        )
+        assert view.members[name] is info
+        assert entry.read_bytes() == expected
+        assert (view.root / alternate).is_file() == (not normalize_seps)
+
+
+def test_zip_views_share_archive_but_filter_drive_prefixes_independently(tmp_path: Path) -> None:
+    path = tmp_path / 'names.zip'
+    with ZipFile(path, 'w') as archive:
+        archive.writestr('C:relative.txt', b'file')
+        archive.writestr('z:/absolute.txt', b'file')
+        archive.writestr('1:other.txt', b'file')
+        archive.writestr('../outside', b'ignored')
+    with ZipFile(path) as archive:
+        raw = fs.ZipFileSystem(archive)
+        filtered = fs.ZipFileSystem(archive, reject_drive_prefix=True)
+        assert (raw.root / 'C:relative.txt').read_bytes() == b'file'
+        assert not (filtered.root / 'C:relative.txt').is_file()
+        assert filtered.invalid_paths == ('C:relative.txt', 'z:/absolute.txt', '../outside')
+        assert list(filtered.members) == ['1:other.txt']
+        assert raw.invalid_paths == ('../outside',)
+        assert 'z:/absolute.txt' in raw.members
+
+
+def test_zip_member_aliases_are_snapshot_inputs_to_the_configured_view(tmp_path: Path) -> None:
+    path = tmp_path / 'alias.zip'
+    with ZipFile(path, 'w') as archive:
+        archive.writestr('original', b'first')
+        archive.writestr('other', b'second')
+    with ZipFile(path) as archive:
+        first, second = archive.infolist()
+        aliases = {'a/b': first, r'a\b': second, 'c:alias': first, 'folder\\': second}
+        view = fs.ZipFileSystem(
+            archive,
+            members=aliases,
+            keep_last=False,
+            normalize_seps=True,
+            reject_drive_prefix=True,
+        )
+        aliases.clear()
+        assert view.invalid_paths == ('c:alias',)
+        assert view.members == {'a/b': second, 'folder/': second}
+        assert (view.root / 'folder').is_dir()
+        assert (view.root / 'a/b').read_bytes() == b'second'
+        assert not (view.root / 'original').exists()
 
 
 def test_zip_path_reports_nonfile_lookups(tmp_path: Path) -> None:

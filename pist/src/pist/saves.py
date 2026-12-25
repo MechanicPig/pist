@@ -1,22 +1,23 @@
 """Application save projections and explicit recovery using Berries file APIs."""
 
-from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from types import MappingProxyType
-from typing import Self
+lazy from collections.abc import Callable, Iterator, Mapping
+lazy from pathlib import Path
+lazy from typing import Self
 
-from berries.game.duration import Duration
-from berries.game.levels import LevelSide, MapKey
+from berries.game.levels import LevelSide
 from berries.game.saves import operations
 from berries.game.saves.directory import SavesDir
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.paths import mod_save_path, settings_dir
-from berries.game.saves.progress.map import MapProgress
 from berries.game.saves.slot import SaveSlot
-from berries.map_entity_id import MapEntityID
 from berries.utils import format_error
+lazy from berries.game.duration import Duration
+lazy from berries.game.levels import MapKey
+lazy from berries.game.saves.progress.map import MapProgress
+lazy from berries.map_entity_id import MapEntityID
 
 from .timing import Measurement, annotate, timed
 
@@ -69,7 +70,7 @@ class SaveProgress:
         return self._number
 
     @property
-    def map_stats(self) -> Mapping[MapKey, MapStats]:
+    def map_stats(self) -> MappingProxyType[MapKey, MapStats]:
         return self._map_stats
 
     @property

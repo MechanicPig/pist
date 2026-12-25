@@ -1,6 +1,6 @@
 """Direct-lxml field bindings preserve save input distinctions and diagnostics."""
 
-from typing import Annotated, Self
+lazy from typing import Annotated, Self
 
 import pytest
 from lxml import etree
@@ -8,17 +8,15 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
-from berries.game.saves.codecs import values
 from berries.game.saves.codecs.xml import tree
-from berries.game.saves.codecs.xml.fields import MapFields, RespawnFields, XmlText
-from berries.game.saves.codecs.xml.model import Xml, XmlModel, XmlReadContext
+from berries.game.saves.codecs.xml.fields import MapFields, RespawnFields
+from berries.game.saves.codecs.xml.model import XmlModel, XmlReadContext
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.progress.assists import Assists
 from berries.game.saves.progress.map import MapProgress
 from berries.game.saves.progress.map_ref import MapRef
-from berries.game.saves.progress.session import Session
 from berries.game.saves.progress.session_state import AudioParameter, AudioState, PlayerInventory
 from berries.game.saves.unknown import (
     UnknownSaveFieldError,
@@ -28,6 +26,10 @@ from berries.game.saves.unknown import (
 from berries.map_entity_id import MapEntityID
 from berries.model_behavior import FieldModel, PrivateAttr
 from test_support.save_docs import normal_save_xml, parsed_session
+lazy from berries.game.saves.codecs import values
+lazy from berries.game.saves.codecs.xml.fields import XmlText
+lazy from berries.game.saves.codecs.xml.model import Xml
+lazy from berries.game.saves.progress.session import Session
 
 
 class Example(XmlModel):
@@ -311,7 +313,7 @@ def test_fixed_domain_models_bind_directly_and_preserve_constructor_defaults() -
     ref = MapRef(level_id=7)
     assert hash(ref) == hash(MapRef(level_id=7))
     with pytest.raises(ValidationError):
-        ref.level_id = 8
+        ref.level_id = 8  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_repeated_domain_bindings_keep_order_and_nil_collection_semantics() -> None:

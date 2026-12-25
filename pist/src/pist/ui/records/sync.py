@@ -1,18 +1,18 @@
 """Shared dialogs for offline saves and explicit remote-conflict decisions."""
 
 from enum import StrEnum
-from typing import ClassVar
+lazy from typing import ClassVar
 
 from rich.text import Text
 from textual import on
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
+lazy from textual.app import ComposeResult
 
-from pist.records.models import MapRecord
-from pist.records.sync import RecordSyncCheck, RecordSyncService
 from pist.smartsheet.encoding import encode_record_values
+lazy from pist.records.models import MapRecord
+lazy from pist.records.sync import RecordSyncCheck, RecordSyncService
 
 
 class RecordSyncChoice(StrEnum):

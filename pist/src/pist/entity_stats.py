@@ -1,29 +1,27 @@
 """Apply the personal record application's entity-stat projection rules."""
 
 import tomllib
-from collections.abc import Mapping
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+lazy from collections.abc import Iterator, Mapping, Set as AbstractSet
+lazy from typing import Annotated
 
-from pydantic import Field, StringConstraints, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
+lazy from pydantic import StringConstraints
 
 from berries.entities.classification import (
-    ClassifiedEntity,
     classify_map_entities,
     iter_entity_instances,
 )
-from berries.entities.rules import EntityRules
-from berries.game.map_data import MapData
 from berries.game.maps import runtime_room_name
 from berries.map_entity_id import MapEntityID
-from berries.models import FrozenModel
+lazy from berries.entities.rules import EntityRules
+lazy from berries.game.map_data import MapData
 
 from .records.fields import RECORD_ATTRIBUTES
 from .timing import timed_detail
-from .types import CellValue, RecordValues
+lazy from .types import CellValue, RecordValues
 
 ENTITY_STATS_PATH = Path(__file__).parent / 'data' / 'entity_stats.toml'
 
@@ -38,7 +36,7 @@ class EntityStatAggregation(StrEnum):
     SELECT = 'select'
 
 
-class EntityStatRule(FrozenModel):
+class EntityStatRule(BaseModel, frozen=True, extra='forbid'):
     """One personal statistic and its destination record field."""
 
     kind: _StrippedNonEmptyStr
@@ -62,7 +60,7 @@ class EntityStatRule(FrozenModel):
         return self
 
 
-class EntityStatRules(FrozenModel):
+class EntityStatRules(BaseModel, frozen=True, extra='forbid'):
     """The personal application's complete entity-stat projection rules."""
 
     stats: dict[str, EntityStatRule] = Field(default_factory=dict)
@@ -78,6 +76,15 @@ class EntityStatRules(FrozenModel):
                     f'{existing!r} and {name!r}.'
                 )
         return self
+
+    def iter_matches(
+        self, kind: str, entity_rules: EntityRules
+    ) -> Iterator[tuple[str, EntityStatRule, str | None]]:
+        """Yield every statistic a classified instance contributes to and its select value."""
+        for name, rule in self.stats.items():
+            if entity_rules.kind_is_a(kind, rule.kind):
+                value = select_value_for_kind(kind, rule, entity_rules) if rule.values else None
+                yield name, rule, value
 
     def validate_kinds(self, entity_rules: EntityRules) -> None:
         """Reject references invalidated by a public entity-rule update."""
@@ -191,7 +198,7 @@ def map_entity_stats(
     *,
     entity_rules: EntityRules,
     stat_rules: EntityStatRules,
-    excluded_entities: frozenset[str] = frozenset(),
+    excluded_entities: AbstractSet[str] = frozenset(),
     everest_room_tags: bool = True,
 ) -> MapEntityStats:
     """Classify a map, then apply personal statistics after instance exclusions."""
@@ -205,9 +212,7 @@ def map_entity_stats(
         if entity.key in excluded_entities:
             continue
         room = runtime_room_name(entity.room, everest_room_tags=everest_room_tags)
-        for name, rule in stat_rules.stats.items():
-            if not entity_rules.kind_is_a(entity.kind, rule.kind):
-                continue
+        for name, rule, value in stat_rules.iter_matches(entity.kind, entity_rules):
             match rule.aggregation:
                 case EntityStatAggregation.COUNT:
                     counts[name] = counts.get(name, 0) + 1
@@ -219,7 +224,7 @@ def map_entity_stats(
                     existing.add(name)
                 case EntityStatAggregation.SELECT:
                     selected.add(name)
-                    if (value := _select_value(entity, rule, entity_rules)) is not None:
+                    if value is not None:
                         select_values.setdefault(name, set()).add(value)
     return MapEntityStats(
         rules=stat_rules,
@@ -245,14 +250,6 @@ def _duplicate_instance_ids(
             duplicates.add(instance_id)
         seen.add(instance_id)
     return frozenset(duplicates)
-
-
-def _select_value(
-    entity: ClassifiedEntity,
-    rule: EntityStatRule,
-    entity_rules: EntityRules,
-) -> str | None:
-    return select_value_for_kind(entity.kind, rule, entity_rules)
 
 
 def select_value_for_kind(

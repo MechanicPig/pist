@@ -1,9 +1,17 @@
 """Concrete syntax and editing for one Celeste Dialog document."""
 
 from dataclasses import dataclass, field
-from typing import IO
+lazy from collections.abc import Iterable
+lazy from typing import IO
 
-from ._syntax import REFERENCE, TRIVIA, VALUE_PARTS, source_lines, split_definition
+from ._syntax import (
+    REFERENCE,
+    TRIVIA,
+    VALUE_PARTS,
+    source_lines,
+    split_definition,
+    validate_definition_key,
+)
 
 
 @dataclass(slots=True)
@@ -56,7 +64,7 @@ def _parts_repr(node: Command | PortraitDisplay | ValueLine, /) -> str:
     return f'{type(node).__name__}({", ".join(map(repr, node.parts))})'
 
 
-def _join_text[T](parts: tuple[str | T, ...], /) -> list[str | T]:
+def _join_text[T](parts: Iterable[str | T], /) -> list[str | T]:
     joined: list[str | T] = []
     strings: list[str] = []
     for part in parts:
@@ -187,6 +195,7 @@ def serialize(doc: Document, /) -> str:
     """Serialize a document using LF between its line fragments."""
     lines = list(map(_format_line, doc.header))
     for entry in doc.body:
+        validate_definition_key(entry.key)
         lines.extend(map(_format_trivia, entry.leading_lines))
         values = iter(entry.value)
         first = next(values, None)

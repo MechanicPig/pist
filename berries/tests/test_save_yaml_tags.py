@@ -2,7 +2,8 @@
 
 import pytest
 import yaml
-from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+from yaml.nodes import MappingNode, ScalarNode, SequenceNode
+lazy from yaml.nodes import Node
 
 from berries.game.duration import Duration
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save

@@ -1,7 +1,7 @@
 """Primitive identifiers shared by map data and native save records."""
 
 from dataclasses import dataclass
-from typing import Self
+lazy from typing import Self
 
 
 @dataclass(frozen=True, slots=True)

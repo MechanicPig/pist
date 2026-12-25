@@ -1,7 +1,7 @@
 """CollabUtils2 journal icon reading, warnings and map ordering."""
 
-from pathlib import Path
 from struct import pack
+lazy from pathlib import Path
 
 import pytest
 

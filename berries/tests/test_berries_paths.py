@@ -1,4 +1,4 @@
-from pathlib import Path
+lazy from pathlib import Path
 
 from platformdirs import user_data_path
 

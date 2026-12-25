@@ -107,6 +107,28 @@ def test_resolve_cuts_cycles_from_the_current_entry() -> None:
     assert dict(last) == {'a': '[XXX]a', 'b': '[XXX]ab'}
 
 
+@pytest.mark.parametrize(
+    ('key', 'diagnostic', 'definition'),
+    [
+        ('', True, False),
+        ('AbC_012', True, True),
+        ('1Map', True, True),
+        ('地图', False, True),
+        ('é', False, True),
+        ('K\u0301', False, True),
+        ('K\U00010400', False, False),
+        ('a.b', False, False),
+        ('a\n', False, False),
+    ],
+)
+def test_identifier_rules_match_everest_diagnostics_and_definitions(
+    key: str, diagnostic: bool, definition: bool
+) -> None:
+    assert dialog.is_identifier(key) is definition
+    assert dialog.is_identifier(key, ascii=False) is definition
+    assert dialog.is_identifier(key, ascii=True) is diagnostic
+
+
 def test_loads_and_compose_use_everest_definition_characters() -> None:
     accepted = ('K\u0301', 'K\u203f', 'K\u0661', '日本')
     rejected = ('K\u0903', 'K\u20dd', 'K\u200c', 'K\u2160', 'K\u00b2', 'K\U00010400')

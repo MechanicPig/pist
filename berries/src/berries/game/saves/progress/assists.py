@@ -1,9 +1,10 @@
 """Original-game assist settings and their XML representation."""
 
-from typing import Annotated, Literal
+lazy from typing import Annotated, Literal
 
-from berries.game.saves.codecs.values import SaveBool, SaveInt
-from berries.game.saves.codecs.xml.model import Xml, XmlModel
+from berries.game.saves.codecs.xml.model import XmlModel
+lazy from berries.game.saves.codecs.values import SaveBool, SaveInt
+lazy from berries.game.saves.codecs.xml.model import Xml
 
 
 class Assists(XmlModel, elements=True):

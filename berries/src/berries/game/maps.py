@@ -1,17 +1,19 @@
 """Map assets bound to their physical content sources."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Generator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from pathlib import Path
-from typing import IO, Annotated
+lazy from collections.abc import Generator
+lazy from contextlib import AbstractContextManager
+lazy from pathlib import Path
+lazy from typing import IO, Annotated
 
-from pydantic import AfterValidator
+lazy from pydantic import AfterValidator
 
-import berries.filesystem as fs
+lazy import berries.filesystem as fs
 
-from .content import BadContentEntry, ContentPath, validate_map_file_path
+from .content import BadContentEntry, open_root, validate_map_file_path
+lazy from .content import ContentPath
 lazy from .mods.local import LocalMod
 
 
@@ -56,7 +58,7 @@ class Map(ABC):
             raise ValueError(f'Cannot read map {self.file_path!r}: {error}') from error
 
     @abstractmethod
-    def open_root(self) -> AbstractContextManager[fs.FileSystemPath]:
+    def open_root(self) -> AbstractContextManager[fs.FSPath]:
         """Open the content tree that supplies this asset."""
 
 
@@ -81,8 +83,8 @@ class ModMap(Map):
         if not isinstance(self.mod, LocalMod):
             raise TypeError('ModMap requires a LocalMod as its source.')
 
-    def open_root(self) -> AbstractContextManager[fs.FileSystemPath]:
-        return self.mod.open_root()
+    def open_root(self) -> AbstractContextManager[fs.FSPath]:
+        return open_root(self.mod.path)
 
 
 def campaign_dir_for_map_file(map_file: ContentPath) -> ContentPath:

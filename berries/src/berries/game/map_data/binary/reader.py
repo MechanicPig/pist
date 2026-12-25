@@ -1,21 +1,16 @@
 """Read BinaryPacker maps and validate their binary structure."""
 
 import os
-from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from enum import IntEnum
 from struct import unpack_from
 from warnings import warn
+lazy from collections.abc import Callable, Generator, Mapping, Sequence
 
-from berries.game.map_data.model import (
-    AttrValue,
-    MapData,
-    MapElement,
-    RoomConflictResolver,
-    named_room,
-)
+from berries.game.map_data.model import MapData, MapElement, named_room
+lazy from berries.game.map_data.model import AttrValue, RoomConflictResolver
 
 BIN_HEADER = 'CELESTE MAP'
 MAX_DECODED_TEXT_SIZE = 64 * 1024 * 1024

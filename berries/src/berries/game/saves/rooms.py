@@ -1,13 +1,14 @@
 """Editable room statistics, indexed by Ender's Blender's exact protocol keys."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Self
+lazy from collections.abc import Mapping, Set as AbstractSet
+lazy from typing import Self
 
-from yaml.nodes import MappingNode, Node, SequenceNode
+from yaml.nodes import MappingNode, SequenceNode
+lazy from yaml.nodes import Node
 
-from berries.game.duration import Duration
 from berries.game.levels import LevelSide
+lazy from berries.game.duration import Duration
 
 from .codecs.yaml import nodes as yaml_nodes
 from .codecs.yaml.enders_blender import FIELDS, RoomFields, dictionary, scalar
@@ -127,7 +128,7 @@ def read_records(entries: Mapping[str, Node], prefix: str) -> dict[str, RoomStat
 
 
 def write_records(
-    records: Mapping[str, RoomStats], prefix: str, present: frozenset[str]
+    records: Mapping[str, RoomStats], prefix: str, present: AbstractSet[str]
 ) -> dict[str, MappingNode]:
     """Encode values without adding container semantics to the dictionaries."""
     fields: dict[str, list[tuple[Node, Node]]] = {name: [] for name in FIELDS}

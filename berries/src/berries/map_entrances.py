@@ -1,18 +1,18 @@
 """Configurable static rules for map-to-map entrance regions."""
 
 import tomllib
-from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Self
+lazy from collections.abc import Mapping
+lazy from typing import Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from .entities.values import TypedAttrsKey, typed_attrs_key
-from .game.map_data import AttrValue, NumericAttrValue
-from .models import FrozenModel
-from .pydantic_types import NonEmptyStr
+from .entities.values import typed_attrs_key
+lazy from .entities.values import TypedAttrsKey
+lazy from .game.map_data import AttrValue, NumericAttrValue
+lazy from .pydantic_types import NonEmptyStr
 
 SHARED_MAP_ENTRANCES_PATH = Path(__file__).parent / 'data' / 'map_entrances.toml'
 
@@ -33,7 +33,7 @@ class MapEntranceRuleKey:
     when: TypedAttrsKey
 
 
-class EntranceValue(FrozenModel):
+class EntranceValue(BaseModel, frozen=True, extra='forbid'):
     """One number read from an attribute or supplied as a constant."""
 
     attr: NonEmptyStr | None = None
@@ -57,7 +57,7 @@ class EntranceValue(FrozenModel):
         return value + self.offset if value is not None else None
 
 
-class MapEntranceRegion(FrozenModel):
+class MapEntranceRegion(BaseModel, frozen=True, extra='forbid'):
     """The actual in-game rectangle represented by one map element."""
 
     x: EntranceValue
@@ -66,7 +66,7 @@ class MapEntranceRegion(FrozenModel):
     height: EntranceValue | None = None
 
 
-class MapEntranceRule(FrozenModel):
+class MapEntranceRule(BaseModel, frozen=True, extra='forbid'):
     """One exact static map entrance recognized in a map layer."""
 
     source: MapEntranceSource
@@ -92,7 +92,7 @@ class MapEntranceRule(FrozenModel):
         )
 
 
-class MapEntranceRules(FrozenModel):
+class MapEntranceRules(BaseModel, frozen=True, extra='forbid'):
     """Validated static map entrance rules loaded from TOML."""
 
     rules: tuple[MapEntranceRule, ...] = ()

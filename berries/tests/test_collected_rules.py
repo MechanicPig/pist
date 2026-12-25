@@ -9,8 +9,9 @@ from berries.entities.classification import (
     collected_entity_rule_issues,
 )
 from berries.entities.rules import EntityKind, EntityRule, EntityRules, EntityRulesForId
-from berries.game.map_data import AttrValue, MapData, MapElement
+from berries.game.map_data import MapData, MapElement
 from berries.map_entity_id import MapEntityID
+lazy from berries.game.map_data import AttrValue
 
 
 @pytest.mark.parametrize(
@@ -25,7 +26,7 @@ def test_pickups_use_runtime_room_names_only_on_the_map_side(
     data = MapData('Test', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
     collected_id = MapEntityID(saved_room, 1)
     other = MapEntityID('lvl_' + saved_room, 1)
-    collected = frozenset({collected_id, other})
+    collected = {collected_id, other}
     rules = EntityRules()
 
     checks = {
@@ -39,7 +40,7 @@ def test_pickups_use_runtime_room_names_only_on_the_map_side(
     assert room.attrs['name'] == raw_room
     if ':' in raw_room:
         (issue,) = collected_entity_rule_issues(
-            data, frozenset({collected_id}), rule_set=rules, everest_room_tags=False
+            data, {collected_id}, rule_set=rules, everest_room_tags=False
         )
         assert issue.status is CollectedEntityRuleIssueStatus.NOT_FOUND
 

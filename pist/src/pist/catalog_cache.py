@@ -1,12 +1,13 @@
 """SQLite cache for expensive, reproducible Collab catalog scans."""
 
 import json
-from pathlib import Path
+lazy from pathlib import Path
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from berries.game.collab import JournalRefs
-from berries.game.maps import Map, ModMap
+from berries.game.maps import ModMap
+lazy from berries.game.maps import Map
 
 from . import catalog_fingerprint
 from .sqlite_store import LOCAL_DATA_PATH, SQLiteStore

@@ -1,23 +1,24 @@
 """Interpret decoded maps as reusable preview layouts."""
 
-from collections.abc import Iterable, Mapping
+import re
 from dataclasses import dataclass, field
-from pathlib import Path
-from types import MappingProxyType
-from typing import Self
+lazy from collections.abc import Iterable, Iterator, Mapping
+lazy from pathlib import Path
+lazy from typing import Self
 
-from .entities import classification, config, rules
+from collex.proxy import MappingProxy
+
+from .entities import classification, config
 from .game import map_data as source
-from .game.map_data import AttrValue, MapData, MapElement, NumericAttrValue
-from .game.maps import Map, VanillaMap, runtime_room_name
-from .map_entrances import (
-    MapEntranceRules,
-    MapEntranceSource,
-    load_default_map_entrance_rules,
-)
-from .types import StrPath
+from .game.maps import VanillaMap, runtime_room_name
+from .map_entrances import MapEntranceSource, load_default_map_entrance_rules
+lazy from .entities import rules
+lazy from .game.map_data import AttrValue, MapData, MapElement, NumericAttrValue
+lazy from .game.maps import Map
+lazy from .map_entrances import MapEntranceRules
+lazy from .types import StrPath
 
-LAYER_ENTRANCE_SOURCES = MappingProxyType(
+LAYER_ENTRANCE_SOURCES = MappingProxy(
     {
         'entities': MapEntranceSource.ENTITY,
         'triggers': MapEntranceSource.TRIGGER,
@@ -76,6 +77,28 @@ class MapRoom:
     respawns: tuple[MapRespawn, ...] = ()
     _everest_room_tags: bool = field(default=True, kw_only=True, repr=False)
 
+    @classmethod
+    def from_element(
+        cls,
+        room: MapElement,
+        entities: tuple[MapPreviewEntity, ...] = (),
+        *,
+        everest_room_tags: bool = True,
+    ) -> Self:
+        """Read one room's geometry and spawns without running entity classification."""
+        return cls(
+            name=_str_attr(room.attrs.get('name')),
+            x=_int_attr(room.attrs.get('x')),
+            y=_int_attr(room.attrs.get('y')),
+            width=_int_attr(room.attrs.get('width')),
+            height=_int_attr(room.attrs.get('height')),
+            background=_tile_rows(room, 'bg'),
+            solids=_tile_rows(room, 'solids'),
+            entities=entities,
+            respawns=_room_respawns(room),
+            _everest_room_tags=everest_room_tags,
+        )
+
     @property
     def runtime_name(self) -> str:
         """Return the in-game room name, interpreting Everest name tags where applicable."""
@@ -86,6 +109,29 @@ class MapRoom:
         """Return whether this room has all four editor-space bounds."""
         return None not in (self.x, self.y, self.width, self.height)
 
+    @property
+    def runtime_bounds(self) -> tuple[int, int, int, int] | None:
+        """LevelData.Bounds as world-pixel left, top, exclusive right and bottom."""
+        if self.x is None or self.y is None or self.width is None or self.height is None:
+            return None
+        height = 180 if self.height == 184 else self.height
+        return self.x, self.y, self.x + self.width, self.y + height
+
+    def iter_solid_spans(self) -> Iterator[tuple[int, int, int, int]]:
+        """Yield horizontal runs of nonzero foreground tiles as half-open world rectangles.
+
+        Only the room's stored solids are included. LevelLoader also fills space
+        between rooms, and entities may independently change runtime collisions.
+        """
+        if self.x is None or self.y is None:
+            return
+        # LevelData.TileBounds uses integer division truncated toward zero.
+        left, top = int(self.x / 8) * 8, int(self.y / 8) * 8
+        for i, row in enumerate(self.solids):
+            y = top + 8 * i
+            for run in re.finditer('[^0]+', row):
+                yield left + 8 * run.start(), y, left + 8 * run.end(), y + 8
+
 
 @dataclass(frozen=True)
 class MapLayout:
@@ -93,6 +139,13 @@ class MapLayout:
 
     rooms: tuple[MapRoom, ...]
     entrances: tuple[MapEntrance, ...] = ()
+    unplaced_entities: tuple[classification.ClassifiedEntity, ...] = ()
+
+    def iter_entities(self) -> Iterator[MapPreviewEntity | classification.ClassifiedEntity]:
+        """Include classified instances that cannot be drawn without coordinates."""
+        for room in self.rooms:
+            yield from room.entities
+        yield from self.unplaced_entities
 
     @classmethod
     def from_bin_map(
@@ -108,9 +161,9 @@ class MapLayout:
             return cls(())
         rule_set = config.load_default_entity_rules() if entity_rules is None else entity_rules
         entities = classification.classify_map_entities(map_data, rule_set=rule_set)
-        preview_entities_by_room = _preview_entities_by_room(entities)
+        preview_entities_by_room, unplaced = _preview_entities_by_room(entities)
         rooms = tuple(
-            _map_room(
+            MapRoom.from_element(
                 room,
                 preview_entities_by_room.get(_str_attr(room.attrs.get('name')), ()),
                 everest_room_tags=everest_room_tags,
@@ -120,7 +173,7 @@ class MapLayout:
         entrance_rule_set = (
             load_default_map_entrance_rules() if entrance_rules is None else entrance_rules
         )
-        return cls(rooms, _map_entrances(map_data.iter_rooms(), entrance_rule_set))
+        return cls(rooms, _map_entrances(map_data.iter_rooms(), entrance_rule_set), unplaced)
 
     @classmethod
     def from_map(
@@ -161,23 +214,6 @@ class MapLayout:
     def room_names(self) -> frozenset[str]:
         """Return all room names available for route selection."""
         return frozenset(room.name for room in self.rooms)
-
-
-def _map_room(
-    room: MapElement, entities: tuple[MapPreviewEntity, ...], *, everest_room_tags: bool
-) -> MapRoom:
-    return MapRoom(
-        name=_str_attr(room.attrs.get('name')),
-        x=_int_attr(room.attrs.get('x')),
-        y=_int_attr(room.attrs.get('y')),
-        width=_int_attr(room.attrs.get('width')),
-        height=_int_attr(room.attrs.get('height')),
-        background=_tile_rows(room, 'bg'),
-        solids=_tile_rows(room, 'solids'),
-        entities=entities,
-        respawns=_room_respawns(room),
-        _everest_room_tags=everest_room_tags,
-    )
 
 
 def _room_respawns(room: MapElement) -> tuple[MapRespawn, ...]:
@@ -245,10 +281,12 @@ def _entrance_source(layer_name: str) -> MapEntranceSource | None:
 
 def _preview_entities_by_room(
     entities: Iterable[classification.ClassifiedEntity],
-) -> dict[str, tuple[MapPreviewEntity, ...]]:
+) -> tuple[dict[str, tuple[MapPreviewEntity, ...]], tuple[classification.ClassifiedEntity, ...]]:
+    unplaced: list[classification.ClassifiedEntity] = []
     result: dict[str, list[MapPreviewEntity]] = {}
     for entity in entities:
         if entity.x is None or entity.y is None:
+            unplaced.append(entity)
             continue
         result.setdefault(entity.room, []).append(
             MapPreviewEntity(
@@ -261,7 +299,7 @@ def _preview_entities_by_room(
                 attrs=entity.attrs,
             )
         )
-    return {room: tuple(entities) for room, entities in result.items()}
+    return {room: tuple(entities) for room, entities in result.items()}, tuple(unplaced)
 
 
 def _tile_rows(room: MapElement, name: str) -> tuple[str, ...]:

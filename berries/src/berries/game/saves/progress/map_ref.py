@@ -1,20 +1,19 @@
 """Stored map references in save objects."""
 
-from typing import Annotated
+lazy from typing import Annotated
 
-from pydantic import ConfigDict
-
-from berries.game.levels import LevelSide, MapKey
-from berries.game.saves.codecs.values import SaveInt
-from berries.game.saves.codecs.xml import fields as xml_fields
-from berries.game.saves.codecs.xml.model import Xml, XmlModel
+from berries.game.levels import LevelSide
+from berries.game.saves.codecs.xml.model import XmlModel
 from berries.game.vanilla import VANILLA_SIDS
+lazy from berries.game.levels import MapKey
+lazy from berries.game.saves.codecs.values import SaveInt
+lazy from berries.game.saves.codecs.xml import fields as xml_fields
+lazy from berries.game.saves.codecs.xml.model import Xml
 
 
-class MapRef(XmlModel):
+class MapRef(XmlModel, frozen=True):
     """A stored Level reference plus side, encoded as the game's AreaKey."""
 
-    model_config = ConfigDict(frozen=True, validate_by_name=True)
     xml_tag = 'Area'
 
     level_id: Annotated[SaveInt, Xml('@ID')] = 0

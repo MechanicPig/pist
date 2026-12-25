@@ -1,7 +1,7 @@
 """Conflict callback contexts and incremental result validation."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
+lazy from collections.abc import Callable
 
 from .errors import BadProgressSave
 from .partition import ProgressPartition

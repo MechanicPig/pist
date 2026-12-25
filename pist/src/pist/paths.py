@@ -1,8 +1,8 @@
 """Resolve packaged resources and writable Pist data paths."""
 
 import os
-from collections.abc import Mapping
 from pathlib import Path
+lazy from collections.abc import Mapping
 
 from platformdirs import user_data_path
 

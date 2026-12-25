@@ -8,14 +8,15 @@ import pytest
 from lxml import etree
 from pydantic import ValidationError
 
-from berries.game.saves.conflicts import CampaignConflictContext
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.communal_helper import CommunalHelperSave
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
-from berries.game.saves.progress.campaign import CampaignProgress
-from test_support.save_docs import BuiltinSave, normal_save_xml
+from test_support.save_docs import normal_save_xml
+lazy from berries.game.saves.conflicts import CampaignConflictContext
+lazy from berries.game.saves.progress.campaign import CampaignProgress
+lazy from test_support.save_docs import BuiltinSave
 
 
 @pytest.mark.parametrize(

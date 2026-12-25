@@ -1,14 +1,14 @@
 """Validate and detach the exact Blender subset participating in a transfer."""
 
-from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass
+lazy from collections.abc import Mapping, Set as AbstractSet
 
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.yaml import enders_blender as blender_codec
 from berries.game.saves.errors import ProgressConflictError
-from berries.game.saves.files.enders_blender import EndersBlenderSave
-from berries.game.saves.rooms import RoomStats
+lazy from berries.game.saves.files.enders_blender import EndersBlenderSave
+lazy from berries.game.saves.rooms import RoomStats
 
 
 @dataclass
@@ -44,7 +44,7 @@ def _prepare_stats(stats: RoomStats) -> RoomStats:
     return result
 
 
-def _state_ids(save: EndersBlenderSave, keys: set[str]) -> set[int]:
+def _state_ids(save: EndersBlenderSave, keys: AbstractSet[str]) -> set[int]:
     result = set()
     for records in (save.first_clear, save.last_saved):
         for key in keys:
@@ -72,9 +72,9 @@ def _state_ids(save: EndersBlenderSave, keys: set[str]) -> set[int]:
 def prepare(
     source: EndersBlenderSave,
     target: EndersBlenderSave,
-    keys: set[str],
+    keys: AbstractSet[str],
     *,
-    target_keys: set[str],
+    target_keys: AbstractSet[str],
     overwrite: bool,
 ) -> TransferData:
     def collections(save: EndersBlenderSave) -> set[int]:

@@ -3,8 +3,11 @@
 import argparse
 from pathlib import Path
 
-from berries.game.everest import DEFAULT_VERSION
-from berries.game.mods import ModConflict, ModManager, ModView, Provider
+from berries.game.mods import ModManager
+from berries.game.mods.dependencies import ModConflictRule
+from berries.game.mods.manifest import DEFAULT_VERSION
+lazy from berries.game.mods.inventory import Provider
+lazy from berries.game.mods.management import ModView
 
 
 def show_details(view: ModView, provider: Provider) -> None:
@@ -15,10 +18,11 @@ def show_details(view: ModView, provider: Provider) -> None:
     )
     for dep in view.dependencies(provider):
         kind = 'optional' if dep.optional else 'required'
-        current = dep.current_version or '?'
+        required = dep.spec.version or DEFAULT_VERSION
+        current = dep.current_version
         print(
-            f'  {kind} {dep.name} {dep.dependency.version or DEFAULT_VERSION} '
-            f'[{dep.state}] current={current}'
+            f'  {kind} {dep.name} {required.text} '
+            f'[{dep.state}] current={current.text if current is not None else "?"}'
         )
     for issue in view.issues_for(provider, recursive=True):
         print(f'  [{issue.kind}] {issue.filename} {issue.name}')
@@ -37,6 +41,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.disable_other and not args.conflicts_with:
         parser.error('--disable-other requires --conflicts-with')
+    if args.conflicts_with == args.name:
+        parser.error('--conflicts-with must name a different module')
 
     manager = ModManager.from_game_dir(args.game_dir)
     view = manager.inspect()
@@ -50,24 +56,20 @@ def main() -> None:
     for provider in providers:
         show_details(view, provider)
 
-    plan = manager.enable(f'name:{args.name}', recursive=True)
+    plan = manager.resolve(args.name, incremental=True)
     if args.conflicts_with:
         other = args.conflicts_with
-        rule = ModConflict(
-            (f'name:{args.name}', f'name:{other}'), f'{args.name} and {other} conflict'
-        )
+        rule = ModConflictRule(args.name, other)
         if rule.matches(manager.graph, plan.selection.enabled_set):
-            print('Warning', rule.message)
+            print('Warning', f'{args.name} and {other} conflict')
             if args.disable_other:
                 # Keep all other files explicitly. A consumer that still requires
                 # this module will cause a conflict instead of being silently dropped.
-                excluded = {p.filename for p in view.providers(other)}
+                excluded = dict.fromkeys(p.filename for p in view.providers(other))
                 plan = manager.resolve(
-                    f'name:{args.name}',
-                    keep_enabled=(
-                        f'file:{f}' for f in manager.selection.enabled if f not in excluded
-                    ),
-                    keep_disabled=f'name:{other}',
+                    args.name,
+                    keep_enabled=(f for f in manager.selection.enabled if f not in excluded),
+                    keep_disabled=excluded,
                     conflicts=[rule],
                 )
     if plan.can_apply():

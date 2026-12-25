@@ -1,24 +1,20 @@
 """Quota-conscious sheet synchronization with shared reads and response verification."""
 
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+lazy from collections.abc import Awaitable, Callable, Sequence
 
 from aiohttp import ClientError
 
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.models import MainSheetSnapshot, RecordWrite, SmartSheetRecord
+from pist.smartsheet.models import RecordWrite
 from pist.smartsheet.response import UnknownWriteOptionID
 from pist.timing import timed_async
+lazy from pist.smartsheet.models import MainSheetSnapshot, SmartSheetRecord
 
-from .models import MapRecord
 from .store import RecordSheetLink
-from .sync import (
-    RecordSubmission,
-    RecordSyncCheck,
-    RecordSyncConflict,
-    RecordSyncResult,
-    RecordSyncService,
-)
+from .sync import RecordSubmission, RecordSyncConflict
+lazy from .models import MapRecord
+lazy from .sync import RecordSyncCheck, RecordSyncResult, RecordSyncService
 
 # Application chunk size, not a claim about the remote API's maximum.
 UPDATE_BATCH_SIZE = 100
@@ -152,8 +148,8 @@ class RecordSyncBatch:
 
     async def _confirm_responses(
         self,
-        submissions: list[RecordSubmission],
-        response: tuple[SmartSheetRecord, ...],
+        submissions: Sequence[RecordSubmission],
+        response: Sequence[SmartSheetRecord],
         snapshot: MainSheetSnapshot,
     ) -> None:
         """Confirm each successful batch row without interpreting omissions as success."""

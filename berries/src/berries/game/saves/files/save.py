@@ -1,13 +1,13 @@
 """In-memory save domain objects with one-shot encoding and decoding."""
 
-from typing import ClassVar
+lazy from typing import ClassVar
 
-from berries.types import TextFile
+lazy from berries.types import TextFile
 
 type SaveFile = TextFile
 
 
 class ModSave:
-    """Identify a per-Mod save by its Everest module name."""
+    """Identify a mod save by the Everest module that owns it."""
 
-    mod_name: ClassVar[str]
+    module_name: ClassVar[str]

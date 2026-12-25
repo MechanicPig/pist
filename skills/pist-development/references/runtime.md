@@ -4,6 +4,7 @@
 
 - 共享数据位于 `berries/src/berries/data/`，Pist 活动数据位于 `pist/src/pist/data/`，归档资源随所属模块放入 `pist/src/pist/archive/`。共享规则可随包发布，用户数据和本地增补规则单独保存，更新包不得覆盖它们。
 - 源码工作区的 Pist 与 Berries 默认共用仓库根目录的 `.pist/`。安装后 Pist 使用 `platformdirs` 选取用户数据目录，可用 `PIST_DATA_DIR` 覆盖完整路径。独立安装 Berries 时使用自己的平台用户数据目录和 `BERRIES_DATA_DIR`。
+- Berries CLI 的 `config set` 和 `unset` 默认修改用户配置，带 `--project` 只修改最近的 `.berries-cli.json`。项目查找从工作目录开始，止于最近的 Git 仓库根目录。用 `config show` 核对生效值和来源，测试用 `isolated_cli` 同时隔离工作目录与 `BERRIES_DATA_DIR`，覆盖显式参数、项目、用户、内置值的逐项回退。
 - 开发报告、临时脚本、参考仓库和构建产物仍放在仓库内被忽略的 `.pist/`。迁移、生成文件和清理遵守[数据与文件安全](../../../AGENTS.md#数据与文件安全)。
 
 ## 性能、缓存与资源

@@ -1,72 +1,55 @@
-"""Local Mod packages and their metadata, independent of installation scanning."""
+"""Local mods and their metadata, independent of installation scanning."""
 
-from collections.abc import Callable, Generator, Iterator
-from contextlib import AbstractContextManager, contextmanager
-from functools import cached_property
+from contextlib import contextmanager
 from logging import getLogger
 from pathlib import Path
-from typing import Literal
-
-import yaml
+lazy from collections.abc import Callable, Collection, Generator, Iterator
+lazy from types import TracebackType
+lazy from typing import Literal, Self
 
 import berries.filesystem as fs
-from berries.game import content, dialog, everest
+from berries.game import content, dialog
 from berries.game.maps import ModMap
-from berries.types import StrPath
+lazy from berries.types import StrPath
+
+from .manifest import parse_manifest
+lazy from .manifest import Manifest
 
 _LOGGER = getLogger(__name__)
 
-try:
-    from yaml import CBaseLoader as _BaseLoader
-except ImportError:
-    from yaml import BaseLoader as _BaseLoader
-
 COLLAB_ID_FILENAME = 'CollabUtils2CollabID.txt'
-MODS_DIRNAME = 'Mods'
 MANIFEST_FILENAME = 'everest.yaml'
 MANIFEST_FALLBACK_FILENAME = 'everest.yml'
 MANIFEST_FILENAMES = (MANIFEST_FILENAME, MANIFEST_FALLBACK_FILENAME)
-IGNORED_DEPENDENCY_NAMES = frozenset({'Celeste', 'Everest', 'EverestCore'})
-
-
 type CollabIDIssue = Literal['empty', 'multiline']
 
 
 def parse_collab_id(
-    text: str,
-    *,
-    source: Path,
-    on_notice: Callable[[CollabIDIssue], None] | None = None,
+    text: str, *, on_warning: Callable[[CollabIDIssue], None] | None = None
 ) -> str | None:
-    """Trim a BOM-decoded text file with universal newlines, keeping all ID lines."""
+    """Trim BOM-decoded text with universal newlines, keeping all ID lines.
+
+    Empty or multiline IDs trigger on_warning instead of the default log warning.
+    """
     value = text.strip()
     if value and '\n' not in value:
         return value
     issue: CollabIDIssue = 'multiline' if value else 'empty'
-    if on_notice is None:
-        _LOGGER.warning('%s / %s: %s Collab ID', source, COLLAB_ID_FILENAME, issue)
+    if on_warning is None:
+        _LOGGER.warning('%s Collab ID', issue)
     else:
-        on_notice(issue)
+        on_warning(issue)
     return value or None
 
 
-def parse_manifest(text: str) -> everest.Manifest:
-    """Parse Everest metadata without assuming a filename or a package location."""
-    try:
-        parsed = yaml.load(text, Loader=_BaseLoader)
-    except yaml.YAMLError as error:
-        raise ValueError(f'Invalid Everest manifest YAML: {error}') from error
-    return everest.MANIFEST_ADAPTER.validate_python(parsed, by_alias=True, by_name=False)
-
-
-def _find_child(root: fs.FileSystemPath, name: str) -> fs.FileSystemPath | None:
+def _find_child(root: fs.FSPath, name: str) -> fs.FSPath | None:
     if not root.is_dir():
         return None
     path = root.joinpath(name)
     return path if path.is_file() else None
 
 
-def find_manifest(root: fs.FileSystemPath) -> fs.FileSystemPath | None:
+def find_manifest_path(root: fs.FSPath) -> fs.FSPath | None:
     """Everest uses the first matching ZIP member, but prefers .yaml in directories."""
     if isinstance(root, fs.ZipPath):
         for info in root.fs.archive.infolist():
@@ -80,7 +63,7 @@ def find_manifest(root: fs.FileSystemPath) -> fs.FileSystemPath | None:
     return None
 
 
-def find_collab_id(root: fs.FileSystemPath) -> fs.FileSystemPath | None:
+def find_collab_id_path(root: fs.FSPath) -> fs.FSPath | None:
     return _find_child(root, COLLAB_ID_FILENAME)
 
 
@@ -109,41 +92,117 @@ class LocalMod:
     def __hash__(self) -> int:
         return hash(self.path)
 
-    def open_root(self) -> AbstractContextManager[fs.FileSystemPath]:
-        return content.open_root(self.path)
-
-    def read_manifest(self) -> everest.Manifest | None:
-        with self.open_root() as root:
-            if (path := find_manifest(root)) is None:
-                return None
-            try:
-                return parse_manifest(path.read_text(encoding='utf-8-sig'))
-            except ValueError as error:
-                error.add_note(f'While reading {fs.location(path)}.')
-                raise
-
-    def read_collab_id(self) -> str | None:
-        """Return the full trimmed ID, logging a warning for empty or multiline files."""
-        with self.open_root() as root:
-            if (path := find_collab_id(root)) is None:
-                return None
-            return parse_collab_id(path.read_text(encoding='utf-8-sig'), source=self.path)
-
-    def iter_maps(self) -> Iterator[ModMap]:
-        with self.open_root() as root:
-            for path in content.iter_map_files(root):
-                yield ModMap(path, self)
+    def open(self) -> ModReader:
+        """Open the mod immediately. Use the reader with a context or close it explicitly."""
+        return ModReader(self)
 
     @contextmanager
     def _open_dialog_files(self) -> Generator[Iterator[fs.ReadableFile]]:
-        with self.open_root() as root:
-            yield content.iter_dialog_files(root)
+        with self.open() as reader:
+            yield content.iter_dialog_files(reader.root)
 
-    @cached_property
-    def dialogs(self) -> dialog.Catalog:
+    def dialog_catalog(self) -> dialog.Catalog:
+        """Create a lazy catalog that opens its own session on each cache miss."""
         return dialog.Catalog.from_opener(self._open_dialog_files)
 
 
-def is_mod_dependency(name: str) -> bool:
-    """Return whether a manifest dependency belongs in the local Mod graph."""
-    return name not in IGNORED_DEPENDENCY_NAMES
+type _ReadErrorHandler = Callable[[str, Exception], None]
+
+
+class ModReader:
+    """Read one open mod. Consume file iterators before closing the reader."""
+
+    def __init__(self, source: LocalMod) -> None:
+        self._source = source
+        self._fs = content.open_fs(source.path)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        _exc_type: type[BaseException] | None,
+        _exc: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Release the archive owned by this reader, if any."""
+        self._fs.close()
+
+    @property
+    def source(self) -> LocalMod:
+        return self._source
+
+    @property
+    def root(self) -> fs.FSPath:
+        return self._fs.root
+
+    @property
+    def is_archive(self) -> bool:
+        return isinstance(self._fs, fs.ZipFileSystem)
+
+    @staticmethod
+    def _read_text(path: fs.FSPath, on_error: _ReadErrorHandler | None) -> str | None:
+        try:
+            return path.read_text(encoding='utf-8-sig')
+        except (UnicodeDecodeError,) + fs.read_errors(path) as error:
+            if on_error is None:
+                error.add_note(f'While reading {fs.location(path)}.')
+                raise
+            on_error(path.name, error)
+            return None
+
+    def read_manifest(self, *, on_error: _ReadErrorHandler | None = None) -> Manifest | None:
+        """Return raw declarations, or None for absent, empty or skipped files."""
+        path = find_manifest_path(self.root)
+        if path is None or not (text := self._read_text(path, on_error)):
+            return None
+        try:
+            return parse_manifest(text)
+        except ValueError as error:
+            if on_error is None:
+                error.add_note(f'While reading {fs.location(path)}.')
+                raise
+            on_error(path.name, error)
+            return None
+
+    def _log_collab_id_warning(self, issue: CollabIDIssue) -> None:
+        _LOGGER.warning('%s / %s: %s Collab ID', self.source.path, COLLAB_ID_FILENAME, issue)
+
+    def read_collab_id(
+        self,
+        *,
+        on_warning: Callable[[CollabIDIssue], None] | None = None,
+        on_error: _ReadErrorHandler | None = None,
+    ) -> str | None:
+        """Read the full trimmed ID, reporting empty or multiline values."""
+        path = find_collab_id_path(self.root)
+        if path is None or (text := self._read_text(path, on_error)) is None:
+            return None
+        if on_warning is None:
+            on_warning = self._log_collab_id_warning
+        return parse_collab_id(text, on_warning=on_warning)
+
+    def iter_map_files(
+        self, *, on_error: Callable[[OSError], None] | None = None
+    ) -> Iterator[content.ContentPath]:
+        """Discover relative paths without constructing maps or reading layouts."""
+        if on_error is None:
+            return content.iter_map_files(self.root)
+        return content.iter_map_files(self.root, on_error=on_error)
+
+    def iter_maps(self) -> Iterator[ModMap]:
+        for path in self.iter_map_files():
+            yield ModMap(path, self.source)
+
+    def read_dialogs(
+        self,
+        *,
+        languages: Collection[str] | None = None,
+        on_error: Callable[[dialog.DialogReadError], None] | None = None,
+    ) -> dict[str, dialog.Dialog]:
+        """Read raw definitions now for later merging and evaluation."""
+        files = content.iter_dialog_files(self.root, languages=languages, on_error=on_error)
+        return dialog.load_files(files, mode='raw', on_error=on_error)

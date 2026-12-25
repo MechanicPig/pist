@@ -1,10 +1,11 @@
 """Slot locations and format selection, without eager companion loading."""
 
-import os
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
-from typing import ClassVar, Self
+lazy import os
+lazy from collections.abc import Iterator
+lazy from typing import ClassVar, Self
 
 import pytest
 
@@ -20,7 +21,7 @@ from test_support.save_docs import normal_save_xml
 
 
 class TextSave(TextDocIOMixin, ModSave):
-    mod_name: ClassVar[str] = 'Example'
+    module_name: ClassVar[str] = 'Example'
 
     def __init__(self) -> None:
         self.text = ''
@@ -119,7 +120,7 @@ def test_formats_are_opened_independently_and_custom_mods_need_no_new_slot_field
 
 def test_mod_forwards_positional_and_keyword_parser_arguments(tmp_path: Path) -> None:
     class PrefixedSave(TextDocIOMixin, ModSave):
-        mod_name: ClassVar[str] = 'Example'
+        module_name: ClassVar[str] = 'Example'
 
         def __init__(self, prefix: str, /, *, save_type: str) -> None:
             self.prefix = prefix
@@ -145,7 +146,7 @@ def test_mod_forwards_positional_and_keyword_parser_arguments(tmp_path: Path) ->
 
 def test_mod_can_read_a_binary_format_directly(tmp_path: Path) -> None:
     class BinarySave(ModSave):
-        mod_name: ClassVar[str] = 'BinaryExample'
+        module_name: ClassVar[str] = 'BinaryExample'
 
         def __init__(self, value: bytes) -> None:
             self.value = value
@@ -192,11 +193,11 @@ def test_debug_slot_uses_platform_names(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize('name', ('', '.', '..', '../other', 'folder/file', '/absolute', 'a\x00b'))
-def test_mod_names_cannot_escape_the_slot_directory(tmp_path: Path, name: str) -> None:
+def test_module_names_cannot_escape_the_slot_directory(tmp_path: Path, name: str) -> None:
     class InvalidSave(TextSave):
-        mod_name: ClassVar[str] = name
+        module_name: ClassVar[str] = name
 
-    with pytest.raises(ValueError, match='single Mod name'):
+    with pytest.raises(ValueError, match='single module name'):
         SavesDir(tmp_path).slots[0].mod(InvalidSave)
 
 

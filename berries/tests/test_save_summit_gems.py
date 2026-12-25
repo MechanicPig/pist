@@ -1,7 +1,7 @@
 """Persistent gem scope is explicit; current-session collections stay separate."""
 
 from io import StringIO
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 import yaml

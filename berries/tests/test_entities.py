@@ -1,14 +1,13 @@
 import tomllib
-from collections.abc import Callable
-from pathlib import Path
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 import pytest
 import tomlkit
 from pydantic import ValidationError
 
-from berries.entities import config, serialization
-from berries.entities import rules as entity_rules
-from berries.game.map_data import AttrValue
+from berries.entities import config, rules as entity_rules, serialization
+lazy from berries.game.map_data import AttrValue
 
 SHARED_RULES = config.load_default_entity_rules()
 

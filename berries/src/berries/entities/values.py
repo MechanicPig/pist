@@ -1,8 +1,8 @@
 """Type-preserving identity for entity attribute and metadata conditions."""
 
-from collections.abc import Iterable
+lazy from collections.abc import Iterable
 
-from berries.game.map_data import AttrValue
+lazy from berries.game.map_data import AttrValue
 
 type TypedAttrsKey = tuple[tuple[str, type[AttrValue | None], AttrValue | None], ...]
 

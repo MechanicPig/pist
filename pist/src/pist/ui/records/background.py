@@ -2,15 +2,15 @@
 
 import asyncio
 from collections import deque
-from collections.abc import Awaitable, Callable
 from time import perf_counter
+lazy from collections.abc import Awaitable, Callable
 
-from textual.app import App
 from textual.message import Message
-from textual.worker import Worker
+lazy from textual.app import App
+lazy from textual.worker import Worker
 
-from pist.records.models import MapRecord
 from pist.timing import Measurement
+lazy from pist.records.models import MapRecord
 
 
 class RecordSyncChanged(Message):

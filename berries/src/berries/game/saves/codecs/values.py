@@ -1,15 +1,16 @@
 """Shared save value conversions and validation."""
 
-from typing import Annotated
+lazy from typing import Annotated
 
-from annotated_types import Ge, Le
-from pydantic import BeforeValidator, StrictBool, StrictStr, TypeAdapter
+from pydantic import StrictBool, StrictStr, TypeAdapter
+lazy from annotated_types import Ge, Le
+lazy from pydantic import BeforeValidator
 
 from berries.game.duration import TIMER_FRAME, Duration
 from berries.game.saves.errors import BadProgressSave
-from berries.pydantic_types import DecimalInt
+lazy from berries.pydantic_types import DecimalInt
 
-from . import single
+lazy from . import single
 
 MIN_SAVE_TICKS = -(2**63)
 MAX_SAVE_TICKS = 2**63 - 1

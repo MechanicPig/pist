@@ -2,8 +2,9 @@
 
 from codecs import getreader
 from io import BytesIO, StringIO, TextIOWrapper
-from pathlib import Path
-from typing import IO, Self, cast
+from typing import IO, cast
+lazy from pathlib import Path
+lazy from typing import Self
 
 import pytest
 

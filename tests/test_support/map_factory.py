@@ -1,18 +1,13 @@
 """Factories for assembled Level sides in tests."""
 
 from pathlib import Path
-from typing import Literal
+lazy from typing import Literal
 
 from berries.game.content import ContentPath
-from berries.game.levels import (
-    Level,
-    LevelRef,
-    LevelSide,
-    local_sid_for_map_file,
-    parse_mod_name,
-)
+from berries.game.levels import Level, LevelSide, local_sid_for_map_file, parse_mod_name
 from berries.game.maps import ModMap, VanillaMap
-from berries.game.mods import LocalMod
+lazy from berries.game.levels import LevelRef
+lazy from berries.game.mods import LocalMod
 
 
 def make_level_side(

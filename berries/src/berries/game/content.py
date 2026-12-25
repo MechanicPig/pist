@@ -2,19 +2,18 @@
 
 import os
 import stat
-from collections.abc import Callable, Collection, Generator, Iterator, Mapping
-from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
-from functools import cached_property
+from contextlib import contextmanager
 from pathlib import Path, PurePath, PurePosixPath
 from string import ascii_letters
-from typing import Self
-from zipfile import BadZipFile, ZipFile, ZipInfo
+from zipfile import BadZipFile
+lazy from collections.abc import Callable, Collection, Generator, Iterable, Iterator
+lazy from typing import Self
+lazy from zipfile import ZipFile
 
 from pydantic_core import core_schema
 
 import berries.filesystem as fs
-from berries.types import StrPath
+lazy from berries.types import StrPath
 
 from . import dialog
 from .dialog.loader import iter_directory_files
@@ -26,11 +25,10 @@ __all__ = [
     'BadContentEntry',
     'BadZipContentEntry',
     'ContentPath',
-    'ContentZipFile',
-    'ZipMemberIndex',
     'find_exact_child',
     'iter_dialog_files',
     'iter_map_files',
+    'open_fs',
     'open_root',
     'open_zip_root',
     'validate_campaign_dir_path',
@@ -130,82 +128,17 @@ class BadZipContentEntry(BadContentEntry, BadZipFile):
     pass
 
 
-@dataclass(frozen=True)
-class ZipMemberIndex:
-    """Everest member selection and the raw paths omitted from the content tree."""
-
-    invalid_paths: tuple[str, ...]
-    entries: Mapping[str, ZipInfo]
-
-
-class ContentZipFile(ZipFile):
-    """A content archive with Everest member-name selection.
-
-    Inherited getinfo() uses the standard library's own name lookup.
-    """
-
-    def __init__(self, root: StrPath) -> None:
-        try:
-            super().__init__(root)
-        except (BadZipFile, UnicodeDecodeError, NotImplementedError) as error:
-            raise BadZipContentEntry(f'Cannot open ZIP archive {root!r}: {error}') from error
-        self.root = Path(root)
-
-    @cached_property
-    def member_index(self) -> ZipMemberIndex:
-        """Validate and index ZIP members without building directory relationships."""
-        invalid_paths: list[str] = []
-        first_entries: dict[str, ZipInfo] = {}
-        selected_names: dict[str, str] = {}
-        for info in self.infolist():
-            raw = info.orig_filename
-            directory = raw.endswith(('/', '\\'))
-            try:
-                path = normalize_virtual_segment(raw[:-1] if directory else raw)
-            except ValueError:
-                invalid_paths.append(raw)
-                continue
-            if '\0' in path:
-                invalid_paths.append(raw)
-            elif path:
-                first_entries.setdefault(raw, info)
-                selected_names[path + '/' if directory else path] = raw
-        return ZipMemberIndex(
-            invalid_paths=tuple(invalid_paths),
-            entries={key: first_entries[raw] for key, raw in selected_names.items()},
+def _open_zip_fs(archive: StrPath | ZipFile) -> fs.ZipFileSystem:
+    """Use Everest's last registered spelling and its first exact ZIP entry."""
+    try:
+        return fs.ZipFileSystem(
+            archive, keep_last=False, normalize_seps=True, reject_drive_prefix=True
         )
+    except (BadZipFile, UnicodeDecodeError, NotImplementedError) as error:
+        raise BadZipContentEntry(f'Cannot open ZIP archive {archive!r}: {error}') from error
 
 
-class _ContentZipFileSystem(fs.ZipFileSystem):
-    def __init__(self, archive: ContentZipFile) -> None:
-        super().__init__(archive)
-        self._content_archive = archive
-
-    def _load_members(self) -> Mapping[str, ZipInfo]:
-        return self._content_archive.member_index.entries
-
-    def _scan_member(self, name: str) -> ZipInfo | None:
-        archive = self._content_archive
-        if 'member_index' in archive.__dict__:
-            return archive.member_index.entries.get(name)
-
-        # A valid virtual file name can only match original names that differ in separators.
-        try:
-            if normalize_virtual_segment(name) != name:
-                return None
-        except ValueError:
-            return None
-
-        first_entries: dict[str, ZipInfo] = {}
-        selected = None
-        for info in archive.infolist():
-            raw = info.orig_filename
-            if raw == name or ('\\' in raw and raw.replace('\\', '/') == name):
-                selected = first_entries.setdefault(raw, info)
-        return selected
-
-
-def find_exact_child(root: fs.FileSystemPath, name: str) -> fs.FileSystemPath | None:
+def find_exact_child(root: fs.FSPath, name: str) -> fs.FSPath | None:
     """Find a direct child by stored spelling, propagating directory access errors."""
     if not name or '/' in normalize_virtual_segment(name):
         raise ValueError(f'Expected a single content name: {name!r}')
@@ -213,24 +146,28 @@ def find_exact_child(root: fs.FileSystemPath, name: str) -> fs.FileSystemPath | 
 
 
 @contextmanager
-def open_zip_root(path: StrPath | ContentZipFile) -> Generator[fs.ZipPath]:
+def open_zip_root(path: StrPath | ZipFile) -> Generator[fs.ZipPath]:
     """Yield an Everest ZIP root. Borrow a supplied archive."""
-    with nullcontext(path) if isinstance(path, ContentZipFile) else ContentZipFile(path) as archive:
-        yield _ContentZipFileSystem(archive).root
+    with _open_zip_fs(path) as filesystem:
+        yield filesystem.root
 
 
-@contextmanager
-def open_root(path: StrPath) -> Generator[fs.FileSystemPath]:
-    """Yield a native directory or an Everest ZIP root for the duration of the context."""
+def open_fs(path: StrPath) -> fs.FileSystem:
+    """Open a content directory or Everest ZIP now. Use with or close explicitly."""
     source = Path(path)
     mode = source.stat().st_mode
     if stat.S_ISDIR(mode):
-        yield source
-    elif stat.S_ISREG(mode) and source.suffix == '.zip':
-        with open_zip_root(source) as root:
-            yield root
-    else:
-        raise BadContentEntry('Invalid content root, expected a directory or ZIP file.')
+        return fs.DirFileSystem(source)
+    if stat.S_ISREG(mode) and source.suffix == '.zip':
+        return _open_zip_fs(source)
+    raise BadContentEntry('Invalid content root, expected a directory or ZIP file.')
+
+
+@contextmanager
+def open_root(path: StrPath) -> Generator[fs.FSPath]:
+    """Yield a native directory or an Everest ZIP root for the duration of the context."""
+    with open_fs(path) as filesystem:
+        yield filesystem.root
 
 
 def _raise_error(error: OSError) -> None:
@@ -238,7 +175,7 @@ def _raise_error(error: OSError) -> None:
 
 
 def iter_map_files(
-    root: fs.FileSystemPath, *, on_error: Callable[[OSError], None] = _raise_error
+    root: fs.FSPath, *, on_error: Callable[[OSError], None] = _raise_error
 ) -> Iterator[ContentPath]:
     """Walk visible Maps files. A returning error callback skips inaccessible subtrees."""
     try:
@@ -259,29 +196,29 @@ def iter_map_files(
 
 
 def _walk_maps[P: (Path, fs.ZipPath)](
-    root: P, directories: Iterator[tuple[P, list[str], list[str]]]
+    root: P, walk_entries: Iterable[tuple[P, list[str], list[str]]]
 ) -> Iterator[ContentPath]:
-    for directory, dirs, files in directories:
-        dirs[:] = [name for name in dirs if not name.startswith('.')]
-        relative = directory.relative_to(root)
-        for name in files:
-            if not name.startswith('.') and name.endswith('.bin'):
-                yield ContentPath(relative / name)
+    for dirpath, dirnames, filenames in walk_entries:
+        dirnames[:] = [name for name in dirnames if not name.startswith('.')]
+        relative = dirpath.relative_to(root)
+        for filename in filenames:
+            if not filename.startswith('.') and filename.endswith('.bin'):
+                yield ContentPath(relative / filename)
 
 
 def iter_dialog_files(
-    root: fs.FileSystemPath,
+    root: fs.FSPath,
     *,
     languages: Collection[str] | None = None,
     on_error: Callable[[dialog.DialogReadError], None] | None = None,
 ) -> Iterator[fs.ReadableFile]:
     """Yield direct candidates while the caller owns the content root."""
     try:
-        if isinstance(root, fs.ZipPath) and isinstance(root.fs.archive, ContentZipFile):
+        if isinstance(root, fs.ZipPath):
             # The virtual index retains first registration order even when the
             # selected bytes change. ZipPath.iterdir() sorts names instead.
             prefix = (root.at / DIALOG_DIR).as_posix() + '/'
-            for name in root.fs.archive.member_index.entries:
+            for name in root.fs.members:
                 if not name.startswith(prefix):
                     continue
                 child = name[len(prefix) :]

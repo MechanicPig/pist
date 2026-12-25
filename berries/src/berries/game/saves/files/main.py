@@ -1,22 +1,18 @@
 """Main-save text adaptation and Mod-edit history coordination."""
 
 from copy import deepcopy
-from typing import Self
+lazy from typing import Self
 
-from pydantic import ConfigDict
-
-from berries.game.saves.conflicts import CampaignConflictResolver, LevelConflictResolver
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.model_behavior import PrivateAttr
+lazy from berries.game.saves.conflicts import CampaignConflictResolver, LevelConflictResolver
 
 from .xml_file import XmlFile
 
 
 class MainSave(XmlFile, MainSaveData):
     """A complete main-save model with explicit, one-shot text/file I/O."""
-
-    model_config = ConfigDict(extra='forbid', validate_by_name=True)
 
     _mods_baseline: dict[str, object] | None = PrivateAttr(default=None, compare=False)
 

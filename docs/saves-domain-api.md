@@ -30,7 +30,7 @@
 - `saves.progress` 提供 `PersonalBests`、`MapProgress`、`LevelProgress`、`CampaignProgress`、`Session`，members 模块提供受控成员与分区索引。领域值不依赖文件对象、UI 或 Pist，普通进度不自动联动存档累计；对象级 XML/YAML 转换由对应类型的方法封装。
 - 已覆盖集合引用和替换顺序、身份只读、SID 归属、父结构缺失时不创建、领域复制隔离及内部别名保留、进度重置与成员移除的区别、跨根共享子对象，以及视图跟随根或成员替换。身份查询直接按 SID 推导归属并查表，不重建全量索引；批量遍历单次消费。
 - Ender's Blender 的六类初见／上次保存统计、名称和颜色通过 `RoomStats` 及普通字典访问。加载时转换全部已建模统计，结构或数值无效在加载时报错。可转换但缺少关联字段的记录可读取修复，写出检查必要关联；已知别名解码为独立领域值，未知字段按 error／warn 策略处理。
-- 文件通过一次性 `read()`／`write()` 加载和保存。`SaveSlot` 是位置句柄，`SavesDir.slots` 提供含空位的有限只读序列、可选空位过滤及调试槽位入口；Mod 文件由 `ModSave.mod_name` 定位。主文件／备份默认严格检查，宽松加载不豁免后续写出校验。
+- 文件通过一次性 `read()`／`write()` 加载和保存。`SaveSlot` 是位置句柄，`SavesDir.slots` 提供含空位的有限只读序列、可选空位过滤及调试槽位入口；Mod 文件由 `ModSave.module_name` 定位。主文件／备份默认严格检查，宽松加载不豁免后续写出校验。
 - Collab 的 `sessions` 集合、速度莓 PB、大厅门／彩虹莓／传送台集合及已学技巧通过普通领域对象访问。保留会话首次访问 `.value` 时解析，原始 XML 作为不可变输入，已解析会话可以直接编辑。另提供速度莓提示状态、大厅访问位置及地图显示开关；未知字段默认报错，显式 warn 则警告并丢弃。
 - 主文件和 Everest 备份支持完整已知字段、原版数字 ID 和草莓累计差额。LevelProgress.maps 表达 A/B/C 位置，main.vanilla 与 main.mods.campaigns 分别提供原版及 Mod 进度，活动／回收区各有索引。未知 XML 遵循 error／warn 策略，不再承诺 QName、注释、PI 或 CDATA 保真。
 - 已实现当前会话双分支协调、整个 Mod 快照的显式恢复，以及 `correct_map_progress()` 的累计差额预检和更新。跨存档 `move_map_progress/move_level_progress/move_campaign_progress` 已提供显式覆盖／叠加、诗句选择、累计联动、参与对象重叠检查和可选 Blender 联动；测试覆盖正常转移、拒绝前两端不变和持有引用的行为。
@@ -102,7 +102,7 @@ Campaign 的 `unlocked_levels` 对应 `UnlockedAreas`，不能一律视为非负
 | 存档目录 | `SavesDir` | 通过 slots 访问有限只读序列，普通迭代包含空位 |
 | 槽位 | `SaveSlot` | 编号与文件位置，不是已加载文件组 |
 | 单文件 | `MainSave`、`ModBackupSave`、`ModSave` 的具体格式 | 编解码、内存对象和显式文件访问的生命周期 |
-| 某个 Mod 的文件 | `ModSave` | 子类声明对应的 `mod_name` |
+| 某个 Mod 的文件 | `ModSave` | 子类声明对应的 `module_name` |
 | 主存档 | `MainSave` | 原版、Mod 进度、全局累计及主文件字段 |
 | Everest 备份 | `ModBackupSave` | 平台配套备份，不是某个 Mod 的 `ModSave` |
 | Mod 进度投影 | `ModsProgressView`，只读绑定的成员 `mods` | 编辑根模型实际持有的活动／回收地图集和会话 |
@@ -241,7 +241,7 @@ assert text_buffer.getvalue() == after
 
 `MainSave()` 初始化完整的 11 个原版空章节，每章含三个空 side。主文件写出时，`vanilla.levels` 必须恰好按 `VANILLA_SIDS` 顺序包含全部原版章节；缺失、重排、额外 SID 或保留的未知原版 AreaStats 均拒绝写出，需调用方显式修复。不会在写出时自动补项、重排或丢弃未知记录。数字 ID 是原版编码边界根据确定的 SID／位置派生的协议字段：包括新建或替换的 Level，都输出正确的 `ID`；无 SID 的原版章节不因此补写 SID。此约束不改变通用 CampaignProgress 或 Mod 地图集的增删语义。
 
-`SaveSlot(saves_dir, number)` 只保存编号和 Saves 目录位置；`main(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`backup(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`mod(SaveType, /, *args, **kwargs)` 一次性加载具体格式，不持有文件会话。ModSave 子类以 `ClassVar[str]` 声明 `mod_name`。`mod()` 定位文件后将额外参数转发给该类型的 `read()`。槽位入口根据具体格式的 `read()` 检查必选参数、参数类型和关键字，并推导具体返回类型。使用通用读取适配时，路径的参数由 `frombytes()` 推导，普通文本格式的默认 `frombytes()` 再沿用 `fromstring()` 的参数。见[自定义 Mod 存档示例](berries-usage.md#查询和编辑存档)。读取不存在的文件抛出 FileNotFoundError，其他 I/O 异常保持原生分类；内容错误保留来源信息，消歧回调异常原样传播。
+`SaveSlot(saves_dir, number)` 只保存编号和 Saves 目录位置；`main(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`backup(*, strict=True, on_campaign_conflict=None, on_level_conflict=None)`、`mod(SaveType, /, *args, **kwargs)` 一次性加载具体格式，不持有文件会话。ModSave 子类以 `ClassVar[str]` 声明 `module_name`。`mod()` 定位文件后将额外参数转发给该类型的 `read()`。槽位入口根据具体格式的 `read()` 检查必选参数、参数类型和关键字，并推导具体返回类型。使用通用读取适配时，路径的参数由 `frombytes()` 推导，普通文本格式的默认 `frombytes()` 再沿用 `fromstring()` 的参数。见[自定义 Mod 存档示例](berries-usage.md#查询和编辑存档)。读取不存在的文件抛出 FileNotFoundError，其他 I/O 异常保持原生分类；内容错误保留来源信息，消歧回调异常原样传播。
 
 `SavesDir` 是目录对象，普通构造器直接接受 Saves 目录，`from_game_dir()` 按游戏路径和 `EVEREST_SAVEPATH` 定位；只读 `path` 返回目录路径。容器协议属于只读 `slots: SaveSlots` 视图，而不是目录自身：长度为 `max(3, 最高普通编号 + 1)`，整数下标是编号而非压缩后的列表位置，拒绝负数和越界；`slots[...]` 访问不参与普通长度和迭代的 debug 编号 -1。切片按标准规则归一化边界，返回位置元组；`iter(filter_empty=False, reverse=False)` 可独立选择过滤空位和反向遍历，`__iter__()` 与 `__reversed__()` 共用该实现，每次遍历确定一次缓存范围。范围长度在首次使用时扫描并缓存，随后长度与整数下标查询不枚举目录；调用 `slots.invalidate_cache()` 仅清除缓存，不立即扫描，可重复调用；下次访问范围时重新发现，扫描失败直接抛错且不缓存失败结果。已持有视图在重新发现后观察新范围；文件存在性及内容不缓存，过滤空位仍查询当前文件，但只遍历缓存范围。不存在的目录仍显示三个空位置，权限或无效目录错误不隐藏。视图不支持赋值、插入、删除或文件写出。
 
@@ -264,22 +264,22 @@ MainSave().write(save_slot_path(slot.saves_dir, slot.number))
 
 ### 独立 Mod 会话文件组
 
-Everest 默认将各 Mod 的当前会话写到 `<编号>-modsession-<Mod名>.celeste`，debug 使用 `debug-modsession-<Mod名>.celeste`；它们属于整个活动会话，不按 SID 再分组。文件可能是文本或 binary，只需作为原始文件处理，不为 CommunalHelper 等 Mod 另建 Session 模型。Mod 覆写 Everest 读写方法并使用自定义位置的文件不在默认约定范围内。
+Everest 默认按[模块名](domain-concepts.md#mod-与模块)保存各模块的当前会话。普通槽位使用 `<编号>-modsession-<模块名>.celeste`，调试槽位使用 `debug-modsession-<模块名>.celeste`。模块名取自 `Metadata.Name`，同一 Mod 中的多个模块可以各有会话文件。这些文件属于整个活动会话，不按 SID 再分组。文件可能是文本或二进制数据，只需作为原始文件处理，无需为 CommunalHelper 等模块另建 Session 模型。模块覆写 Everest 读写方法并使用自定义位置的文件不在默认约定范围内。
 
 ```python
 class SaveSlot:
     def mod_session_paths(self) -> dict[str, Path]: ...
 
 
-def mod_session_path(saves_dir: Path, number: int, mod_name: str) -> Path: ...
+def mod_session_path(saves_dir: Path, number: int, module_name: str) -> Path: ...
 def copy_mod_sessions(source: SaveSlot, target: SaveSlot) -> None: ...
 def move_mod_sessions(source: SaveSlot, target: SaveSlot) -> None: ...
 def clear_mod_sessions(slot: SaveSlot) -> None: ...
 ```
 
-上述函数可从 `berries.game.saves` 导入，具体文件协调实现位于 `saves.mod_sessions`，不混入纯内存的 `saves.operations`。`mod_session_paths()` 每次扫描当前目录，按文件名顺序返回新字典，key 是原始 Mod 名称，value 是实际文件 Path；不读取内容，不要求主文件存在，不递归扫描，也不收集其他编号、临时文件或 `.bak` 等备份后缀。同名目录不当作文件，符号链接按文件条目保留，具体复制／移动行为沿用原生 API；缺失目录、权限等错误直接传播，不伪装为空组。文件名匹配采用宿主 Path 的大小写规则，Mod 名称不做 casefold。`mod_session_path()` 只定位默认文件，不读取或创建文件，Mod 名称须为单个宿主路径组件。
+上述函数可从 `berries.game.saves` 导入，具体文件协调实现位于 `saves.mod_sessions`，不混入纯内存的 `saves.operations`。`mod_session_paths()` 每次扫描当前目录，按文件名顺序返回新字典，key 是原始模块名，value 是实际文件 Path；不读取内容，不要求主文件存在，不递归扫描，也不收集其他编号、临时文件或 `.bak` 等备份后缀。同名目录不当作文件，符号链接按文件条目保留，具体复制／移动行为沿用原生 API；缺失目录、权限等错误直接传播，不伪装为空组。文件名匹配采用宿主 Path 的大小写规则，模块名不做 casefold。`mod_session_path()` 只定位默认文件，不读取或创建文件，模块名须为单个宿主路径组件。
 
-copy 先用 `shutil.copyfile` 将内容写入同一目标目录下的临时文件，再替换目标条目，避免改写已有符号链接或硬链接指向的文件。move 使用 `shutil.move`，需要回退为复制时同样先准备临时文件，保留原生回退的元数据复制语义。两者按来源文件顺序逐项处理，随后删除目标独有的旧组文件，避免来源没有的 Mod 被错误恢复成目标旧会话；来源存在但组为空表示清空目标组，来源目录不存在则报错。需要时创建目标目录；同一物理目录的同编号转移拒绝，不能以目录别名对自身转移。clear 只逐项 unlink 所选组，不清空整个 Saves 目录，不递归删除，不改主文件、持久 modsave、Everest 备份或 Collab 文件。
+copy 先用 `shutil.copyfile` 将内容写入同一目标目录下的临时文件，再替换目标条目，避免改写已有符号链接或硬链接指向的文件。move 使用 `Path.replace()` 直接替换目标条目，仅在跨文件系统时复制内容、元数据或符号链接到临时位置，替换目标成功后再删除来源。两者按来源文件顺序逐项处理，随后删除目标独有的旧组文件，避免来源没有的 Mod 被错误恢复成目标旧会话；来源存在但组为空表示清空目标组，来源目录不存在则报错。需要时创建目标目录；同一物理目录的同编号转移拒绝，不能以目录别名对自身转移。clear 只逐项 unlink 所选组，不清空整个 Saves 目录，不递归删除，不改主文件、持久 modsave、Everest 备份或 Collab 文件。
 
 这些是立即生效的普通文件操作，不自动判断本次迁移是否选中了活动会话；调用方必须在修改内存进度前记下会话身份，只有对应活动会话被复制／移动或丢弃时才调用。来源不存在的某个 Mod 文件保持缺失，让 Everest 按该 Mod 的默认行为初始化；Collab 保留会话中的附带载荷由进度操作协调，不能用这组当前会话文件代替。任何一步失败直接抛出原生异常，已完成的复制／移动／删除不回滚、不重试、不自动备份；原组和目标可能处于部分完成状态，也不保证多次文件操作与主文档写出的一致性。
 
@@ -581,7 +581,7 @@ Everest 的 `LevelSetRecycleBin` 保存当前安装环境中已不存在的整�
 
 ## 5. 进度集合 API
 
-CampaignMembers、LevelMembers 和 LevelIndex 是组合 KeyedDict 的领域 Mapping，不继承其可绕行的写入方法。按 key 迭代，成员判断针对 key；get 支持 default，keys／values／items 返回活视图。add 覆盖、adddefault 保留、replace 要求存在；update、del、pop、popitem、clear 同样经过协调。索引通过 SID 找到所属集合，并返回集合持有的 Level 实例。
+CampaignMembers、LevelMembers 和 LevelIndex 是组合 KeyedDict 的领域 Mapping，不继承其可绕行的写入方法。按 key 迭代，成员判断针对 key；get 支持 default，keys／values／items 返回活视图。add 覆盖、adddefault 保留、replace 要求存在；update、del、pop、popitem、clear 同样经过协调。索引通过 SID 找到所属集合，并返回集合持有的 Level 实例。主存档的 `save.flat_levels.mods` 与 `save.mods.flat_levels` 是同一个 Mod 视图，整体替换 Mod 进度后仍可使用先前取得的视图。
 
 ```python
 campaign = save.mods.campaigns['Pack']
@@ -706,7 +706,7 @@ class LazySession:
 
 
 class CollabUtils2Save(YamlFile, ModSave):
-    mod_name = 'CollabUtils2'
+    module_name = 'CollabUtils2'
 
     sessions: KeyedDict[str, LazySession]
     mod_sessions: dict[str, dict[str, str]]
@@ -777,7 +777,7 @@ session.room = 'room-12'
 session.time_played = Duration.from_seconds(180)
 session.deaths = 42
 session.room_deaths = 0
-collab.write(mod_save_path(slot.saves_dir, slot.number, CollabUtils2Save.mod_name))
+collab.write(mod_save_path(slot.saves_dir, slot.number, CollabUtils2Save.module_name))
 ```
 
 这段补录只修改保留会话，不暗中调整地图、全局累计或 Blender 统计；主文件当前会话通过 `main.session` 使用相同字段。未知实体／会话标志和收集品恢复不能从录像估计量自动推导。
@@ -786,7 +786,7 @@ collab.write(mod_save_path(slot.saves_dir, slot.number, CollabUtils2Save.mod_nam
 
 ```python
 class EndersBlenderSave(YamlFile, ModSave):
-    mod_name = 'EndersBlender'
+    module_name = 'EndersBlender'
 
     first_clear: dict[str, RoomStats]
     last_saved: dict[str, RoomStats]
@@ -925,7 +925,7 @@ time_delta, death_delta = correct_map_progress(
 stats.room_times[room] = old_room_time + time_delta
 stats.room_deaths[room] = old_room_deaths + death_delta
 save.write(save_slot_path(slot.saves_dir, slot.number))
-blender.write(mod_save_path(slot.saves_dir, slot.number, EndersBlenderSave.mod_name))
+blender.write(mod_save_path(slot.saves_dir, slot.number, EndersBlenderSave.module_name))
 ```
 
 这只是明确业务前提下的组合用法，不表示校正 Map 总量总能得到正确的房间统计。只知道 Map 总量、无法分配到房间时不修改 Blender；希望改上次保存数据时选择 `last_saved`。崩溃时 Blender 也可能未及时保存，不能拿它的现有记录冒充崩溃前状态。RTA、收集品、房间顺序及会话数据均不从时间／死亡差值推导；录像估计和补录数值由用户提供，不实现视频分析工作流。
@@ -1202,10 +1202,10 @@ move_campaign_progress(
 source.write(save_slot_path(saves.slots[2].saves_dir, saves.slots[2].number))
 target.write(save_slot_path(saves.slots[6].saves_dir, saves.slots[6].number))
 source_blender.write(
-    mod_save_path(saves.slots[2].saves_dir, saves.slots[2].number, EndersBlenderSave.mod_name)
+    mod_save_path(saves.slots[2].saves_dir, saves.slots[2].number, EndersBlenderSave.module_name)
 )
 target_blender.write(
-    mod_save_path(saves.slots[6].saves_dir, saves.slots[6].number, EndersBlenderSave.mod_name)
+    mod_save_path(saves.slots[6].saves_dir, saves.slots[6].number, EndersBlenderSave.module_name)
 )
 ```
 

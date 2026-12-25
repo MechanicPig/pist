@@ -1,11 +1,10 @@
 """Shared duration format grammar and rendering, independent of time arithmetic."""
 
 from dataclasses import dataclass
-from fractions import Fraction
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
+lazy from fractions import Fraction
 
-if TYPE_CHECKING:
-    from .duration import Duration
+lazy from .duration import Duration
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +40,7 @@ def format_duration(value: Duration, spec: str) -> str:
     return format_seconds(value.total_seconds, parse_spec(spec))
 
 
-def format_seconds(seconds: Fraction, tokens: tuple[Token, ...]) -> str:
+def format_seconds(seconds: Fraction, tokens: Iterable[Token]) -> str:
     """Render already validated tokens for an exact signed number of seconds."""
     output: list[str] = []
     needs_sign = seconds < 0
@@ -53,7 +52,7 @@ def format_seconds(seconds: Fraction, tokens: tuple[Token, ...]) -> str:
     return ''.join(output)
 
 
-def _render(seconds: Fraction, tokens: tuple[Token, ...]) -> list[_Part]:
+def _render(seconds: Fraction, tokens: Iterable[Token]) -> list[_Part]:
     parts: list[_Part] = []
     for token in tokens:
         if isinstance(token, str):

@@ -6,15 +6,15 @@ from io import StringIO
 import pytest
 from lxml import etree
 
-from berries.game.saves.conflicts import CampaignConflictContext, LevelConflictContext
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress.campaign import CampaignProgress
-from berries.game.saves.progress.level import LevelProgress
 from test_support.save_docs import normal_save_xml
+lazy from berries.game.saves.conflicts import CampaignConflictContext, LevelConflictContext
+lazy from berries.game.saves.progress.level import LevelProgress
 
 
 @pytest.mark.parametrize('save_type,root', ((MainSave, 'SaveData'), (ModBackupSave, 'ModSaveData')))

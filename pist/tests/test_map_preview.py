@@ -1,30 +1,30 @@
 import asyncio
 import json
 from fractions import Fraction
-from pathlib import Path
 from threading import Barrier
 from typing import cast
 from urllib.parse import urlsplit
+lazy from pathlib import Path
 
 import pytest
-from aiohttp import ClientResponse, ClientSession
+from aiohttp import ClientSession
 from collex import CaseFoldDict
+lazy from aiohttp import ClientResponse
 
 from berries.entities.config import (
     load_default_entity_rules,
 )
-from berries.entities.rules import EntityRules
 from berries.game.content import ContentPath
 from berries.game.duration import Duration
-from berries.game.levels import Level, LevelSide, MapKey
-from berries.game.map_data import MapDecodeObserver
-from berries.game.maps import Map, ModMap, VanillaMap
+from berries.game.levels import Level, LevelSide
+from berries.game.map_data import MapData, MapElement
+from berries.game.maps import ModMap, VanillaMap
 from berries.game.mods import LocalMod
 from berries.game.saves.rooms import RoomStats
-from berries.map_entrances import MapEntranceRules, MapEntranceSource
+from berries.map_entrances import MapEntranceSource
 from berries.map_layout import MapEntrance, MapLayout, MapPreviewEntity, MapRespawn, MapRoom
 from berries.map_preview.session import PreviewAssets
-from pist.entity_stats import load_entity_stat_rules
+from pist.entity_stats import EntityStatRules, load_entity_stat_rules, map_entity_stats
 from pist.map_preview import MapPreview, MapPreviewMode
 from pist.routes.models import MapRoute
 from pist.routes.store import RouteStore
@@ -32,6 +32,11 @@ from test_support.browser import load_browser_modules
 from test_support.map_factory import make_level_side
 from test_support.preview import preview_client, preview_request, preview_url
 from test_support.saves import make_first_clear_lookup
+lazy from berries.entities.rules import EntityRules
+lazy from berries.game.levels import MapKey
+lazy from berries.game.map_data import MapDecodeObserver
+lazy from berries.game.maps import Map
+lazy from berries.map_entrances import MapEntranceRules
 
 
 @pytest.mark.parametrize('seeded', (False, True))
@@ -57,7 +62,7 @@ def test_preview_observes_updates_to_supplied_dialog_and_audit_mappings(seeded: 
 
 @pytest.mark.parametrize(
     ('translation', 'expected'),
-    [(None, 'Ascensia_many Maps_the Outskirts_welcome'), ('', '')],
+    [(None, '{Ascensia_manyMaps_theOutskirts_welcome}'), ('', '')],
 )
 def test_chapter_panel_trigger_preserves_an_explicitly_empty_title(
     translation: str | None, expected: str
@@ -597,12 +602,13 @@ def test_map_preview_persists_entity_exclusions_with_the_route(tmp_path: Path) -
         )
         assert (await state.text()) is not None
         data = cast(dict[str, list[dict[str, object]]], json.loads(await state.text()))
+        assert (await state.json())['excludedEntities'] == ['seed']
         return data['rooms'][0]['entities']
 
     entities = asyncio.run(check())
     route = local_data.load(map_info.as_posix())
 
-    assert entities == [{'x': 4, 'y': 4, 'kind': 'seed', 'key': 'seed', 'excluded': True}]
+    assert entities == [{'x': 4, 'y': 4, 'kind': 'seed', 'key': 'seed'}]
     assert route is not None
     assert route.excluded_entities == frozenset({'seed'})
 
@@ -649,15 +655,70 @@ def test_map_preview_state_exposes_collectible_summary_inputs() -> None:
 
     response = asyncio.run(preview_request(preview, 'GET', 'state'))
 
-    assert asyncio.run(response.text()) is not None
-    entities = json.loads(asyncio.run(response.text()))['rooms'][0]['entities']
-    assert entities[0]['summary'] == {
-        'kind': 'heart',
-        'stat': 'select',
-        'label': '水晶之心',
-        'value': '通关收集',
-    }
-    assert entities[1]['excluded'] is True
+    state = asyncio.run(response.json())
+    assert state['statistics'] == [
+        {
+            'aggregation': 'select',
+            'label': '水晶之心',
+            'absentValue': '无',
+            'entries': [{'key': 'end', 'value': '通关收集'}, {'key': 'extra', 'value': '额外收集'}],
+        }
+    ]
+    assert state['excludedEntities'] == ['extra']
+
+
+def test_preview_statistics_include_unplaced_and_unkeyed_entities_for_each_rule() -> None:
+    rules = load_default_entity_rules()
+    berry = load_entity_stat_rules(rules).stats['strawberry']
+    stats = EntityStatRules(
+        stats={'strawberry': berry, 'also': berry.model_copy(update={'field': '其他统计'})}
+    )
+    entities = MapElement(
+        'entities',
+        {},
+        (
+            MapElement('strawberry', {'x': 8, 'y': 8}, ()),
+            MapElement('strawberry', {'id': 2}, ()),
+            MapElement('unknown', {'id': 3}, ()),
+        ),
+    )
+    room = MapElement('level', {'name': 'start'}, (entities,))
+    data = MapData('Pack/Map', MapElement('Map', {}, (MapElement('levels', {}, (room,)),)))
+    layout = MapLayout.from_bin_map(data, entity_rules=rules)
+    route = MapRoute(
+        map_file='Maps/Pack/Map.bin',
+        rooms=('start', 'removed'),
+        room_counts={'removed': 3},
+        excluded_entities=frozenset({'start:2', 'removed:1'}),
+    )
+    preview = MapPreview(
+        ContentPath(route.map_file),
+        layout,
+        title='Map',
+        saved_route=route,
+        classification_rules=rules,
+        statistic_rules=stats,
+    )
+    response = asyncio.run(preview_request(preview, 'GET', 'state'))
+    state = asyncio.run(response.json())
+    assert len(state['rooms'][0]['entities']) == 1
+    assert state['selected'] == ['start']
+    assert state['missingRooms'] == ['removed']
+    assert state['missingExclusions'] == ['removed:1']
+    assert state['excludedEntities'] == ['start:2']
+    assert route.for_rooms(layout.room_names).room_count == 1
+    assert route.room_count == 4
+    expected = map_entity_stats(data, entity_rules=rules, stat_rules=stats)
+    assert expected.counts == {'strawberry': 2, 'also': 2}
+    assert [s['entries'] for s in state['statistics']] == [[{}, {'key': 'start:2'}]] * 2
+    saved = asyncio.run(
+        preview_request(
+            preview, 'POST', 'save', {'rooms': ['start'], 'excludedEntities': ['start:2']}
+        )
+    )
+    assert saved.status == 200
+    refreshed = asyncio.run(preview_request(preview, 'GET', 'state'))
+    assert (asyncio.run(refreshed.json()))['missingRooms'] == []
 
 
 def test_read_only_map_preview_marks_audited_entities_without_exposing_routes() -> None:

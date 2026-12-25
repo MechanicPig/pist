@@ -1,9 +1,9 @@
 """Explicit handling of fields outside a supported save schema."""
 
 import warnings
-from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+lazy from collections.abc import Generator
 
 _warn_unknown = ContextVar('warn_unknown', default=False)
 

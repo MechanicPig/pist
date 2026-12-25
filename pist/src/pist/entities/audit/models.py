@@ -2,17 +2,16 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+lazy from typing import Literal
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, BaseModel, Field
 
-from berries.entities.rules import (
+lazy from berries.entities.rules import (
     EntityRule,
     EntityRuleLayer,
 )
-from berries.entities.values import TypedAttrsKey
-from berries.game.map_data import AttrValue
-from berries.models import ExternalModel, FrozenModel
+lazy from berries.entities.values import TypedAttrsKey
+lazy from berries.game.map_data import AttrValue
 
 LOCATION_ATTR_NAMES = frozenset({'id', 'x', 'y', 'width', 'height', 'originX', 'originY'})
 META_ATTR_PREFIX = '@meta.'
@@ -68,7 +67,7 @@ class ObservationStatus(StrEnum):
     CONFLICT = 'conflict'
 
 
-class AuditSource(ExternalModel):
+class AuditSource(BaseModel):
     """The package source of one scanned entity occurrence."""
 
     scope: Literal['vanilla', 'mod']
@@ -80,7 +79,7 @@ class AuditSource(ExternalModel):
     meta: dict[str, AttrValue] = Field(default_factory=dict)
 
 
-class AuditOccurrence(ExternalModel):
+class AuditOccurrence(BaseModel):
     """One raw entity occurrence emitted by the maintenance scan."""
 
     source: AuditSource
@@ -89,20 +88,20 @@ class AuditOccurrence(ExternalModel):
     attrs: dict[str, AttrValue]
 
 
-class AuditGroup(ExternalModel):
+class AuditGroup(BaseModel):
     """The scan's grouped occurrences for one entity ID."""
 
     entity_name: str
     occurrences: tuple[AuditOccurrence, ...]
 
 
-class AuditReport(ExternalModel):
+class AuditReport(BaseModel):
     """The only report fields that the knowledge importer needs."""
 
     entities: tuple[AuditGroup, ...] = Field(validation_alias=AliasChoices('entities', 'unmatched'))
 
 
-class VariantKey(FrozenModel):
+class VariantKey(BaseModel, frozen=True, extra='forbid'):
     """The normalized storage representation of one audited entity variant."""
 
     attrs: dict[str, AttrValue]

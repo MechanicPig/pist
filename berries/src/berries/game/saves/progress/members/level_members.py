@@ -1,23 +1,22 @@
 """Campaign-owned chapter collections."""
 
 import operator as op
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Mapping
+from contextlib import contextmanager
 from copy import deepcopy
-from typing import TYPE_CHECKING, Self, overload
+from typing import overload
 from weakref import WeakSet
+lazy from collections.abc import Callable, Collection, Generator, Iterable, Iterator
+lazy from typing import Self
 
 from collex import KeyedOrderedDict
 
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 from berries.game.vanilla import VANILLA_SIDS
+lazy from berries.game.saves.progress.views import AnyCampaignProgress
 
-from ._level_index_state import LevelIndexState
-
-if TYPE_CHECKING:
-    from berries.game.saves.progress.views import AnyCampaignProgress
-
-    from ._level_index_state import IndexDelta
+lazy from ._level_index_state import IndexDelta, LevelIndexState
 
 type _Member = LevelProgress
 
@@ -74,15 +73,6 @@ class LevelMembers(Mapping[str, _Member]):
         """Check all retained members before a structural installation or write."""
         for value in self.values():
             self.validate_member(value)
-
-    def _prepare_replacement(
-        self, owner: AnyCampaignProgress, replacement: LevelMembers
-    ) -> list[tuple[LevelIndexState, IndexDelta]]:
-        """Validate replacement membership and preflight all related indexes."""
-        if replacement.name != owner.name:
-            raise ValueError(f'Level members must belong to {owner.name!r}.')
-        replacement.validate_ownership()
-        return [(state, state.prepare_rebind(owner, replacement)) for state in self._states]
 
     @property
     def name(self) -> str:
@@ -197,3 +187,18 @@ class LevelMembers(Mapping[str, _Member]):
         memo[id(self)] = result
         result._data = deepcopy(self._data, memo)  # noqa: SLF001
         return result
+
+
+@contextmanager
+def replacing_levels(*changes: tuple[AnyCampaignProgress, LevelMembers]) -> Generator[None]:
+    """Check all owners and indexes before rebinding any campaign's levels."""
+    updates: list[tuple[LevelIndexState, IndexDelta]] = []
+    for owner, replacement in changes:
+        if replacement.name != owner.name:
+            raise ValueError(f'Level members must belong to {owner.name!r}.')
+        replacement.validate_ownership()
+        for state in owner.levels._states:  # noqa: SLF001
+            updates.append((state, state.prepare_rebind(owner, replacement)))
+    yield
+    for state, delta in updates:
+        state.install_delta(delta)

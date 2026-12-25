@@ -1,10 +1,10 @@
 """Encode BinaryPacker nodes and extend a map's string table."""
 
-from collections.abc import Sequence
 from itertools import groupby
 from struct import pack
+lazy from collections.abc import Sequence
 
-from berries.game.map_data.model import AttrValue, MapData, MapElement
+lazy from berries.game.map_data.model import AttrValue, MapData, MapElement
 
 from .reader import (
     BIN_HEADER,

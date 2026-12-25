@@ -1,24 +1,24 @@
 """Configurable classification rules for map entities."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Self
+lazy from collections.abc import Iterable, Mapping
+lazy from typing import Self
 
 from pydantic import (
+    BaseModel,
     Field,
     field_validator,
     model_validator,
 )
 
-from berries.game.map_data import AttrValue
-from berries.models import FrozenModel
-from berries.pydantic_types import NonEmptyStr
+lazy from berries.game.map_data import AttrValue
+lazy from berries.pydantic_types import NonEmptyStr
 
 from .values import typed_attrs_key
 
 
-class EntityKind(FrozenModel):
+class EntityKind(BaseModel, frozen=True, extra='forbid'):
     """One entity kind in the shared classification tree."""
 
     label: str
@@ -72,7 +72,7 @@ class EntityRuleConditions:
         return len(self.when) + len(self.meta) + len(self.missing) + len(self.missing_meta)
 
 
-class EntityRule(FrozenModel):
+class EntityRule(BaseModel, frozen=True, extra='forbid'):
     """One ordered entity rule whose optional kind is its terminal outcome."""
 
     kind: str | None = None
@@ -118,7 +118,7 @@ class EntityRule(FrozenModel):
         )
 
 
-class EntityRulesForId(FrozenModel):
+class EntityRulesForId(BaseModel, frozen=True, extra='forbid'):
     """Ordered classification rules for one exact entity ID."""
 
     rules: tuple[EntityRule, ...]
@@ -154,13 +154,13 @@ class EntityRuleConflict:
     local_kind: str | None
 
 
-class EntityKindLayer(FrozenModel):
+class EntityKindLayer(BaseModel, frozen=True, extra='forbid'):
     """The category tree stored in ``kinds.toml``."""
 
     kinds: dict[str, EntityKind] = Field(default_factory=dict)
 
 
-class EntityRuleLayer(FrozenModel):
+class EntityRuleLayer(BaseModel, frozen=True, extra='forbid'):
     """One shared or local entity-rule TOML layer."""
 
     entities: dict[str, EntityRulesForId] = Field(default_factory=dict)
@@ -212,7 +212,7 @@ class EntityRuleLayer(FrozenModel):
         return EntityRuleLayer(entities=entities)
 
 
-class EntityRules(FrozenModel):
+class EntityRules(BaseModel, frozen=True, extra='forbid'):
     """Validated entity kinds and rules ready for classification."""
 
     kinds: dict[str, EntityKind] = Field(default_factory=dict)
@@ -452,7 +452,7 @@ def _renamed_entity_rules(
     }
 
 
-def _specific_rules_first(rules: tuple[EntityRule, ...]) -> tuple[EntityRule, ...]:
+def _specific_rules_first(rules: Iterable[EntityRule]) -> tuple[EntityRule, ...]:
     """Keep specific conditions before defaults, regardless of write order."""
     return tuple(sorted(rules, key=_rule_specificity, reverse=True))
 

@@ -1,12 +1,13 @@
 """Bounded startup and cleanup for loopback preview integration tests."""
 
 import asyncio
-from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Protocol
 from unittest.mock import patch
+lazy from collections.abc import AsyncGenerator, Sequence
 
-from aiohttp import ClientResponse, ClientSession
+from aiohttp import ClientSession
+lazy from aiohttp import ClientResponse
 
 
 class BrowserPreview(Protocol):
@@ -40,7 +41,7 @@ async def preview_request(
 
 @asynccontextmanager
 async def preview_url[T](
-    task: asyncio.Task[T], urls: list[str], *, timeout: float = 5
+    task: asyncio.Task[T], urls: Sequence[str], *, timeout: float = 5
 ) -> AsyncGenerator[str]:
     """Yield the opened URL, propagating startup errors and always stopping the task."""
     try:

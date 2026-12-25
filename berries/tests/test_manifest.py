@@ -1,16 +1,66 @@
 import json
 
 import pytest
-import yaml
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from berries.game.everest import MANIFEST_ADAPTER, Dependency, ModMetadata, Version
+from berries.game.mods.manifest import (
+    Manifest,
+    ManifestVersion,
+    ModuleMeta,
+    ModuleSpec,
+    parse_manifest,
+)
+from berries.game.version import Version
+
+
+@pytest.mark.parametrize(
+    ('raw', 'numbers'),
+    [
+        ('01.020-dev-build', (1, 20, -1, -1)),
+        ('1.2.03', (1, 2, 3, -1)),
+        ('1.2.3.2147483647', (1, 2, 3, 2147483647)),
+    ],
+)
+def test_manifest_version_preserves_text_and_instances(
+    raw: str, numbers: tuple[int, int, int, int]
+) -> None:
+    version = Version(raw)
+    assert version.as_tuple() == numbers
+    dependency = ModuleSpec(name='Helper', version=version)
+    assert dependency.version is version
+    assert dependency.model_dump()['version'] == raw
+    restored = ModuleSpec.model_validate_json(dependency.model_dump_json())
+    assert restored == dependency
+    assert restored.version is not None and restored.version.text == raw
+
+
+def test_manifest_equality_uses_numeric_versions_but_preserves_spelling() -> None:
+    preview = ModuleSpec(name='Helper', version=Version('01.02-preview'))
+    release = ModuleSpec(name='Helper', version=Version(1, 2))
+    assert preview == release
+    assert hash(preview) == hash(release)
+    assert preview.model_dump()['version'] == '01.02-preview'
+    assert release.model_dump()['version'] == '1.2'
+
+
+def test_manifest_version_schema_and_validation_use_strings() -> None:
+    adapter = TypeAdapter(ManifestVersion)
+    assert adapter.json_schema(mode='validation')['type'] == 'string'
+    assert adapter.json_schema(mode='serialization')['type'] == 'string'
+    for value in (1.2, b'1.2', {'raw': '1.2', 'numbers': [1, 2, -1, -1]}):
+        with pytest.raises(ValidationError, match='must be a version string'):
+            adapter.validate_python(value)
+
+
+@pytest.mark.parametrize('value', [1, '1.x'])
+def test_manifest_preserves_version_value_errors(value: int | str) -> None:
+    with pytest.raises(ValidationError, match='two to four'):
+        ModuleSpec.model_validate({'Name': 'Helper', 'Version': value})
 
 
 def test_manifest_boundary_builds_hashable_values_without_changing_json_shape() -> None:
-    manifest = MANIFEST_ADAPTER.validate_python(
-        yaml.load(
-            """
+    manifest = parse_manifest(
+        """
 - Name: Example
   Version: 1.2.3
   Dependencies:
@@ -21,30 +71,27 @@ def test_manifest_boundary_builds_hashable_values_without_changing_json_shape() 
       Version: 2.0
   DLL: bin/Example.dll
   FutureField: retained-by-external-protocol
-""",
-            Loader=yaml.BaseLoader,
-        )
+"""
     )
     metadata = manifest[0]
     assert isinstance(metadata.dependencies, tuple)
     assert isinstance(metadata.optional_dependencies, tuple)
-    assert metadata.dependencies == (Dependency(name='Required', version=Version.parse('1.0')),)
-    assert metadata.optional_dependencies == (
-        Dependency(name='Optional', version=Version.parse('2.0')),
-    )
-    encoded = MANIFEST_ADAPTER.dump_json(manifest)
+    assert metadata.dependencies == (ModuleSpec(name='Required', version=Version('1.0')),)
+    assert metadata.optional_dependencies == (ModuleSpec(name='Optional', version=Version('2.0')),)
+    adapter = TypeAdapter(Manifest)
+    encoded = adapter.dump_json(manifest)
     assert json.loads(encoded)[0]['dependencies'] == [{'name': 'Required', 'version': '1.0'}]
-    restored = MANIFEST_ADAPTER.validate_json(encoded)[0]
+    restored = adapter.validate_json(encoded)[0]
     assert restored == metadata
     assert hash(restored) == hash(metadata)
     assert {metadata: 'owner'}[restored] == 'owner'
 
 
 def test_manifest_models_reject_field_mutation_including_nested_dependencies() -> None:
-    metadata = ModMetadata(
+    metadata = ModuleMeta(
         name='Example',
-        dependencies=(Dependency(name='Required'),),
-        optional_dependencies=(Dependency(name='Optional'),),
+        dependencies=(ModuleSpec(name='Required'),),
+        optional_dependencies=(ModuleSpec(name='Optional'),),
     )
     for target, field, value in (
         (metadata, 'name', 'Changed'),
@@ -60,15 +107,15 @@ def test_manifest_models_reject_field_mutation_including_nested_dependencies() -
 def test_manifest_does_not_borrow_mutable_dependency_input_lists() -> None:
     required = [{'name': 'Required'}]
     optional = [{'name': 'Optional'}]
-    metadata = ModMetadata.model_validate(
+    metadata = ModuleMeta.model_validate(
         {'name': 'Example', 'dependencies': required, 'optional_dependencies': optional}
     )
     required[0]['name'] = 'Changed'
     optional.clear()
-    assert metadata.dependencies == (Dependency(name='Required'),)
-    assert metadata.optional_dependencies == (Dependency(name='Optional'),)
-    changed = ModMetadata(name='Example', dependencies=(Dependency(name='Other'),))
+    assert metadata.dependencies == (ModuleSpec(name='Required'),)
+    assert metadata.optional_dependencies == (ModuleSpec(name='Optional'),)
+    changed = ModuleMeta(name='Example', dependencies=(ModuleSpec(name='Other'),))
     assert len({metadata: 'first', changed: 'second'}) == 2
-    empty = ModMetadata(name='Example')
+    empty = ModuleMeta(name='Example')
     assert empty.dependencies == empty.optional_dependencies == ()
-    assert {empty: 'empty'}[ModMetadata(name='Example')] == 'empty'
+    assert {empty: 'empty'}[ModuleMeta(name='Example')] == 'empty'

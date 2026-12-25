@@ -3,15 +3,15 @@
 import sqlite3
 from copy import deepcopy
 
-from berries.pydantic_types import JsonObject
-from pist.records.store import RecordStore
 from pist.smartsheet.models import (
     FieldsResult,
     MainSheetSnapshot,
-    RecordWrite,
     SmartSheetField,
     SmartSheetRecord,
 )
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.records.store import RecordStore
+lazy from pist.smartsheet.models import RecordWrite
 
 
 def observed_sheet_rows(store: RecordStore, record_id: int) -> list[sqlite3.Row]:

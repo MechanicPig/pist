@@ -1,10 +1,10 @@
 import warnings
-from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import cast
 from zipfile import BadZipFile, ZipFile
+lazy from collections.abc import Generator, Iterator
 
 import pytest
 

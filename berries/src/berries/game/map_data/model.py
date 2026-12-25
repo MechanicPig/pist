@@ -1,11 +1,11 @@
 """The in-memory map tree and its document-level entry points."""
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Self
+lazy from collections.abc import Callable, Iterator, Mapping, Sequence
+lazy from typing import Self
 
 from berries.file_io import read_binary, write_binary
-from berries.types import BinaryFile
+lazy from berries.types import BinaryFile
 
 type NumericAttrValue = int | float
 type AttrValue = bool | NumericAttrValue | str

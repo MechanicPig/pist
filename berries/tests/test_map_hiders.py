@@ -1,6 +1,6 @@
 """Tests for data-declared helper-Mod map hiding rules."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 

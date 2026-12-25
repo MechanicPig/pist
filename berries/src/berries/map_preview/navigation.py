@@ -1,31 +1,29 @@
 """Map entry resolution and page history, independent of application overlays."""
 
 import asyncio
-from collections.abc import Callable, Mapping
+lazy from collections.abc import Callable, Mapping
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from berries import map_layout
-from berries.entities.rules import EntityRules
-from berries.game.levels import Level, LevelRef, LevelSide
-from berries.game.localizer import LocalizedDialogs, Localizer
-from berries.game.map_data import AttrValue, MapDecodeObserver
-from berries.game.map_data.binary import (
-    MapStringDecodeWarning,
-    map_string_warnings,
-)
-from berries.game.maps import Map
-from berries.map_entrances import MapEntranceRules
-from berries.models import FrozenModel, StrictModel
+from berries.game.localizer import Localizer
+from berries.game.map_data.binary import map_string_warnings
+lazy from berries.entities.rules import EntityRules
+lazy from berries.game.levels import Level, LevelRef, LevelSide
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from berries.game.map_data import AttrValue, MapDecodeObserver
+lazy from berries.game.map_data.binary import MapStringDecodeWarning
+lazy from berries.game.maps import Map
+lazy from berries.map_entrances import MapEntranceRules
 
 
-class OpenMapReq(StrictModel):
+class OpenMapReq(BaseModel, strict=True, extra='forbid'):
     """Internal browser request; JSON fields may change with the bundled client."""
 
     target_sid: str = Field(alias='targetSid')
 
 
-class EntranceResp(FrozenModel):
+class EntranceResp(BaseModel, frozen=True, extra='forbid'):
     """Internal browser entrance representation, not a domain result contract."""
 
     room: str
@@ -97,11 +95,6 @@ class PreviewNavigation[Page]:
     def home(self) -> None:
         self._index = 0
 
-    def level_title(self, level: Level) -> str:
-        """Choose a preview title for a known level."""
-        name = self.localizer.level_name(level)
-        return self.localizer.level_fallback(level) if name is None else name
-
     def entrances(self, layout: map_layout.MapLayout) -> tuple[EntranceResp, ...]:
         """Adapt domain entrances to the bundled browser's internal JSON schema."""
         return tuple(
@@ -113,7 +106,7 @@ class PreviewNavigation[Page]:
                 width=item.width,
                 height=item.height,
                 target_title=(
-                    self.level_title(target[0])
+                    self.localizer.level_name(target[0], fallback=True)
                     if (target := self.maps.get(item.target_sid)) is not None
                     else item.target_sid
                 ),

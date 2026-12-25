@@ -1,10 +1,10 @@
 """Local directory filesystems."""
 
 from pathlib import Path
-from types import TracebackType
-from typing import Self
+lazy from types import TracebackType
+lazy from typing import Self
 
-from berries.types import StrPath
+lazy from berries.types import StrPath
 
 
 class DirFileSystem:

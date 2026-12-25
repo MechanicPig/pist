@@ -1,16 +1,16 @@
 """Prepare persistent gem edits without inventing current-session collections."""
 
-from collections.abc import Mapping
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+lazy from collections.abc import Mapping, Set as AbstractSet
 
-from berries.game.levels import LevelSide, MapKey
+from berries.game.levels import LevelSide
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.xml import summit_gems as gems_codec
 from berries.game.saves.errors import ProgressConflictError
-from berries.game.saves.files.communal_helper import CommunalHelperSave
-from berries.game.saves.files.main import MainSave
 from berries.game.saves.progress.level import campaign_name
+lazy from berries.game.levels import MapKey
+lazy from berries.game.saves.files.communal_helper import CommunalHelperSave
+lazy from berries.game.saves.files.main import MainSave
 
 type CustomSummitGemIDs = Mapping[MapKey, AbstractSet[str]]
 
@@ -42,7 +42,7 @@ class PreparedGems:
             self.communal.summit_gems = self.custom
 
 
-def _selected(keys: set[MapKey], ids: CustomSummitGemIDs | None) -> set[str]:
+def _selected(keys: AbstractSet[MapKey], ids: CustomSummitGemIDs | None) -> set[str]:
     return values_codec.STRING_SET_ADAPTER.validate_python(
         set() if ids is None else {value for key in keys for value in ids.get(key, ())}
     )
@@ -61,7 +61,7 @@ def _custom_values(
 
 def is_empty(
     save: MainSave,
-    keys: set[MapKey],
+    keys: AbstractSet[MapKey],
     *,
     ids: CustomSummitGemIDs | None,
     communal: CommunalHelperSave | None,
@@ -76,7 +76,7 @@ def is_empty(
 
 def prepare_clear(
     save: MainSave,
-    keys: set[MapKey],
+    keys: AbstractSet[MapKey],
     *,
     ids: CustomSummitGemIDs | None,
     communal: CommunalHelperSave | None,
@@ -96,8 +96,8 @@ def prepare_clear(
 def prepare_target(
     source: MainSave,
     target: MainSave,
-    source_keys: set[MapKey],
-    target_keys: set[MapKey],
+    source_keys: AbstractSet[MapKey],
+    target_keys: AbstractSet[MapKey],
     *,
     ids: CustomSummitGemIDs | None,
     source_communal: CommunalHelperSave | None,

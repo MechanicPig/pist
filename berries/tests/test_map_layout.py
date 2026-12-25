@@ -1,5 +1,5 @@
-from pathlib import Path
 from struct import pack
+lazy from pathlib import Path
 
 import pytest
 

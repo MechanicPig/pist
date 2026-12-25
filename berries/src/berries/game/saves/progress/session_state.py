@@ -1,12 +1,13 @@
 """Structured inventory, audio and counters used by sessions."""
 
-from typing import Annotated
+lazy from typing import Annotated
 
 from pydantic import Field
 
-from berries.game.saves.codecs.values import SaveBool, SaveCount, SaveInt
-from berries.game.saves.codecs.xml.fields import XmlFiniteSingle, XmlText
-from berries.game.saves.codecs.xml.model import Xml, XmlModel
+from berries.game.saves.codecs.xml.model import XmlModel
+lazy from berries.game.saves.codecs.values import SaveBool, SaveCount, SaveInt
+lazy from berries.game.saves.codecs.xml.fields import XmlFiniteSingle, XmlText
+lazy from berries.game.saves.codecs.xml.model import Xml
 
 
 class PlayerInventory(XmlModel, elements=True):

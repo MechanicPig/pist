@@ -143,15 +143,19 @@ wheels = [
 
 [[package]]
 name = "berries"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "berries" }
 dependencies = [
     { name = "aiohttp" },
     { name = "annotated-types" },
     { name = "collex" },
+    { name = "cyclopts" },
+    { name = "dncil" },
+    { name = "dnfile" },
     { name = "gmpy2" },
     { name = "lxml" },
     { name = "nographs" },
+    { name = "pefile" },
     { name = "platformdirs" },
     { name = "pydantic" },
     { name = "pydantic-core" },
@@ -165,10 +169,14 @@ dependencies = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.11.0" },
     { name = "annotated-types", specifier = ">=0.7.0" },
-    { name = "collex", specifier = ">=0.3.0,<0.4", index = "https://pypi.org/simple" },
+    { name = "collex", specifier = ">=0.5.0,<0.6", index = "https://pypi.org/simple" },
+    { name = "cyclopts", specifier = ">=5.9.0,<6" },
+    { name = "dncil", specifier = ">=1.0.2" },
+    { name = "dnfile", specifier = ">=0.18.0" },
     { name = "gmpy2", specifier = ">=2.3.2" },
     { name = "lxml", specifier = ">=6.1.3" },
     { name = "nographs", specifier = ">=3.4.4,<4" },
+    { name = "pefile", specifier = ">=2024.8.26" },
     { name = "platformdirs", specifier = ">=4.11.7" },
     { name = "pydantic", specifier = ">=2.14.0" },
     { name = "pydantic-core", specifier = ">=2.41.0" },
@@ -205,15 +213,20 @@ wheels = [
 
 [[package]]
 name = "collex"
-version = "0.3.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/13/87/7701db5ee4b83156d5ea82cba9686b3242c9dffc5e29bbd5cde6bab36a63/collex-0.3.0.tar.gz", hash = "sha256:8ed57a0518e76ebaa7896f419abe490547262ac8ed8c5a6996e153e10a0bae48", size = 114097, upload-time = "2026-12-03T10:57:44.965Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/71/1e/49b5e2dc6d43991bc4f670c0c545a98f0ed2f80df848e55ecdcd70ac876b/collex-0.5.0.tar.gz", hash = "sha256:e69d87917ece36fc14e89a0340b85e26057ffaf3bad71f2192b793a13288bd2f", size = 123833, upload-time = "2026-12-25T08:33:53.243Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b8/55/3c72017428fb6de55a8275974e920710f5e272e4e24b8bf6972509e9f7fb/collex-0.3.0-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:235c6eef754811b770eb9b597fa2b501ea299920bc95a43b9bb451883f116628", size = 105489, upload-time = "2026-12-03T10:57:38.617Z" },
-    { url = "https://files.pythonhosted.org/packages/55/db/fc1951ed608b92c08bffdf0ec46ba5ffc3124349981834a62a8f328a9b79/collex-0.3.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:6d7f539acde325f02e02ea9112f0901bb229a5318516ea99b6c8c8b097a2bbac", size = 106342, upload-time = "2026-12-03T10:57:39.922Z" },
-    { url = "https://files.pythonhosted.org/packages/29/8d/79e54b1228daf14016cdfca229d659861c49e3af0c6c9114f5c48411664b/collex-0.3.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:324cab9e1a5bb5b4547ec482f068b8e53bee4ba56162fec09ca8f486122e1277", size = 335619, upload-time = "2026-12-03T10:57:41.137Z" },
-    { url = "https://files.pythonhosted.org/packages/f5/e2/867a62f4c11fae52303809ed026a11ee66ba2ea02d2708c48f06adf6d51c/collex-0.3.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:041501ee389bd6f00e1f83dec3abe7c92a80fd401811cb541864139c4cb52e0f", size = 328645, upload-time = "2026-12-03T10:57:42.49Z" },
-    { url = "https://files.pythonhosted.org/packages/8f/ac/70582a3e3475854326ae5f4ad9c0649f724a0e590e0805c20f57e8b9d769/collex-0.3.0-cp315-cp315-win_amd64.whl", hash = "sha256:f64187a987d8e3866596301f62fcd7a928ab86bd69ac8f7897cd42dc5a9c798b", size = 109236, upload-time = "2026-12-03T10:57:43.771Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/61/77bc52204cfe22cf71f659aec97d63f17ffc9de78b9d46389f87c8000937/collex-0.5.0-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:8dd287bad10230aed80807013ea088f749b43d67292ba2908684349e305a3d57", size = 112241, upload-time = "2026-12-25T08:33:41.619Z" },
+    { url = "https://files.pythonhosted.org/packages/86/be/e143f39fe575cda5397f628ac74c6f5aacf6c174d6fb6557d9e3772649da/collex-0.5.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:3a72977bd4cc729d992bd25665fcdf2108a970e416feb1bc0051f4ae4039ea9a", size = 113173, upload-time = "2026-12-25T08:33:42.832Z" },
+    { url = "https://files.pythonhosted.org/packages/29/3f/431dd91c3718ad5a976c8c22b4dff52c51b7a749f10d5270ae55187e1123/collex-0.5.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4a9bc26b2688cc40d64b72339bf82d51408f1fd01694ada28266f4b793d83a0f", size = 366905, upload-time = "2026-12-25T08:33:43.823Z" },
+    { url = "https://files.pythonhosted.org/packages/51/b2/9950b0a3db5df2d2d29201bf0d8918cbda22d334fb90a199c4e060870a8c/collex-0.5.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a6e3750529dbbdb5e7a4e754019f7b33f1ba2fa14ff39822181c499f9521f1e8", size = 359665, upload-time = "2026-12-25T08:33:45.122Z" },
+    { url = "https://files.pythonhosted.org/packages/76/c3/2c29f7d7b0e6670faf85fbd67a24807a223f6da08867a761d17454bcba00/collex-0.5.0-cp315-cp315-win_amd64.whl", hash = "sha256:d1c9c7950510685cac5959e4450f357da4f3a83244c143d62e1ae73857a4b448", size = 116676, upload-time = "2026-12-25T08:33:46.486Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/a5/4009fd0bb26a53b7bbf20cf90f8b1018e792afecbc8ea7b0c02730a81d01/collex-0.5.0-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:9a96007186f62b847c7660928bfab0ef00aeded51295056ed55bf8404511a944", size = 116587, upload-time = "2026-12-25T08:33:47.545Z" },
+    { url = "https://files.pythonhosted.org/packages/20/fd/f12bf0a67f7c5ba3561986f571beaf2fa9035a5c363c1fcd69eee999daa4/collex-0.5.0-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:be4231e8b1dbce1fb5c82262d804a5df055cbe4101dae97b71e10f4723ede558", size = 118027, upload-time = "2026-12-25T08:33:48.643Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/bc/ab675c88eca0fdade00819e2f092460b212cc2e8f9a35c4025c75947fde2/collex-0.5.0-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a03da06bdb70f303e7d7a2fe929d0a8c97bab55b9ed40c7f452ca619ad4187c7", size = 452781, upload-time = "2026-12-25T08:33:49.704Z" },
+    { url = "https://files.pythonhosted.org/packages/99/62/75d6a5d8b8be68a5243c5c7d4e820a06fae9a224e35fedc740989b4fe15b/collex-0.5.0-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:8948a83a1b17bfc1d79df10d22d5819bdeb435582c65913ad4bf14969a73efae", size = 440571, upload-time = "2026-12-25T08:33:51.008Z" },
+    { url = "https://files.pythonhosted.org/packages/68/27/b57844366f5967331ae8016c141fa8e31f5b57a60c5d4e84982a6fadc53d/collex-0.5.0-cp315-cp315t-win_amd64.whl", hash = "sha256:4f128aa037f8f44644b0cb05632f9a2468c20e0f426676501c3b7dc56b00e49a", size = 121051, upload-time = "2026-12-25T08:33:52.126Z" },
 ]
 
 [[package]]
@@ -265,6 +278,51 @@ source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
 sdist = { url = "https://mirrors.aliyun.com/pypi/packages/c8/8b/dc32df939ab541fca6ee8964d26aa231dbe231cdc2b2713228161441ba9c/cssselect-1.6.0.tar.gz", hash = "sha256:8c83a7139e97b93aa5ebdc0f46e785f7056a08a8bf201e597a6a2629d7eb11db" }
 wheels = [
     { url = "https://mirrors.aliyun.com/pypi/packages/08/ae/f24b3aac56ba91a29c9d3a31c07a9ad4e9eb500e5d212742bb6d348edaef/cssselect-1.6.0-py3-none-any.whl", hash = "sha256:6df6eab9b264c0f2092a6e386b33610e1684a25e27925ecebe25e3d97cbf3525" },
+]
+
+[[package]]
+name = "cyclopts"
+version = "5.9.0"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+dependencies = [
+    { name = "attrs" },
+    { name = "docstring-parser" },
+    { name = "rich" },
+    { name = "rich-rst" },
+]
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/de/37/37aea79f1beb9ad69f780b5f088d81b5bcfd3f3deb55269e67adb3e0c0cc/cyclopts-5.9.0.tar.gz", hash = "sha256:b356fb0133ed7a26286135b7799d4e0328bb141ce185059cbe64d773d07190a6" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/a2/0e/75ecb4581c45adcec138a5a7e34e39f71c400e002d0d2af01ba25aa77838/cyclopts-5.9.0-py3-none-any.whl", hash = "sha256:93ffd06566f431fa1bb2b7f1f67f2cc9177b3f41878aa03c857696324acf0a3f" },
+]
+
+[[package]]
+name = "dncil"
+version = "1.0.2"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/53/79/498fc2e7e7e132bb7930a28cd075f3b3e77de3b4be5f38a9340a866f9802/dncil-1.0.2.tar.gz", hash = "sha256:1557675c2d1351d3260509881cff0383309f81cda4944ed2c3f5cc352953aa15" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/5b/2d/f6e3fa0832ce1d934a851757058235c9ec5741cff0129cfcf205a9359489/dncil-1.0.2-py3-none-any.whl", hash = "sha256:69d389e9b850fa9afa2e37ca252b01476379991eee88fd33ab76f924d36dd68d" },
+]
+
+[[package]]
+name = "dnfile"
+version = "0.18.0"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+dependencies = [
+    { name = "pefile" },
+]
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/01/c3/89dbe3a48dfa303060d59b74b97b8401cc70b9b4d4c24982202861fd82e9/dnfile-0.18.0.tar.gz", hash = "sha256:24eec63d65535b702236001e648bbf2fa139d1a7bea191fdca17c3be337eb4db" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/39/ad/4f945155a78800cea02cb258bc0b7704c43cf94f50f75c808f0618694153/dnfile-0.18.0-py3-none-any.whl", hash = "sha256:7579fe2d6bb1d854aa154929c309fbf34e70b622053a043a51d42f079fad1772" },
+]
+
+[[package]]
+name = "docstring-parser"
+version = "0.18.0"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b" },
 ]
 
 [[package]]
@@ -591,12 +649,22 @@ wheels = [
 ]
 
 [[package]]
+name = "pefile"
+version = "2024.8.26"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/03/4f/2750f7f6f025a1507cd3b7218691671eecfd0bbebebe8b39aa0fe1d360b8/pefile-2024.8.26.tar.gz", hash = "sha256:3ff6c5d8b43e8c37bb6e6dd5085658d658a7a0bdcd20b6a07b1fcfc1c4e9d632" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/54/16/12b82f791c7f50ddec566873d5bdd245baa1491bac11d15ffb98aecc8f8b/pefile-2024.8.26-py3-none-any.whl", hash = "sha256:76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f" },
+]
+
+[[package]]
 name = "pist"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "pist" }
 dependencies = [
     { name = "aiohttp" },
     { name = "berries" },
+    { name = "cyclopts" },
     { name = "keyring" },
     { name = "platformdirs" },
     { name = "pydantic" },
@@ -609,6 +677,7 @@ dependencies = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.11.0" },
     { name = "berries", editable = "berries" },
+    { name = "cyclopts", specifier = ">=5.9.0,<6" },
     { name = "keyring", specifier = ">=25.6.0" },
     { name = "platformdirs", specifier = ">=4.11.7" },
     { name = "pydantic", specifier = ">=2.14.0" },
@@ -906,6 +975,19 @@ dependencies = [
 sdist = { url = "https://mirrors.aliyun.com/pypi/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36" }
 wheels = [
     { url = "https://mirrors.aliyun.com/pypi/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb" },
+]
+
+[[package]]
+name = "rich-rst"
+version = "2.2.0"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+dependencies = [
+    { name = "pygments" },
+    { name = "rich" },
+]
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/cf/0e/faf7c7e36630561e3e9611730c47510cd972dd5fde8f95941ff78f76accd/rich_rst-2.2.0.tar.gz", hash = "sha256:b1e6a67f8f694a6f36035624bf73e2b1a0a4be13edaf3ba5e654d9758b61073a" }
+wheels = [
+    { url = "https://mirrors.aliyun.com/pypi/packages/d1/4e/716b42bf066e180c1235783b46f095a5d871d05dca7006d2295aac29c491/rich_rst-2.2.0-py3-none-any.whl", hash = "sha256:1ea1c43813dc4a8d86475fce27ffb74e0ada3d4656c9f8130ba2a59868055fe9" },
 ]
 
 [[package]]

@@ -1,11 +1,16 @@
 """Live SID views over save progress."""
 
-from collections.abc import Iterable, Iterator, Mapping
-from typing import Self, overload
+from collections.abc import Mapping
+from contextlib import contextmanager
+from typing import overload
+lazy from collections.abc import Generator, Iterable, Iterator
+lazy from typing import Self
 
 from berries.game.saves.progress.level import LevelProgress, campaign_name
+lazy from berries.game.saves.progress.views import VanillaProgressView
 
 from ._level_index_state import CombinedLevelIndexState, LevelIndexState
+lazy from .campaign_members import CampaignMembers
 
 _MISSING = sentinel('_MISSING')
 
@@ -13,8 +18,15 @@ _MISSING = sentinel('_MISSING')
 class LevelIndex(Mapping[str, LevelProgress]):
     """A live SID view obtained from a save root."""
 
-    def __init__(self, state: LevelIndexState) -> None:
-        self._state = state
+    def __init__(
+        self, campaigns: CampaignMembers, *, vanilla: VanillaProgressView | None = None
+    ) -> None:
+        """Index one Mod partition, optionally checking conflicts with vanilla levels."""
+        self._state = (
+            LevelIndexState(campaigns)
+            if vanilla is None
+            else CombinedLevelIndexState(campaigns, vanilla)
+        )
 
     def __len__(self) -> int:
         return len(self._state.data)
@@ -92,9 +104,16 @@ class LevelIndex(Mapping[str, LevelProgress]):
 class CombinedLevelIndex(LevelIndex):
     """Present vanilla levels before the active Mod index."""
 
-    def __init__(self, state: CombinedLevelIndexState) -> None:
-        super().__init__(state)
-        self._vanilla = state.vanilla
+    def __init__(self, campaigns: CampaignMembers, vanilla: VanillaProgressView) -> None:
+        self._vanilla = vanilla
+        self._mods = LevelIndex(campaigns, vanilla=vanilla)
+        # Both views must observe the same registrations, including after a root rebind.
+        self._state = self._mods._state  # noqa: SLF001
+
+    @property
+    def mods(self) -> LevelIndex:
+        """The stable Mod-only view sharing this index's SID checks and insertion order."""
+        return self._mods
 
     def __len__(self) -> int:
         return len(self._vanilla.levels) + super().__len__()
@@ -134,3 +153,15 @@ class CombinedLevelIndex(LevelIndex):
     def clear(self) -> None:
         self._vanilla.levels.clear()
         super().clear()
+
+
+@contextmanager
+def replacing_campaigns(*changes: tuple[LevelIndex, CampaignMembers]) -> Generator[None]:
+    """Preflight every partition before the root swaps its campaign bindings."""
+    for _, campaigns in changes:
+        campaigns.validate_ownership()
+    bindings = ((view._state, campaigns) for view, campaigns in changes)  # noqa: SLF001
+    prepared = [(state, campaigns, state.prepare(campaigns)) for state, campaigns in bindings]
+    yield
+    for state, campaigns, index in prepared:
+        state.install(campaigns, index)

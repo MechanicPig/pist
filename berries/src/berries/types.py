@@ -1,7 +1,7 @@
 """Shared type aliases for paths and file objects."""
 
-import os
-from typing import IO
+lazy import os
+lazy from typing import IO
 
 type StrPath = str | os.PathLike[str]
 type TextFile = StrPath | IO[str]

@@ -2,12 +2,13 @@
 
 from copy import copy, deepcopy
 from inspect import signature
-from typing import Annotated
+lazy from typing import Annotated
 
 import pytest
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import Field, ValidationError
 
-from berries.model_behavior import FieldModel, FieldOptions, PrivateAttr
+from berries.model_behavior import FieldModel, PrivateAttr
+lazy from berries.model_behavior import FieldOptions
 
 
 class _Derived:
@@ -147,8 +148,8 @@ def test_generic_origins_follow_pydantic_equality() -> None:
 
 
 def test_extra_values_still_participate_in_equality_and_copy() -> None:
-    class Example(_Example):
-        model_config = ConfigDict(extra='allow')
+    class Example(_Example, extra='allow'):
+        pass
 
     old = Example.model_validate({'Values': [], 'extra': [1]})
     new = Example.model_validate({'Values': [], 'extra': [1], 'label': 'other'})
@@ -179,8 +180,7 @@ def test_deepcopy_preserves_shared_references_and_cycles() -> None:
 
 
 def test_frozen_model_hash_matches_comparison_fields() -> None:
-    class Frozen(FieldModel):
-        model_config = ConfigDict(frozen=True)
+    class Frozen(FieldModel, frozen=True):
         value: int
         noise: Annotated[int, FieldOptions(compare=False)] = 0
 
@@ -191,8 +191,7 @@ def test_frozen_model_hash_matches_comparison_fields() -> None:
 
 
 def test_explicit_hash_is_not_replaced() -> None:
-    class Frozen(FieldModel):
-        model_config = ConfigDict(frozen=True)
+    class Frozen(FieldModel, frozen=True):
         value: Annotated[int, FieldOptions(compare=False)] = 0
 
         def __hash__(self) -> int:
@@ -201,8 +200,7 @@ def test_explicit_hash_is_not_replaced() -> None:
     assert hash(Frozen()) == 42
 
 
-class _Aliased(FieldModel):
-    model_config = ConfigDict(extra='forbid')
+class _Aliased(FieldModel, extra='forbid'):
     name: str = 'example'
     _values: list[int] = PrivateAttr(alias='values', default_factory=list)
     _cache: int = PrivateAttr(default=0, compare=False, copy=False)

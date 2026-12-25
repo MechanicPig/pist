@@ -35,6 +35,7 @@
   - [ ] 用真实地图验证 `MapData` 的 BIN 往返，检查房间与节点顺序、未知属性、缺失与显式默认值，并按 binary32 精度比较浮点值。
   - [ ] 用真实地图验证 `BinMapFile` 的局部写回，只改一个房间内某个实体的属性，重读后核对变更范围并确认未编辑房间的原字节一致。
 - [x] 提供保留格式的 Dialog 文档编辑、定义与引用的语义改名，以及跨来源合并后的展示文本读取。见 [Dialog 原文编辑](berries-usage.md#编辑-dialog-原文)。
+- [x] 接入 collex 0.5.0 的 `CaseFoldMapping[str]`，统一 Dialog 引用解析、批量改名的替换表和 `LocalizedDialogs` 中的只读输入。保留可变编辑目标与冻结快照的具体类型，验证自定义只读映射、大小写折叠和类型推断。
 - [x] 记录地图元数据的存储位置、面别作用域、覆盖顺序及缺失值语义。见 [Everest 地图元数据](map-metadata.md)。
 - [ ] 支持读取图集 `.meta` 和纹理 `.data`，按名称定位并提取纹理，保留裁剪区域和绘制偏移。
 - [ ] 设计适合 Git 管理的目录式文本地图。用根 YAML 保存元数据和房间编排，由相对路径定位 `rooms/` 下的房间文件，默认用文件名作为房名。文本和 BIN 共用 `MapData`，支持语义往返。
@@ -66,6 +67,7 @@
 
 ## 后续评估与低优先级事项
 
+- [ ] 最低支持版本升级到 Python 3.16 后，全库审查 `x if x is not None else default` 和 `x or default` 等回退写法。仅在 `None` 时需要回退的地方改用 [PEP 824](https://peps.python.org/pep-0824/) 的 `??`，如 Mod 扫描中的 `filename in (temp_blacklist ?? ())`。验证 `0`、`False`、空字符串和空容器的预期行为。
 - [ ] 下一次升级 Pyright 时，确认正式版已包含 `frozendict` 构造签名的修复，清理 `dialog_keys`、`dialog.loader`、`campaigns` 和 `mods` 中为这项误报添加的 `# pyright: ignore[reportCallIssue]`。用新版原装存根跑全量 Pyright，本地修补过的存根会掩盖这类 CI 错误。见 [Pyright #11742](https://github.com/microsoft/pyright/issues/11742)。
 - [ ] 集中审查 Berries 和 Pist 的静态类型契约与运行时校验。移除只重复类型注解、对实际运行契约没有作用的检查，并保留外部输入校验、数据不变量及有意保证的异常行为。沿用 `berries/tests/typechecking/` 与 pytest 分开的组织方式，盘点公开 API，补齐合法与非法参数、重载和返回类型推断、泛型及解析参数转发的静态回归，纳入现有 Pyright 检查。运行时测试继续覆盖实际行为与错误处理。见[静态类型回归约定](testing.md#静态类型回归)。
 - [x] 按值比较、哈希、字段冻结与继承需求审查 dataclass。对照地图浏览、地图解码、存档和 Dialog 编辑中的累计创建数、峰值存活数、内存与类创建成本，按实例用途调整 `slots`。

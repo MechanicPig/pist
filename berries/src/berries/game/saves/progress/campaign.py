@@ -1,26 +1,26 @@
 """Ordered campaign progress and campaign collections."""
 
-from collections.abc import Iterable
-from typing import TYPE_CHECKING, Self
+lazy from collections.abc import Iterable
+lazy from typing import Self
 
 from lxml import etree
 
-from berries.game.saves.codecs.xml import campaign as campaign_codec
-from berries.game.saves.codecs.xml import schema
-from berries.game.saves.codecs.xml import tree as xml_tree
-from berries.game.saves.codecs.xml import vanilla as vanilla_codec
+from berries.game.saves.codecs.xml import (
+    campaign as campaign_codec,
+    schema,
+    tree as xml_tree,
+    vanilla as vanilla_codec,
+)
 from berries.game.saves.errors import (
     BadProgressSave,
     UnresolvedLevelIdentityError,
     UnsupportedProgressError,
 )
 from berries.game.saves.partition import ProgressPartition
+lazy from berries.game.saves.conflicts import LevelConflictResolver
 
 from .level import LevelProgress, UnresolvedLevelProgress, campaign_name
-from .members.level_members import LevelMembers
-
-if TYPE_CHECKING:
-    from berries.game.saves.conflicts import LevelConflictResolver
+from .members.level_members import LevelMembers, replacing_levels
 
 
 class CampaignProgress:
@@ -49,10 +49,8 @@ class CampaignProgress:
 
     @levels.setter
     def levels(self, replacement: LevelMembers) -> None:
-        updates = self.levels._prepare_replacement(self, replacement)  # noqa: SLF001
-        self._levels = replacement
-        for state, delta in updates:
-            state.install_delta(delta)
+        with replacing_levels((self, replacement)):
+            self._levels = replacement
 
     @property
     def name(self) -> str:

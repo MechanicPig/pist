@@ -1,81 +1,96 @@
-"""Static model of Everest's metadata registration and one-time package crawls."""
+"""Static model of Everest's metadata registration and one-time mod crawls."""
 
-from collections.abc import Iterable, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from pathlib import Path
+from typing import Protocol
+lazy from collections.abc import Generator, Iterable, Mapping, Sequence
+lazy from pathlib import Path
 
-from berries.game import everest
+from berries.game.mods.manifest import ModuleMeta
+lazy from berries.game.mods.inventory import ModInfo, Provider
+lazy from berries.game.mods.manifest import ModuleSpec
 
-from .inventory import InstalledMod, Provider
-from .requirements import BUILTINS, DependencyIssue, EffectiveDep, iter_effective_deps
+from .requirements import BUILTINS, BuiltinVersions, iter_deps, satisfies
+lazy from .requirements import Dependency
+
+
+@dataclass(frozen=True)
+class UnsatisfiedDep:
+    """A blocking declaration and the loaded module's metadata, if present."""
+
+    spec: ModuleSpec
+    loaded: ModuleMeta | None
 
 
 @dataclass(frozen=True)
 class ModLoadingIssue:
     """One manifest entry excluded from loading by unresolved dependencies."""
 
-    mod: InstalledMod
     provider: Provider
-    required: tuple[DependencyIssue, ...]
-    optional: tuple[DependencyIssue, ...]
+    required: tuple[UnsatisfiedDep, ...]
+    optional: tuple[UnsatisfiedDep, ...]
 
     @property
-    def metadata(self) -> everest.ModMetadata:
+    def metadata(self) -> ModuleMeta:
         return self.provider.metadata
 
 
 @dataclass(frozen=True)
-class ModLoading[M: InstalledMod = InstalledMod]:
+class ModLoading[M: ModInfo = ModInfo]:
     """Successful crawls in order, registered modules and still-delayed entries."""
 
     mods: tuple[M, ...]
-    metadata: Mapping[str, everest.ModMetadata]
+    metadata: Mapping[str, ModuleMeta]
     issues: tuple[ModLoadingIssue, ...]
-    providers: Mapping[str, Provider]
-    duplicates: tuple[Provider, ...]
+    providers: Mapping[str, Provider[M]]
+    duplicates: tuple[Provider[M], ...]
+
+
+class LoadingStrategy(Protocol):
+    """Replay the enabled mods in discovery order, preserving their original objects.
+
+    Return resource crawl order in mods and registration order in providers.
+    The solver may replay different selections, including the original baseline.
+    """
+
+    def __call__[M: ModInfo](
+        self, mods: Sequence[M], /, *, builtin_versions: BuiltinVersions
+    ) -> ModLoading[M]: ...
 
 
 @dataclass(frozen=True, eq=False)
-class _Entry[M: InstalledMod]:
-    mod: M
-    provider: Provider
-    deps: tuple[EffectiveDep, ...]
+class _Entry[M: ModInfo]:
+    provider: Provider[M]
+    deps: tuple[Dependency, ...]
 
 
-class _Loader[M: InstalledMod]:
-    def __init__(self, versions: Mapping[str, everest.Version]) -> None:
-        if unknown := versions.keys() - BUILTINS:
-            raise ValueError(f'Unknown engine names: {sorted(unknown)}')
+class _Loader[M: ModInfo]:
+    def __init__(self, versions: BuiltinVersions) -> None:
         self.engines = {
-            name: everest.ModMetadata(name=name, version=version)
-            for name, version in versions.items()
+            name: ModuleMeta(name=name, version=version)
+            for name in BUILTINS
+            if (version := versions.version_for(name)) is not None
         }
-        self.providers: dict[str, Provider] = {}
-        self.duplicates: list[Provider] = []
+        self.providers: dict[str, Provider[M]] = {}
+        self.duplicates: list[Provider[M]] = []
         self.crawled: dict[Path, M] = {}
         self.pending: list[_Entry[M]] = []
 
-    def _loaded(self, dep: EffectiveDep) -> everest.ModMetadata | None:
-        if dep.builtin:
+    def _loaded(self, dep: Dependency) -> ModuleMeta | None:
+        if dep.is_builtin:
             return self.engines.get(dep.name)
         provider = self.providers.get(dep.name)
         return provider.metadata if provider is not None else None
 
-    def _satisfied(self, dep: EffectiveDep) -> bool:
+    def _satisfied(self, dep: Dependency) -> bool:
         loaded = self._loaded(dep)
-        if loaded is None:
-            return dep.builtin  # An unspecified engine version is assumed compatible.
-        return dep.accepts(loaded.version or everest.DEFAULT_VERSION)
+        return dep.accepts(None) if loaded is None else satisfies(loaded, dep)
 
-    def _blocking(self, dep: EffectiveDep, *, final: bool) -> bool:
+    def _blocking(self, dep: Dependency, *, final: bool) -> bool:
         if self._satisfied(dep):
             return False
-        return (
-            not final
-            or not dep.optional
-            or dep.presence_name in BUILTINS
-            or dep.presence_name in self.providers
-        )
+        return not final or not dep.is_skippable(self.providers)
 
     def _ready(self, entry: _Entry[M], *, final: bool) -> bool:
         return not any(self._blocking(dep, final=final) for dep in entry.deps)
@@ -85,15 +100,15 @@ class _Loader[M: InstalledMod]:
         if provider.name in self.providers:
             self.duplicates.append(provider)
             return
-        self.crawled.setdefault(entry.mod.path, entry.mod)
+        self.crawled.setdefault(provider.mod.path, provider.mod)
         self.providers[provider.name] = provider
 
-    def consider(self, mod: M, provider: Provider) -> None:
+    def consider(self, provider: Provider[M]) -> None:
         metadata = provider.metadata
         if metadata.name in self.providers or metadata.name in BUILTINS:
             self.duplicates.append(provider)
             return
-        entry = _Entry(mod, provider, tuple(iter_effective_deps(metadata)))
+        entry = _Entry(provider, tuple(iter_deps(metadata)))
         if self._ready(entry, final=False):
             self._register(entry)
             self.retry(final=False)
@@ -111,7 +126,7 @@ class _Loader[M: InstalledMod]:
         seen = {entry}
         while stack:
             dep = stack.pop()
-            other = first.get(dep.presence_name)
+            other = dep.find_delayed(first)
             if other is None or other in seen or self._satisfied(dep):
                 continue
             if self._ready(other, final=True):
@@ -141,23 +156,23 @@ class _Loader[M: InstalledMod]:
                 wait = False
 
     def issue(self, entry: _Entry[M]) -> ModLoadingIssue:
-        required: list[DependencyIssue] = []
-        optional: list[DependencyIssue] = []
+        required: list[UnsatisfiedDep] = []
+        optional: list[UnsatisfiedDep] = []
         for dep in entry.deps:
             if self._blocking(dep, final=True):
                 issues = optional if dep.optional else required
-                issues.append(DependencyIssue(dep.dependency, self._loaded(dep)))
-        return ModLoadingIssue(entry.mod, entry.provider, tuple(required), tuple(optional))
+                issues.append(UnsatisfiedDep(dep.spec, self._loaded(dep)))
+        return ModLoadingIssue(entry.provider, tuple(required), tuple(optional))
 
 
-def resolve_mod_loading[M: InstalledMod](
-    mods: Iterable[M], *, builtin_versions: Mapping[str, everest.Version] = frozendict()
+def load_everest[M: ModInfo](
+    mods: Iterable[M], *, builtin_versions: BuiltinVersions = BuiltinVersions()
 ) -> ModLoading[M]:
-    """Replay enabled packages in scanner order, assuming working DLLs."""
+    """Replay enabled mods in scanner order, assuming working DLLs."""
     loader: _Loader[M] = _Loader(builtin_versions)
     for mod in mods:
         for provider in mod.iter_providers():
-            loader.consider(mod, provider)
+            loader.consider(provider)
     loader.retry(final=True)
     return ModLoading(
         tuple(loader.crawled.values()),
@@ -169,3 +184,25 @@ def resolve_mod_loading[M: InstalledMod](
         frozendict(loader.providers),  # pyright: ignore[reportCallIssue]
         tuple(loader.duplicates),
     )
+
+
+_strategy = ContextVar[LoadingStrategy]('loading_strategy', default=load_everest)
+
+
+@contextmanager
+def loading_strategy_context(strategy: LoadingStrategy) -> Generator[None]:
+    """Choose the default replay for this context, including embedded CLI commands."""
+    with _strategy.set(strategy):
+        yield
+
+
+def resolve_mod_loading[M: ModInfo](
+    mods: Iterable[M],
+    *,
+    builtin_versions: BuiltinVersions = BuiltinVersions(),
+    strategy: LoadingStrategy | None = None,
+) -> ModLoading[M]:
+    """Use the explicit strategy, the current context, or official Everest by default."""
+    if strategy is None:
+        strategy = _strategy.get()
+    return strategy(tuple(mods), builtin_versions=builtin_versions)

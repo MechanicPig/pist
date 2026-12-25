@@ -1,11 +1,10 @@
 """Read map assets and Dialog from original Game Content."""
 
-from collections.abc import Callable, Collection, Iterator
 from contextlib import nullcontext
-from functools import cached_property
 from pathlib import Path
+lazy from collections.abc import Callable, Collection, Iterator
 
-from berries.types import StrPath
+lazy from berries.types import StrPath
 
 from . import content, dialog
 from .maps import VanillaMap
@@ -37,8 +36,8 @@ class VanillaContent:
     def path(self) -> Path:
         return self._path
 
-    @cached_property
-    def dialogs(self) -> dialog.Catalog:
+    def dialog_catalog(self) -> dialog.Catalog:
+        """Create an independent lazy view of the original Dialog files."""
         return dialog.Catalog.from_opener(
             lambda: nullcontext(content.iter_dialog_files(self.path)), encoding='utf-8'
         )

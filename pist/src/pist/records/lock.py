@@ -2,9 +2,9 @@
 
 import errno
 import os
-from collections.abc import Generator
 from contextlib import contextmanager
-from pathlib import Path
+lazy from collections.abc import Generator
+lazy from pathlib import Path
 
 from pist.paths import PIST_DIR
 

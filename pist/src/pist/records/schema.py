@@ -1,10 +1,10 @@
 """Flat SQLite representation of a personal map record."""
 
 import json
-import sqlite3
+lazy import sqlite3
 
 from berries.game.duration import Duration
-from berries.pydantic_types import JsonObject
+lazy from berries.pydantic_types import JsonObject
 
 from .models import MapRecord
 

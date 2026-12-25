@@ -5,12 +5,13 @@ opaque toasts at fully hidden widget edges, replacing split CJK glyphs with spac
 Keep Textual's normal rendering and damage tracking, but omit those hidden cuts.
 """
 
-from collections.abc import Iterable
+lazy from collections.abc import Iterator
 
-from textual._compositor import ChopsUpdate, Compositor  # noqa: PLC2701
+from textual._compositor import Compositor  # noqa: PLC2701
 from textual.geometry import Region
-from textual.strip import Strip
 from textual.widgets._toast import Toast  # noqa: PLC2701
+lazy from textual._compositor import ChopsUpdate
+lazy from textual.strip import Strip
 
 
 class ToastCompositor(Compositor):
@@ -28,7 +29,7 @@ class ToastCompositor(Compositor):
                 result[y] = [cut for cut in result[y] if not region.x < cut < region.right]
         return result
 
-    def _opaque_toast_regions(self) -> Iterable[Region]:
+    def _opaque_toast_regions(self) -> Iterator[Region]:
         """Find notification areas with no visible widget above them."""
         foreground: list[Region] = []
         # Visible widgets are ordered front to back. Never remove a cut belonging
@@ -55,7 +56,7 @@ class ToastCompositor(Compositor):
 
     def _get_renders(
         self, crop: Region | None = None
-    ) -> Iterable[tuple[Region, Region, list[Strip]]]:
+    ) -> Iterator[tuple[Region, Region, list[Strip]]]:
         """Clip hidden edges so remaining background fragments keep their true cell offsets."""
         cuts = self.cuts
         if cuts is super().cuts:

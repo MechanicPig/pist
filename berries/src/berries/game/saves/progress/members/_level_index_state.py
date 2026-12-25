@@ -1,17 +1,14 @@
 """Coordinate membership and SID indexes within a save partition."""
 
-from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Collection, Iterable, Mapping
 
 from berries.game.saves.errors import BadProgressSave
+lazy from berries.game.saves.progress.campaign import CampaignProgress
+lazy from berries.game.saves.progress.views import AnyCampaignProgress, VanillaProgressView
 
-if TYPE_CHECKING:
-    from berries.game.saves.progress.campaign import CampaignProgress
-    from berries.game.saves.progress.views import AnyCampaignProgress, VanillaProgressView
-
-    from .campaign_members import CampaignMembers
-    from .level_members import LevelMembers
+lazy from .campaign_members import CampaignMembers
+lazy from .level_members import LevelMembers
 
 
 @dataclass
@@ -132,10 +129,6 @@ class CombinedLevelIndexState(LevelIndexState):
         self._vanilla = vanilla
         super().__init__(campaigns)
         vanilla.levels._states.add(self)  # noqa: SLF001
-
-    @property
-    def vanilla(self) -> VanillaProgressView:
-        return self._vanilla
 
     def _sid_reserved(self, sid: str) -> bool:
         return sid in self._vanilla.levels

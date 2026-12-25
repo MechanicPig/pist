@@ -20,23 +20,44 @@ from berries.game.campaigns import (
 )
 from berries.game.content import MAPS_DIR, ContentPath
 from berries.game.dialog import Catalog, DialogReadError
-from berries.game.everest import Dependency, ModMetadata, Version
-from berries.game.levels import Level, LevelRef, LevelSide
+from berries.game.levels import Level, LevelSide
 from berries.game.localizer import Localizer
 from berries.game.map_hiders import MapHiderRules
-from berries.game.maps import Map, ModMap, VanillaMap
-from berries.game.mod_scan import ModScanError, ModScanner, ScannedMod
-from berries.game.mods import LocalMod
+from berries.game.maps import ModMap, VanillaMap
+from berries.game.mods import LocalMod, ModManager, ModScanner
+from berries.game.mods.manifest import ModuleMeta, ModuleSpec
+from berries.game.mods.scanner import ModSnapshot
+from berries.game.version import Version
 from test_support.catalog import make_catalog
-from test_support.mod_factory import make_scanned_mod
+from test_support.mod_factory import make_mod_snapshot
+lazy from berries.game.levels import LevelRef
+lazy from berries.game.maps import Map
+lazy from berries.game.mods.scanner import ModScanError
 
 
 def _map(path: str) -> ContentPath:
     return ContentPath(path)
 
 
+def test_catalog_uses_a_resolved_selection_without_editing_lists(tmp_path: Path) -> None:
+    mods = tmp_path / 'Mods'
+    for name in ('Map', 'Helper', 'Unused'):
+        mod_path = mods / name
+        (mod_path / 'Maps' / name).mkdir(parents=True)
+        (mod_path / 'Maps' / name / 'Level.bin').touch()
+        deps = '  Dependencies: [{Name: Helper}]\n' if name == 'Map' else ''
+        (mod_path / 'everest.yaml').write_text(f'- Name: {name}\n{deps}', encoding='utf-8')
+    (mods / 'blacklist.txt').write_bytes(b'Helper\n')
+    scanner = ModScanner(tmp_path)
+    plan = ModManager.from_inventory(scanner.scan_manifests()).resolve('Map')
+    report = scanner.scan(selection=plan.selection)
+    catalog = CampaignCatalog.from_game_dir(tmp_path, scan_report=report)
+    assert {mod.filename for mod in catalog.loaded_mods} == {'Map', 'Helper'}
+    assert (mods / 'blacklist.txt').read_bytes() == b'Helper\n'
+
+
 def test_catalog_maps_keep_local_sources_and_resolve_scan_snapshots_per_catalog() -> None:
-    mod = make_scanned_mod(
+    mod = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -49,7 +70,7 @@ def test_catalog_maps_keep_local_sources_and_resolve_scan_snapshots_per_catalog(
     assert all(catalog.mod_for(map_file) is mod for map_file in maps)
     assert catalog.mod_for(VanillaMap(maps[0].file_path, Path('Content'))) is None
     assert catalog.mod_for(ModMap(maps[0].file_path, LocalMod('Other.zip'))) is None
-    updated = make_scanned_mod(
+    updated = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Updated',
         metadata_version='2.0.0',
@@ -65,7 +86,7 @@ def test_catalog_maps_keep_local_sources_and_resolve_scan_snapshots_per_catalog(
 def test_catalog_freezes_dialogs_without_changing_key_lookup_or_override_order() -> None:
     base = {'en': {'Straße': 'Original', 'Empty': ''}}
     entries = {'en': {'STRASSE': 'Mod'}}
-    mod = make_scanned_mod(
+    mod = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version=None,
@@ -99,7 +120,7 @@ def test_catalog_resolves_dialog_after_vanilla_and_mod_overrides(tmp_path: Path)
         archive.writestr('Dialog/English.txt', 'base= Override\nLAST_ONLY= Added\n')
 
     report = ModScanner(tmp_path).scan()
-    first = next(mod for mod in report.enabled_mods if mod.metadata_name == 'First')
+    first = next(mod for mod in report.enabled_mods if mod.primary.name == 'First')
     assert first.dialogs['en']['FIRST_REF'] == '{+BASE}/{+LAST_ONLY}'
     catalog = CampaignCatalog.from_game_dir(tmp_path, scan_report=report)
     assert catalog.dialogs['en']['VANILLA_REF'] == 'Override'
@@ -174,18 +195,18 @@ def test_catalog_loads_game_directory_with_overrides_hidden_maps_and_diagnostics
     assert Localizer(catalog.dialogs, 'en').campaign_name(pack) == 'Later'
     pack_map = next(pack.iter_maps())
     assert isinstance(pack_map, ModMap)
-    assert catalog.loaded_mods[pack_map.mod].metadata_name == 'Later'
+    assert catalog.loaded_mods[pack_map.mod].primary.name == 'Later'
     assert [camp.ref for camp in catalog.hidden_campaigns] == ['Hidden']
     assert len(catalog.overrides) == 1
     assert isinstance(catalog.overrides[0].previous, ModMap)
     assert catalog.overrides[0].previous.mod.path == mods_dir / 'A.zip'
-    assert [mod.metadata_name for mod in catalog.unloaded_mods] == ['Unavailable']
-    assert any(error.path.name == 'Broken.zip' for error in failures)
+    assert [mod.primary.name for mod in catalog.unloaded_mods] == ['Unavailable']
+    assert any(error.mod_path.name == 'Broken.zip' for error in failures)
     assert len(catalog.issues) == 1
     issue = catalog.issues[0]
     assert isinstance(issue, ModLoadingIssue)
     assert issue.metadata.name == 'Unavailable'
-    assert issue.required[0].dependency.name == 'Missing'
+    assert issue.required[0].spec.name == 'Missing'
     # Loading the catalog discovers paths without parsing the intentionally empty .bin files.
     for name in ('A.zip', 'B.zip', 'Hider.zip', 'Disabled.zip', 'Broken.zip', 'Unavailable.zip'):
         (mods_dir / name).unlink()
@@ -205,7 +226,7 @@ def test_catalog_reuses_scan_report_and_explicit_hiding_rules(
     assert set(report.mods[0].dialogs) == {'en', 'fr'}
 
     def unexpected_scan(self: ModScanner) -> None:
-        pytest.fail('Reusing a completed report must not scan Mod packages again.')
+        pytest.fail('Reusing a completed report must not scan mods again.')
 
     monkeypatch.setattr(ModScanner, 'scan', unexpected_scan)
     rules_path = tmp_path / 'custom.toml'
@@ -280,14 +301,14 @@ def test_campaign_iter_maps_preserves_level_and_side_order() -> None:
 
 
 def test_campaigns_follow_required_dependency_content_order() -> None:
-    delayed = make_scanned_mod(
+    delayed = make_mod_snapshot(
         path='A-Delayed.zip',
         metadata_name='Delayed',
         metadata_version='1.0.0',
-        dependencies=[Dependency(name='Helper', version=Version.parse('1.0.0'))],
+        dependencies=[ModuleSpec(name='Helper', version=Version('1.0.0'))],
         maps=[_map('Maps/Pack/Map.bin')],
     )
-    helper = make_scanned_mod(
+    helper = make_mod_snapshot(
         path='Z-Helper.zip',
         metadata_name='Helper',
         metadata_version='1.0.0',
@@ -308,11 +329,11 @@ def test_campaigns_follow_required_dependency_content_order() -> None:
 
 
 def test_campaigns_omit_pkgs_with_unsatisfied_required_dependencies() -> None:
-    unavailable = make_scanned_mod(
+    unavailable = make_mod_snapshot(
         path='Unavailable.zip',
         metadata_name='Unavailable',
         metadata_version='1.0.0',
-        dependencies=[Dependency(name='Missing', version=Version.parse('1.0.0'))],
+        dependencies=[ModuleSpec(name='Missing', version=Version('1.0.0'))],
         maps=[_map('Maps/Pack/Unavailable.bin')],
     )
 
@@ -324,20 +345,20 @@ def test_campaigns_omit_pkgs_with_unsatisfied_required_dependencies() -> None:
     assert len(catalog.issues) == 1
     issue = catalog.issues[0]
     assert isinstance(issue, ModLoadingIssue)
-    assert issue.mod is unavailable
-    assert issue.required[0].dependency.name == 'Missing'
+    assert issue.provider.mod is unavailable
+    assert issue.required[0].spec.name == 'Missing'
     assert issue.required[0].loaded is None
 
 
 def test_campaigns_report_a_present_incompatible_optional_dependency() -> None:
-    delayed = make_scanned_mod(
+    delayed = make_mod_snapshot(
         path='A-Delayed.zip',
         metadata_name='Delayed',
         metadata_version='1.0.0',
-        optional_dependencies=[Dependency(name='Optional', version=Version.parse('2.0.0'))],
+        optional_dependencies=[ModuleSpec(name='Optional', version=Version('2.0.0'))],
         maps=[_map('Maps/Pack/Map.bin')],
     )
-    optional = make_scanned_mod(
+    optional = make_mod_snapshot(
         path='Z-Optional.zip',
         metadata_name='Optional',
         metadata_version='1.0.0',
@@ -350,20 +371,20 @@ def test_campaigns_report_a_present_incompatible_optional_dependency() -> None:
     assert len(catalog.issues) == 1
     issue = catalog.issues[0]
     assert isinstance(issue, ModLoadingIssue)
-    assert issue.mod is delayed
-    assert issue.optional[0].dependency.version == Version.parse('2.0.0')
+    assert issue.provider.mod is delayed
+    assert issue.optional[0].spec.version == Version('2.0.0')
     assert issue.optional[0].loaded is optional.manifest[0]
 
 
 def test_campaigns_use_globally_merged_dialog_entries_for_active_maps() -> None:
     map_info = ContentPath('Maps/MapModifier/Example.bin')
-    map_mod = make_scanned_mod(
+    map_mod = make_mod_snapshot(
         path='MapModifier.zip',
         metadata_name='MapModifier',
         metadata_version='1.0.0',
         maps=[map_info],
     )
-    first_dialog = make_scanned_mod(
+    first_dialog = make_mod_snapshot(
         path='FirstDialog.zip',
         metadata_name='FirstDialog',
         metadata_version='1.0.0',
@@ -376,7 +397,7 @@ def test_campaigns_use_globally_merged_dialog_entries_for_active_maps() -> None:
             }
         },
     )
-    later_dialog = make_scanned_mod(
+    later_dialog = make_mod_snapshot(
         path='LaterDialog.zip',
         metadata_name='LaterDialog',
         metadata_version='1.0.0',
@@ -406,17 +427,17 @@ def test_campaigns_use_globally_merged_dialog_entries_for_active_maps() -> None:
 
 def test_campaigns_ignore_dialogs_from_unloaded_pkgs() -> None:
     map_info = ContentPath('Maps/MapModifier/Example.bin')
-    map_mod = make_scanned_mod(
+    map_mod = make_mod_snapshot(
         path='MapModifier.zip',
         metadata_name='MapModifier',
         metadata_version='1.0.0',
         maps=[map_info],
     )
-    unavailable_dialog = make_scanned_mod(
+    unavailable_dialog = make_mod_snapshot(
         path='UnavailableDialog.zip',
         metadata_name='UnavailableDialog',
         metadata_version='1.0.0',
-        dependencies=[Dependency(name='Missing', version=Version.parse('1.0.0'))],
+        dependencies=[ModuleSpec(name='Missing', version=Version('1.0.0'))],
         dialogs={'en': {'MapModifier_Example': 'Unavailable name', 'Unavailable_Only': 'Hidden'}},
     )
 
@@ -434,13 +455,13 @@ def test_campaigns_ignore_dialogs_from_unloaded_pkgs() -> None:
 
 def test_campaigns_use_base_dialog_entries_before_loaded_mod_entries() -> None:
     map_info = ContentPath('Maps/MapModifier/Example.bin')
-    map_mod = make_scanned_mod(
+    map_mod = make_mod_snapshot(
         path='MapModifier.zip',
         metadata_name='MapModifier',
         metadata_version='1.0.0',
         maps=[map_info],
     )
-    override_mod = make_scanned_mod(
+    override_mod = make_mod_snapshot(
         path='Override.zip',
         metadata_name='Override',
         metadata_version='1.0.0',
@@ -464,13 +485,13 @@ def test_campaigns_use_base_dialog_entries_before_loaded_mod_entries() -> None:
 
 def test_campaigns_separate_maps_hidden_by_an_active_helper_mod(tmp_path: Path) -> None:
     hidden_map = _map('Maps/Hidden/Test.bin')
-    helper_map = make_scanned_mod(
+    helper_map = make_mod_snapshot(
         path='HelperMap.zip',
         metadata_name='AltSidesHelper',
         metadata_version='1.0.0',
         maps=[hidden_map],
     )
-    hider = make_scanned_mod(
+    hider = make_mod_snapshot(
         path='HelperTestMapHider.zip',
         metadata_name='HelperTestMapHider',
         metadata_version='1.0.0',
@@ -490,7 +511,7 @@ def test_campaigns_separate_maps_hidden_by_an_active_helper_mod(tmp_path: Path) 
 
 def test_campaigns_keep_helper_maps_visible_without_the_hiding_mod(tmp_path: Path) -> None:
     hidden_map = _map('Maps/Hidden/Test.bin')
-    helper_map = make_scanned_mod(
+    helper_map = make_mod_snapshot(
         path='HelperMap.zip',
         metadata_name='AltSidesHelper',
         metadata_version='1.0.0',
@@ -512,14 +533,14 @@ def test_campaigns_separate_unrepresented_top_level_collab_groups() -> None:
     visible_map = _map('Maps/Example/1-Maps/Visible.bin')
     nested_visible_map = _map('Maps/Example/1-Maps/Nested/Visible.bin')
     hidden_map = _map('Maps/Example/1-Submissions/Hidden.bin')
-    collab = make_scanned_mod(
+    collab = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='Example',
         maps=[lobby, nested_lobby, visible_map, nested_visible_map, hidden_map],
     )
-    collab_utils = make_scanned_mod(
+    collab_utils = make_mod_snapshot(
         path='CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -548,14 +569,14 @@ def test_campaigns_separate_unrepresented_top_level_collab_groups() -> None:
 
 def test_campaigns_do_not_casefold_collab_virtual_map_directories() -> None:
     map_info = _map('Maps/example/1-Easy/Map.bin')
-    collab = make_scanned_mod(
+    collab = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='Example',
         maps=[map_info],
     )
-    collab_utils = make_scanned_mod(
+    collab_utils = make_mod_snapshot(
         path='CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -573,7 +594,7 @@ def test_collab_maps_follow_everest_directories_without_collab_utils() -> None:
     lobby = _map('Maps/Example/0-Lobbies/1-Maps.bin')
     visible_map = _map('Maps/Example/1-Maps/Visible.bin')
     unrepresented_map = _map('Maps/Example/1-Submissions/Hidden.bin')
-    collab = make_scanned_mod(
+    collab = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -596,25 +617,25 @@ def test_collab_maps_follow_everest_directories_without_collab_utils() -> None:
 
 
 def test_campaigns_sort_combined_hidden_map_collections(tmp_path: Path) -> None:
-    collab = make_scanned_mod(
+    collab = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
         collab_id='Example',
         maps=[_map('Maps/Example/1-Submissions/Map.bin')],
     )
-    collab_utils = make_scanned_mod(
+    collab_utils = make_mod_snapshot(
         path='CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
     )
-    helper = make_scanned_mod(
+    helper = make_mod_snapshot(
         path='Helper.zip',
         metadata_name='AltSidesHelper',
         metadata_version='1.0.0',
         maps=[_map('Maps/ZHelper/Map.bin')],
     )
-    hider = make_scanned_mod(
+    hider = make_mod_snapshot(
         path='HelperTestMapHider.zip',
         metadata_name='HelperTestMapHider',
         metadata_version='1.0.0',
@@ -631,13 +652,13 @@ def test_campaigns_sort_combined_hidden_map_collections(tmp_path: Path) -> None:
 
 
 def test_campaigns_merge_active_maps_from_multiple_pkgs() -> None:
-    first = make_scanned_mod(
+    first = make_mod_snapshot(
         path='First.zip',
         metadata_name='First',
         metadata_version='1.0.0',
         maps=[_map('Maps/Pack/1-Easy/First.bin')],
     )
-    second = make_scanned_mod(
+    second = make_mod_snapshot(
         path='Second.zip',
         metadata_name='Second',
         metadata_version='1.0.0',
@@ -659,16 +680,16 @@ def test_campaigns_merge_active_maps_from_multiple_pkgs() -> None:
 
 
 def test_a_later_manifest_entry_can_activate_its_physical_pkg() -> None:
-    bundle = ScannedMod(
+    bundle = ModSnapshot(
         mod=LocalMod('Bundle.zip'),
         is_archive=True,
         manifest=(
-            ModMetadata(
+            ModuleMeta(
                 name='DelayedEntry',
-                version=Version.parse('1.0.0'),
-                dependencies=(Dependency(name='Helper', version=Version.parse('1.0.0')),),
+                version=Version('1.0.0'),
+                dependencies=(ModuleSpec(name='Helper', version=Version('1.0.0')),),
             ),
-            ModMetadata(name='AvailableEntry', version=Version.parse('1.0.0')),
+            ModuleMeta(name='AvailableEntry', version=Version('1.0.0')),
         ),
         map_files=(_map('Maps/Pack/Bundle.bin'),),
     )
@@ -682,14 +703,14 @@ def test_a_later_manifest_entry_can_activate_its_physical_pkg() -> None:
 
 
 def test_campaigns_delay_content_until_an_optional_dependency_loads() -> None:
-    delayed = make_scanned_mod(
+    delayed = make_mod_snapshot(
         path='A-Delayed.zip',
         metadata_name='Delayed',
         metadata_version='1.0.0',
-        optional_dependencies=[Dependency(name='Optional', version=Version.parse('1.0.0'))],
+        optional_dependencies=[ModuleSpec(name='Optional', version=Version('1.0.0'))],
         maps=[_map('Maps/Pack/Map.bin')],
     )
-    optional = make_scanned_mod(
+    optional = make_mod_snapshot(
         path='Z-Optional.zip',
         metadata_name='Optional',
         metadata_version='1.0.0',
@@ -706,11 +727,11 @@ def test_campaigns_delay_content_until_an_optional_dependency_loads() -> None:
 
 
 def test_campaigns_do_not_require_an_absent_optional_dependency() -> None:
-    standalone = make_scanned_mod(
+    standalone = make_mod_snapshot(
         path='Standalone.zip',
         metadata_name='Standalone',
         metadata_version='1.0.0',
-        optional_dependencies=[Dependency(name='AbsentOptional', version=Version.parse('1.0.0'))],
+        optional_dependencies=[ModuleSpec(name='AbsentOptional', version=Version('1.0.0'))],
         maps=[_map('Maps/Pack/Standalone.bin')],
     )
 
@@ -723,27 +744,27 @@ def test_campaigns_do_not_require_an_absent_optional_dependency() -> None:
 
 
 def test_campaigns_retry_delayed_entries_immediately_after_each_load() -> None:
-    first_delayed = make_scanned_mod(
+    first_delayed = make_mod_snapshot(
         path='A-First.zip',
         metadata_name='FirstDelayed',
         metadata_version='1.0.0',
-        dependencies=[Dependency(name='FirstHelper', version=Version.parse('1.0.0'))],
+        dependencies=[ModuleSpec(name='FirstHelper', version=Version('1.0.0'))],
         maps=[_map('Maps/Pack/Map.bin')],
     )
-    first_helper = make_scanned_mod(
+    first_helper = make_mod_snapshot(
         path='B-Helper.zip',
         metadata_name='FirstHelper',
         metadata_version='1.0.0',
         maps=[_map('Maps/Pack/Map.bin')],
     )
-    second_delayed = make_scanned_mod(
+    second_delayed = make_mod_snapshot(
         path='C-Second.zip',
         metadata_name='SecondDelayed',
         metadata_version='1.0.0',
-        dependencies=[Dependency(name='SecondHelper', version=Version.parse('1.0.0'))],
+        dependencies=[ModuleSpec(name='SecondHelper', version=Version('1.0.0'))],
         maps=[_map('Maps/Pack/Map.bin')],
     )
-    second_helper = make_scanned_mod(
+    second_helper = make_mod_snapshot(
         path='D-Helper.zip',
         metadata_name='SecondHelper',
         metadata_version='1.0.0',
@@ -762,7 +783,7 @@ def test_campaigns_retry_delayed_entries_immediately_after_each_load() -> None:
 
 
 def test_root_maps_form_the_empty_campaign_directory() -> None:
-    root_map_mod = make_scanned_mod(
+    root_map_mod = make_mod_snapshot(
         path='Root.zip',
         metadata_name='Root',
         metadata_version='1.0.0',
@@ -784,7 +805,7 @@ def test_collab_special_maps_are_separate_from_its_campaign_maps() -> None:
     lobby = _map('Maps/ExampleCollab/0-Lobbies/1-Easy.bin')
     gym = _map('Maps/ExampleCollab/0-Gyms/1-Easy.bin')
     playable = _map('Maps/ExampleCollab/1-Easy/Map.bin')
-    collab = make_scanned_mod(
+    collab = make_mod_snapshot(
         path='ExampleCollab.zip',
         metadata_name='ExampleCollab',
         metadata_version='1.0.0',
@@ -797,7 +818,7 @@ def test_collab_special_maps_are_separate_from_its_campaign_maps() -> None:
         },
         maps=[prologue, lobby, gym, playable],
     )
-    dialog_override = make_scanned_mod(
+    dialog_override = make_mod_snapshot(
         path='DialogOverride.zip',
         metadata_name='DialogOverride',
         metadata_version='1.0.0',
@@ -809,7 +830,7 @@ def test_collab_special_maps_are_separate_from_its_campaign_maps() -> None:
         },
     )
 
-    collab_utils = make_scanned_mod(
+    collab_utils = make_mod_snapshot(
         path='CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -845,14 +866,14 @@ def test_lobby_journal_refs_use_exact_campaign_ids() -> None:
     lobby_map = _map('Maps/ExampleCollab/0-Lobbies/1-Easy.bin')
     exact_map = _map('Maps/ExampleCollab/1-Easy/Map.bin')
     case_variant_map = _map('Maps/ExampleCollab/1-easy/Map.bin')
-    collab = make_scanned_mod(
+    collab = make_mod_snapshot(
         path='ExampleCollab.zip',
         metadata_name='ExampleCollab',
         metadata_version='1.0.0',
         collab_id='ExampleCollab',
         maps=[lobby_map, exact_map, case_variant_map],
     )
-    collab_utils = make_scanned_mod(
+    collab_utils = make_mod_snapshot(
         path='CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -885,7 +906,7 @@ def test_lobby_journal_refs_use_exact_campaign_ids() -> None:
 def test_orphaned_collab_b_side_remains_a_distinct_lobby_map() -> None:
     lobby = ContentPath('Maps/ExampleCollab/0-Lobbies/1-Easy-B.bin')
     playable = _map('Maps/ExampleCollab/1-Easy/Map.bin')
-    collab = make_scanned_mod(
+    collab = make_mod_snapshot(
         path='ExampleCollab.zip',
         metadata_name='ExampleCollab',
         metadata_version='1.0.0',
@@ -893,7 +914,7 @@ def test_orphaned_collab_b_side_remains_a_distinct_lobby_map() -> None:
         maps=[lobby, playable],
     )
 
-    collab_utils = make_scanned_mod(
+    collab_utils = make_mod_snapshot(
         path='CollabUtils2.zip',
         metadata_name='CollabUtils2',
         metadata_version='1.0.0',
@@ -917,7 +938,7 @@ def test_vanilla_maps_form_a_distinct_campaign_from_ungrouped_mod_maps(tmp_path:
     (dialog_dir / 'English.txt').write_text(
         'AREA_0=Prologue\nLEVELSET_CELESTE=Celeste', encoding='utf-8'
     )
-    mod = make_scanned_mod(
+    mod = make_mod_snapshot(
         path='Loose.zip',
         metadata_name='Loose',
         metadata_version='1.0.0',
@@ -951,7 +972,7 @@ def test_vanilla_maps_form_a_distinct_campaign_from_ungrouped_mod_maps(tmp_path:
 
 
 def test_mod_maps_claiming_the_vanilla_campaign_remain_distinct_and_warn() -> None:
-    mod = make_scanned_mod(
+    mod = make_mod_snapshot(
         path='VanillaCollision.zip',
         metadata_name='VanillaCollision',
         metadata_version='1.0.0',

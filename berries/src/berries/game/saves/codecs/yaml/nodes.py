@@ -1,7 +1,8 @@
 """Keep YAML nodes intact instead of coercing unknown scalars through Python values."""
 
 import yaml
-from yaml.nodes import MappingNode, Node, ScalarNode
+from yaml.nodes import MappingNode, ScalarNode
+lazy from yaml.nodes import Node
 
 try:
     from yaml import CSafeLoader as _SafeLoader

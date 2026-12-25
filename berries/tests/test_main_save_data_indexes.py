@@ -3,19 +3,67 @@
 from copy import copy, deepcopy
 
 import pytest
+from lxml import etree
 
-from berries.game.saves.errors import ProgressConflictError
+from berries.game.saves.errors import BadProgressSave, ProgressConflictError
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.mod_save_data import ModSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.members.campaign_members import CampaignMembers
+from berries.game.saves.progress.members.level_index import CombinedLevelIndex, LevelIndex
 from berries.game.saves.progress.members.level_members import LevelMembers
+
+
+def test_indexes_construct_from_members_and_share_only_the_mod_scope() -> None:
+    data = MainSaveData()
+    campaigns = CampaignMembers([CampaignProgress('Pack')])
+    standalone = LevelIndex(campaigns)
+    combined = CombinedLevelIndex(campaigns, data.vanilla)
+    mods = combined.mods
+    assert combined.mods is mods
+    assert tuple(combined) == tuple(data.levels)
+    assert not mods and not standalone
+
+    added = LevelProgress('Pack/New')
+    mods.add(added)
+    assert combined[added.sid] is standalone[added.sid] is added
+    combined.add(LevelProgress('Celeste/New'))
+    assert 'Celeste/New' in data.levels
+    assert 'Celeste/New' not in mods and 'Celeste/New' not in standalone
+    data.levels = LevelMembers(name='Celeste')
+    assert tuple(combined) == (added.sid,)
+    assert standalone.popitem() == (added.sid, added)
+    assert not combined and not mods
+
+
+def test_last_vanilla_conflict_leaves_all_roots_and_subscriptions_untouched() -> None:
+    first = MainSaveData()
+    second = MainSaveData.from_xml(
+        etree.fromstring(
+            '<SaveData><LevelSets><LevelSetStats Name="Wrong"><Areas>'
+            '<AreaStats SID="Celeste/Conflict"/></Areas></LevelSetStats></LevelSets></SaveData>'
+        ),
+        strict=False,
+    )
+    old = first.levels
+    held = first.flat_levels
+    left = CampaignProgress('Celeste', [LevelProgress('Celeste/New')], total_strawberries=7)
+    right = CampaignProgress('Celeste', [LevelProgress('Celeste/Conflict')])
+    with pytest.raises(BadProgressSave, match='Duplicate'):
+        MainSaveData.install_campaigns((first, left), (second, right))
+    assert first.levels is old and first.total_strawberries == 0
+    assert 'Celeste/Conflict' in second.mods.flat_levels
+    old.add(LevelProgress('Celeste/Attached'))
+    left.levels.add(LevelProgress('Celeste/Detached'))
+    assert 'Celeste/Attached' in held and 'Celeste/Detached' not in held
 
 
 def test_domain_indexes_follow_both_write_paths_and_whole_snapshot_replacement() -> None:
     data = MainSaveData()
     active, recycled = data.flat_levels, data.recycled_flat_levels
+    mods = active.mods
+    assert mods is data.mods.flat_levels
     data.mods.campaigns.add(CampaignProgress('Pack', [LevelProgress('Pack/Map')]))
     data.mods.recycled_campaigns.add(CampaignProgress('Pack', [LevelProgress('Pack/Map')]))
     assert active['Pack/Map'] is data.mods.campaigns['Pack'].levels['Pack/Map']
@@ -31,6 +79,8 @@ def test_domain_indexes_follow_both_write_paths_and_whole_snapshot_replacement()
         )
     )
     assert 'Other/Map' in active and 'Pack/Map' not in active and not recycled
+    assert mods is data.mods.flat_levels is active.mods
+    assert mods['Other/Map'] is active['Other/Map']
     previous['Pack'].levels.add(LevelProgress('Pack/Detached'))
     assert 'Pack/Detached' not in active
 
@@ -73,6 +123,8 @@ def test_data_copy_and_model_copy_rebuild_indexes_for_their_own_domain_members()
     for clone in (copy(data), deepcopy(data), data.model_copy(), data.model_copy(deep=True)):
         assert clone == data
         assert clone.flat_levels is not data.flat_levels
+        assert clone.flat_levels.mods is clone.mods.flat_levels
+        assert clone.flat_levels.mods is not data.flat_levels.mods
         assert clone.recycled_flat_levels is not data.recycled_flat_levels
         assert clone.flat_levels['Pack/Map'] is clone.mods.campaigns['Pack'].levels['Pack/Map']
         clone.install_mod_progress(ModSaveData())

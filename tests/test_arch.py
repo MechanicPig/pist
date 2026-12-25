@@ -91,6 +91,29 @@ def test_dialog_does_not_depend_on_other_game_modules_or_zip_backends() -> None:
         )
 
 
+def test_mod_layers_do_not_depend_on_higher_layers() -> None:
+    root = Path('berries/src/berries/game/mods')
+    layers = ('dependencies', 'resolution', 'management')
+    for path in root.rglob('*.py'):
+        if path == root / '__init__.py':
+            continue  # Public re-exports include ModManager.
+        layer = path.relative_to(root).parts[0]
+        higher = layers[layers.index(layer) + 1 :] if layer in layers else layers
+        forbidden = [f'berries.game.mods.{name}' for name in higher]
+        if 'management' in higher:
+            forbidden.append('berries.game.mods.ModManager')
+        if 'resolution' in higher:
+            forbidden.append('pysat')
+        _assert_import_boundary(path, tuple(forbidden))
+
+
+def test_library_does_not_depend_on_cli() -> None:
+    root = Path('berries/src/berries')
+    for path in PUBLIC_FILES:
+        if path != root / '__main__.py' and not path.is_relative_to(root / 'cli'):
+            _assert_import_boundary(path, ('berries.cli', 'cyclopts'))
+
+
 def test_raw_map_reader_does_not_depend_on_map_interpretation() -> None:
     paths = sorted(Path('berries/src/berries/game/map_data').rglob('*.py'))
     assert paths

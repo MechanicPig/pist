@@ -11,7 +11,6 @@ from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.codecs.xml import session as session_codec
 from berries.game.saves.codecs.xml.model import XmlModel
-from berries.game.saves.conflicts import CampaignConflictContext
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.main_save_data import MainSaveData
@@ -21,6 +20,7 @@ from berries.game.saves.progress.level import LevelProgress
 from berries.game.saves.progress.members.campaign_members import CampaignMembers
 from berries.game.saves.progress.session import Session
 from test_support.save_docs import normal_save_xml, parsed_session
+lazy from berries.game.saves.conflicts import CampaignConflictContext
 
 
 def test_domain_roots_can_be_embedded_under_different_names() -> None:
@@ -237,15 +237,15 @@ def test_decode_does_not_construct_discarded_default_campaigns(model: type[MainS
     with (
         patch.object(
             CampaignProgress, '__init__', autospec=True, side_effect=CampaignProgress.__init__
-        ) as initialize,
+        ) as init,
         patch.object(
             ModSaveData, '__init__', autospec=True, side_effect=ModSaveData.__init__
-        ) as initialize_mods,
+        ) as init_mods,
     ):
         value = model.from_xml(root)
     # Only the actual vanilla campaign; no blank root to overwrite afterward.
-    assert initialize.call_count == 1
-    assert initialize_mods.call_count == 0
+    assert init.call_count == 1
+    assert init_mods.call_count == 0
     assert len(value.flat_levels) == len(value.vanilla.levels) == 11
 
 

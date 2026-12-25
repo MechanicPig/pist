@@ -1,32 +1,29 @@
 """Scope-aware queries and prepared single-save edits shared by copy and move."""
 
-from collections.abc import Mapping
-from collections.abc import Set as AbstractSet
 from copy import copy, deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Collection, Iterable, Mapping, Sequence, Set as AbstractSet
 
 from berries.game.duration import Duration
-from berries.game.levels import LevelSide, MapKey
+from berries.game.levels import LevelSide
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.errors import BadProgressSave, ProgressConflictError
-from berries.game.saves.files.communal_helper import CommunalHelperSave
-from berries.game.saves.files.main import MainSave
 from berries.game.saves.main_save_data import MainSaveData
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
 from berries.game.saves.progress.map import MapProgress, PersonalBests
-from berries.game.saves.progress.views import AnyCampaignProgress, VanillaProgressView
-from berries.map_entity_id import MapEntityID
+from berries.game.saves.progress.views import VanillaProgressView
+lazy from berries.game.levels import MapKey
+lazy from berries.game.saves.files.collab_utils2 import CollabUtils2Save
+lazy from berries.game.saves.files.communal_helper import CommunalHelperSave
+lazy from berries.game.saves.files.main import MainSave
+lazy from berries.game.saves.files.mod_backup import ModBackupSave
+lazy from berries.game.saves.progress.views import AnyCampaignProgress
+lazy from berries.map_entity_id import MapEntityID
 
 from . import poem, preparation, sessions, summit_gems
-from .poem import PoemID, PoemIDs
-from .summit_gems import CustomSummitGemIDs
-
-if TYPE_CHECKING:
-    from berries.game.saves.files.collab_utils2 import CollabUtils2Save
-    from berries.game.saves.files.mod_backup import ModBackupSave
-
+lazy from .poem import PoemID, PoemIDs
+lazy from .summit_gems import CustomSummitGemIDs
 
 type GoldenberryIDs = Mapping[MapKey, AbstractSet[MapEntityID]]
 
@@ -99,8 +96,8 @@ class PreparedEdit:
 
 
 def totals(
-    levels: tuple[LevelProgress, ...],
-    sides: tuple[LevelSide, ...],
+    levels: Iterable[LevelProgress],
+    sides: Collection[LevelSide],
     goldenberry_ids: GoldenberryIDs,
 ) -> tuple[Duration, int, int, int]:
     time = Duration()
@@ -123,7 +120,7 @@ def is_empty_scope(
     save: MainSave,
     name: str,
     sid: str | None,
-    sides: tuple[LevelSide, ...],
+    sides: Sequence[LevelSide],
     poems: set[str],
     *,
     custom_summit_gem_ids: CustomSummitGemIDs | None = None,
@@ -180,7 +177,7 @@ def prepare_clear(
     name: str,
     sid: str | None,
     sides: tuple[LevelSide, ...],
-    poems: set[str],
+    poems: AbstractSet[str],
     goldenberry_ids: GoldenberryIDs,
     *,
     custom_summit_gem_ids: CustomSummitGemIDs | None = None,

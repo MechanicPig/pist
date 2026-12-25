@@ -1,15 +1,16 @@
 """Classify map entities and explain their matching rules."""
 
-from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import cast
+lazy from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
-from berries.game.map_data import AttrValue, MapData, MapElement, NumericAttrValue
+from berries.game.map_data import NumericAttrValue
 from berries.game.maps import runtime_room_name
 from berries.map_entity_id import MapEntityID
+lazy from berries.game.map_data import AttrValue, MapData, MapElement
 
-from . import rules
+lazy from . import rules
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +135,7 @@ def iter_entity_instances(
 
 def check_collected_entity_rules(
     map_data: MapData,
-    collected: frozenset[MapEntityID],
+    collected: AbstractSet[MapEntityID],
     *,
     rule_set: rules.EntityRules,
     everest_room_tags: bool = True,
@@ -165,7 +166,7 @@ def check_collected_entity_rules(
 
 def collected_entity_rule_issues(
     map_data: MapData,
-    collected: frozenset[MapEntityID],
+    collected: AbstractSet[MapEntityID],
     *,
     rule_set: rules.EntityRules,
     everest_room_tags: bool = True,

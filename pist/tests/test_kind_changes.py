@@ -4,8 +4,8 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from textual.pilot import Pilot
 from textual.widgets import Button, OptionList
+lazy from textual.pilot import Pilot
 
 from berries.entities.rules import EntityKind
 from pist.entities import config as entity_config

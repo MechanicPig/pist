@@ -2,20 +2,21 @@
 
 import os
 import zlib
-from collections.abc import Iterator
 from compression.zstd import ZstdError
 from lzma import LZMAError
 from pathlib import Path, PurePath, PurePosixPath
-from typing import Protocol, Self
+from typing import Protocol
 from zipfile import BadZipFile
+lazy from collections.abc import Iterator
+lazy from typing import Self
 
-from berries.types import StrPath
+lazy from berries.types import StrPath
 
-from .composite_path import CompositePath
 from .dir_fs import DirFileSystem
 from .zip_fs import ZipFileSystem, ZipPath
+lazy from .composite_path import CompositePath
 
-type FileSystemPath = Path | ZipPath
+type FSPath = Path | ZipPath
 type FileSystem = DirFileSystem | ZipFileSystem
 
 
@@ -44,7 +45,7 @@ def read_errors(path: ReadableFile) -> tuple[type[Exception], ...]:
     return (OSError,)
 
 
-def find_exact_child(root: FileSystemPath, name: str) -> FileSystemPath | None:
+def find_exact_child(root: FSPath, name: str) -> FSPath | None:
     """Match the stored spelling of a single name without suppressing access errors."""
     if not name or name in {'.', '..'} or '/' in name:
         raise ValueError(f'Expected a direct child name: {name!r}')

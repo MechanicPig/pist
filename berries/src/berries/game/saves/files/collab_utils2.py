@@ -1,17 +1,18 @@
 """Collab progress with editable values and independently lazy session XML."""
 
 import operator as op
-from collections.abc import Mapping
-from typing import ClassVar
+lazy from collections.abc import Mapping, Set as AbstractSet
+lazy from typing import ClassVar
 
 from collex import KeyedDict
 from pydantic import StrictStr, TypeAdapter
-from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+from yaml.nodes import MappingNode, ScalarNode, SequenceNode
+lazy from yaml.nodes import Node
 
-from berries.game.duration import Duration
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
 from berries.game.saves.lazy_session import LazySession
+lazy from berries.game.duration import Duration
 
 from .save import ModSave
 from .yaml_file import YamlFile
@@ -47,11 +48,11 @@ def _scalar(value: str) -> ScalarNode:
     return ScalarNode(yaml_nodes.STR_TAG, value)
 
 
-def _sequence(values: set[str]) -> SequenceNode:
+def _sequence(values: AbstractSet[str]) -> SequenceNode:
     return SequenceNode('tag:yaml.org,2002:seq', [_scalar(value) for value in sorted(values)])
 
 
-def _mapping(values: dict[str, Node]) -> MappingNode:
+def _mapping(values: Mapping[str, Node]) -> MappingNode:
     return MappingNode(yaml_nodes.MAP_TAG, [(_scalar(key), value) for key, value in values.items()])
 
 
@@ -84,7 +85,7 @@ def _read_payloads(entries: Mapping[str, Node], field: str) -> dict[str, dict[st
 
 
 class CollabUtils2Save(YamlFile, ModSave):
-    mod_name: ClassVar[str] = 'CollabUtils2'
+    module_name: ClassVar[str] = 'CollabUtils2'
     fields = frozenset(
         (
             *_SETS,

@@ -1,29 +1,23 @@
 """Formatting helpers for the campaign and map catalog."""
 
-from collections.abc import Iterable
+lazy from collections.abc import Iterable
 
 from rich.text import Text
 
-from berries.game import campaigns, levels
+from berries.game import levels
 from berries.game.duration import GAME_TIMER_SECONDS_FORMAT
-from berries.game.localizer import LocalizedDialogs, select_translation
+from berries.game.localizer import Localizer
 from pist import map_names
 from pist.save_progress import is_recorded
-from pist.saves import SaveProgress
+lazy from berries.game import campaigns
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from pist.saves import SaveProgress
 
 
 def _add_line(text: Text, label: str, value: object) -> None:
     text.append(f'{label}: ', style='bold')
     text.append(str(value))
     text.append('\n')
-
-
-def _alternate_name_lines(names: dict[str, str], lang: str, *, indent: str) -> Text:
-    text = Text()
-    display = select_translation(names, lang)
-    if lang != 'en' and (name := names.get('en')) is not None and name != display:
-        text.append(f'{indent}英文: {name}\n', style='dim')
-    return text
 
 
 def maps_by_path(
@@ -49,9 +43,8 @@ def map_detail_lines(
     text = Text()
     loaded_map = level[side]
     map_info = loaded_map
-    text.append_text(
-        _alternate_name_lines(map_names.localized_names(level, side, dialogs), lang, indent='  ')
-    )
+    if (english := map_names.english_name(level, side, dialogs, lang)) is not None:
+        text.append(f'  英文: {english}\n', style='dim')
     text.append(f'  来源: {source_name}\n', style='dim')
     text.append(f'  文件: {map_info.file_path}\n', style='dim')
     text.rstrip()
@@ -84,12 +77,9 @@ def map_title(
     marker: str = '• ',
 ) -> Text:
     """Render a map title, marking only its non-default side."""
-    name = map_names.display_name(level, side, dialogs, lang)
+    name = Localizer(dialogs, lang).level_name(level, fallback=True)
     if side is levels.LevelSide.A:
         return Text(f'{marker}{name}')
-    suffix = f' {side.name}'
-    if name.casefold().endswith(suffix.casefold()):
-        name = name[: -len(suffix)]
     text = Text(f'{marker}{name} ')
     text.append(f'[{side.name}面]', style='bright_black')
     return text

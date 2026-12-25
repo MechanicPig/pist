@@ -3,15 +3,16 @@
 import tomllib
 from datetime import UTC, datetime
 from importlib.resources import files
+lazy from collections.abc import Mapping
 
-from pydantic import JsonValue, TypeAdapter, field_validator, model_validator
+from pydantic import BaseModel, TypeAdapter, field_validator, model_validator
+lazy from pydantic import JsonValue
 
 from berries.game.duration import Duration
-from berries.models import FrozenModel
-from berries.pydantic_types import JsonObject
 from pist.records.fields import FORMULA_FIELD_TITLES, RECORD_ATTRIBUTES
 from pist.records.models import MapRecord
-from pist.types import CellValue
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.types import CellValue
 
 from .encoding import MapNameCell
 from .models import (
@@ -22,7 +23,7 @@ from .models import (
 )
 
 
-class SheetFieldSpec(FrozenModel):
+class SheetFieldSpec(BaseModel, frozen=True, extra='forbid'):
     """One supported public field and the remote schema required to use it."""
 
     title: str
@@ -39,7 +40,7 @@ class SheetFieldSpec(FrozenModel):
         return value
 
 
-class SheetFields(FrozenModel):
+class SheetFields(BaseModel, frozen=True, extra='forbid'):
     """Validate the supported schema and decode only explicitly supported cells."""
 
     fields: tuple[SheetFieldSpec, ...]
@@ -78,7 +79,7 @@ class SheetFields(FrozenModel):
             fields=[field for field in remote.fields if field.field_title in titles]
         )
 
-    def comparable(self, values: JsonObject, remote: FieldsResult) -> JsonObject:
+    def comparable(self, values: Mapping[str, JsonValue], remote: FieldsResult) -> JsonObject:
         """Normalize supported cells while ignoring rich-text decoration and extra columns."""
         present = {field.field_title for field in remote.fields}
         result: JsonObject = {}
@@ -86,11 +87,10 @@ class SheetFields(FrozenModel):
             if spec.title not in present:
                 continue
             if spec.title == '地图名':
-                raw = values.get(spec.title)
-                cell = (
-                    None if raw is None or raw == [] or raw == '' else MapNameCell.from_value(raw)
+                cell = MapNameCell.from_value(values.get(spec.title))
+                result[spec.title] = (
+                    [cell.name, cell.video_url] if cell.name or cell.video_url else None
                 )
-                result[spec.title] = None if cell is None else [cell.name, cell.video_url]
                 continue
             value = self.decode(spec, values.get(spec.title))
             if isinstance(value, tuple):
@@ -135,7 +135,7 @@ class SheetFields(FrozenModel):
         raise ValueError(f'Unsupported Smart Sheet field type {spec.type} for {spec.title!r}.')
 
     def apply_remote(
-        self, record: MapRecord, values: JsonObject, remote: FieldsResult
+        self, record: MapRecord, values: Mapping[str, JsonValue], remote: FieldsResult
     ) -> MapRecord:
         """Replace public fields from a remote row, retaining identity and private game metadata."""
         data = record.model_dump()
@@ -147,7 +147,7 @@ class SheetFields(FrozenModel):
                 # Numbering belongs to the coordinated local order, not one row's editor.
                 continue
             if spec.title == '地图名':
-                cell = MapNameCell.from_value(values.get(spec.title, []))
+                cell = MapNameCell.from_value(values.get(spec.title))
                 data.update(map_name=cell.name, video_url=cell.video_url)
                 continue
             value = self.decode(spec, values.get(spec.title))

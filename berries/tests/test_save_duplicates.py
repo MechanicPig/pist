@@ -2,14 +2,14 @@
 
 from copy import deepcopy
 from io import BytesIO, StringIO
-from pathlib import Path
-from typing import Never, cast
+from typing import cast
+lazy from pathlib import Path
+lazy from typing import Never
 
 import pytest
 from lxml import etree
 
 from berries.game.saves.conflicts import (
-    CampaignConflictContext,
     CampaignConflictResolver,
     LevelConflictContext,
     LevelConflictResolver,
@@ -22,6 +22,7 @@ from berries.game.saves.partition import ProgressPartition
 from berries.game.saves.progress import CampaignProgress, LevelProgress, MapProgress
 from berries.game.saves.slot import SaveSlot
 from test_support.save_docs import complete_vanilla, normal_save_xml, require_map
+lazy from berries.game.saves.conflicts import CampaignConflictContext
 
 
 def _area(deaths: int, sid: str = 'Pack/Map') -> str:

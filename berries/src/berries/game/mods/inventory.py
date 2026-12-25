@@ -1,39 +1,25 @@
-"""Manifest facts for an installed physical package, independent of content scanning."""
+"""Local mods and the modules declared by their manifests."""
 
-from collections.abc import Iterator
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Annotated
+from dataclasses import dataclass
+lazy from collections.abc import Iterable, Iterator
+lazy from pathlib import Path
+lazy from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, InstanceOf, ValidateAs, computed_field
+from pydantic import BaseModel, Field, computed_field
+lazy from pydantic import InstanceOf, ValidateAs
 
-from berries.game import everest
-
-from .local import LocalMod
-
-
-@dataclass(frozen=True)
-class Provider:
-    """A specific manifest entry in a specific physical package."""
-
-    filename: str
-    # Filename and index already identify a row within one inventory.
-    metadata: everest.ModMetadata = field(hash=False)
-    index: int
-
-    @property
-    def name(self) -> str:
-        return self.metadata.name
+lazy from .local import LocalMod
+lazy from .manifest import Manifest, ModuleMeta, ModuleSpec
 
 
-class InstalledMod(BaseModel, frozen=True, validate_by_name=True):
-    """A physical package with its source kind and manifest at discovery time."""
+class ModInfo(BaseModel, frozen=True, validate_by_name=True):
+    """The source kind and manifest of a local mod, installed or pending addition."""
 
-    # Keep the live package in memory and the flat path in the inventory.
+    # Keep the live mod in memory and the flat path in the inventory.
     mod: InstanceOf[LocalMod] | Annotated[LocalMod, ValidateAs(Path, LocalMod)] = Field(
         validation_alias='path', exclude=True
     )
-    manifest: everest.Manifest
+    manifest: Manifest
     is_archive: bool
 
     @computed_field
@@ -47,51 +33,92 @@ class InstalledMod(BaseModel, frozen=True, validate_by_name=True):
         return self.mod.path
 
     @property
-    def primary_metadata(self) -> everest.ModMetadata | None:
-        """Return the first metadata entry, used for package display."""
+    def primary(self) -> ModuleMeta | None:
+        """Return the first manifest entry, or None for an empty manifest."""
         return self.manifest[0] if self.manifest else None
 
     @property
-    def metadata_name(self) -> str | None:
-        """Return the first metadata name, used as the package display name."""
-        return self.primary_metadata.name if self.primary_metadata is not None else None
+    def module_names(self) -> list[str]:
+        """Return module names in manifest order, including duplicates."""
+        return [meta.name for meta in self.manifest]
 
-    @property
-    def metadata_version(self) -> str | None:
-        """Return the first metadata version, used for package display."""
-        version = self.primary_metadata.version if self.primary_metadata is not None else None
-        return None if version is None else str(version)
+    def iter_providers(self) -> Iterator[Provider[Self]]:
+        for i in range(len(self.manifest)):
+            yield Provider(self, i)
 
-    @property
-    def metadata_names(self) -> tuple[str, ...]:
-        """Return every metadata name provided by this package."""
-        return tuple(metadata.name for metadata in self.manifest)
-
-    def iter_providers(self) -> Iterator[Provider]:
-        for i, metadata in enumerate(self.manifest):
-            yield Provider(self.filename, metadata, i)
-
-    def iter_dependencies(self) -> Iterator[everest.Dependency]:
+    def iter_dependencies(self) -> Iterator[ModuleSpec]:
         """Yield required dependencies declared by every manifest entry."""
         for metadata in self.manifest:
             yield from metadata.dependencies
 
-    def iter_optional_dependencies(self) -> Iterator[everest.Dependency]:
+    def iter_optional_dependencies(self) -> Iterator[ModuleSpec]:
         """Yield optional dependencies declared by every manifest entry."""
         for metadata in self.manifest:
             yield from metadata.optional_dependencies
 
 
+class Provider[M: ModInfo = ModInfo]:
+    """One module declaration identified by its source mod and manifest index."""
+
+    def __init__(self, mod: M, index: int) -> None:
+        if not 0 <= index < len(mod.manifest):
+            raise IndexError(index)
+        self._mod = mod
+        self._index = index
+
+    @property
+    def mod(self) -> M:
+        return self._mod
+
+    @property
+    def index(self) -> int:
+        return self._index
+
+    @property
+    def filename(self) -> str:
+        return self.mod.filename
+
+    @property
+    def metadata(self) -> ModuleMeta:
+        return self.mod.manifest[self.index]
+
+    @property
+    def name(self) -> str:
+        return self.metadata.name
+
+    def __hash__(self) -> int:
+        # File and position identify the entry within a single inventory.
+        return hash((self.filename, self.index))
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Provider):
+            return NotImplemented
+        return self.index == other.index and (
+            self.mod is other.mod
+            or (self.filename == other.filename and self.metadata == other.metadata)
+        )
+
+    def __repr__(self) -> str:
+        return f'<Provider filename={self.filename!r} index={self.index} name={self.name!r}>'
+
+
+def select_enabled_mods[M: ModInfo](
+    mods: Iterable[M], disabled_filenames: Iterable[str]
+) -> list[M]:
+    """Filter a manifest or content scan in discovery order."""
+    disabled = set(disabled_filenames)
+    return [mod for mod in mods if mod.filename not in disabled]
+
+
 @dataclass(frozen=True)
 class ModInventory:
-    """All successfully read packages, including disabled ones, in discovery order."""
+    """All successfully read mods, including disabled ones, in discovery order."""
 
-    mods: tuple[InstalledMod, ...]
+    mods: tuple[ModInfo, ...]
     disabled_filenames: tuple[str, ...]
     skipped_filenames: tuple[str, ...] = ()
     occupied_filenames: frozenset[str] = frozenset()
 
     @property
-    def enabled_mods(self) -> tuple[InstalledMod, ...]:
-        disabled = set(self.disabled_filenames)
-        return tuple(mod for mod in self.mods if mod.filename not in disabled)
+    def enabled_mods(self) -> list[ModInfo]:
+        return select_enabled_mods(self.mods, self.disabled_filenames)

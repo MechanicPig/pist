@@ -1,8 +1,8 @@
 """Textual theme changes persist without a separate application switching path."""
 
 import asyncio
-from pathlib import Path
-from typing import Literal
+lazy from pathlib import Path
+lazy from typing import Literal
 
 import pytest
 from catalog_factory import make_campaign_catalog
@@ -14,7 +14,7 @@ from pist.ui.maps.browser.app import MapBrowserApp
 from pist.ui.messages import DiagnosticApp
 from pist.ui.records.app import RecordBrowserApp
 from pist.ui.theme import configure_theme
-from pist.ui.tui import RefreshableCssApp
+lazy from pist.ui.tui import RefreshableCssApp
 
 
 @pytest.mark.parametrize('workflow', ('maps', 'records'))

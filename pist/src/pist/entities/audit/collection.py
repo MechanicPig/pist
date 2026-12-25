@@ -1,11 +1,12 @@
 """Turn encountered collected-entity rule issues into raw audit input."""
 
 from collections import defaultdict
-from collections.abc import Iterable
+lazy from collections.abc import Iterable
 
-from pist.entities.collected import CollectedEntityReviewIssue
+lazy from pist.entities.collected import CollectedEntityReviewIssue
 
-from .models import AuditGroup, AuditOccurrence, AuditReport, AuditSource
+from .models import AuditGroup, AuditOccurrence, AuditReport
+lazy from .models import AuditSource
 
 
 def collected_issues_report(

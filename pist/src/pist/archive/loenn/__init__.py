@@ -44,7 +44,7 @@ class LoennPlacement:
 class LoennMod:
     """One validated Mod package and its Everest metadata name."""
 
-    path: fs.FileSystemPath
+    path: fs.FSPath
     metadata_name: str
 
 
@@ -234,7 +234,7 @@ def _read_mod_placements(
     return tuple(placements), tuple(warnings)
 
 
-def _read_display_names(loenn_dir: fs.FileSystemPath, *, lang: str) -> dict[str, str]:
+def _read_display_names(loenn_dir: fs.FSPath, *, lang: str) -> dict[str, str]:
     lang_dir = _find_child(loenn_dir, LOENN_LANG_DIRNAME)
     if lang_dir is None:
         return {}
@@ -380,13 +380,13 @@ def _format_mod_names(mod_names: Iterable[str], labels: Mapping[str, str]) -> st
     )
 
 
-def _find_child(root: fs.FileSystemPath, name: str) -> fs.FileSystemPath | None:
+def _find_child(root: fs.FSPath, name: str) -> fs.FSPath | None:
     if not root.is_dir():
         return None
     return next((path for path in root.iterdir() if path.name.casefold() == name.casefold()), None)
 
 
-def _read_loenn_text(path: fs.FileSystemPath) -> str:
+def _read_loenn_text(path: fs.FSPath) -> str:
     """Read Mod-provided Loenn metadata without rejecting legacy ANSI files."""
     data = path.read_bytes()
     for encoding in ('utf-8-sig', 'gb18030', 'cp1252'):

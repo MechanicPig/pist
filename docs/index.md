@@ -15,6 +15,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [TODO](TODO.md) | 当前待办与已完成阶段的进度。 |
+| [Berries 领域概念](domain-concepts.md) | Mod 与模块、地图集与关卡、分面与地图文件的关系，以及对应的存档标识。 |
 | [Berries 使用指南](berries-usage.md) | 公共包的任务式使用说明。 |
 | [存档领域 API](saves-domain-api.md) | 当前存档领域对象、内存文档与一次性读写、槽位、集合与组合业务契约。 |
 | [存档容器与成员关系](saves-containers.md) | 分区唯一性与进度丢失背景、成员修改协调、Blender 普通字典及引用语义。 |
@@ -35,6 +36,7 @@
 
 ## 已完成且仍有效的总结
 
+- [文件系统选型与地图浏览实测](finished/filesystem-backends.md)对比标准库、九个第三方库和 Berries 的 ZIP 与目录查询，区分索引成本、跳过禁用 Mod 和替换内容层对首屏的影响。
 - [存档 XML 字段绑定](finished/save-xml-binding.md)说明声明式绑定、领域协调、构造校验与输出的分工。
 - [地图浏览 Dialog 加载性能](finished/dialog-load-performance.md)：同一份游戏安装下全语言与首选语言加英语的扫描、整合及内存对照。
 - [Duration 设计回顾](finished/duration-design.md)：精确时长、单位转换、格式化及应用边界的改造。

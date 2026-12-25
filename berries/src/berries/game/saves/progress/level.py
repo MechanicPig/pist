@@ -1,16 +1,15 @@
 """Complete AreaStats values and exact, optionally unresolved Level identities."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Self
+lazy from collections.abc import Iterable
+lazy from typing import Self
 
 from lxml import etree
 from pydantic import TypeAdapter
 
 from berries.game.levels import LevelSide
 from berries.game.saves.codecs import values as values_codec
-from berries.game.saves.codecs.xml import fields as xml_fields
-from berries.game.saves.codecs.xml import schema, tree
+from berries.game.saves.codecs.xml import fields as xml_fields, schema, tree
 from berries.game.saves.errors import BadProgressSave, UnresolvedLevelIdentityError
 from berries.game.vanilla import VANILLA_SIDS
 
@@ -125,7 +124,7 @@ class LevelProgress:
             modes.append(progress.to_xml())
         return root
 
-    def validate_output(self, *, sides: tuple[LevelSide, ...] = tuple(LevelSide)) -> None:
+    def validate_output(self, *, sides: Iterable[LevelSide] = tuple(LevelSide)) -> None:
         """Check chapter structure and selected values without encoding or replacing Maps."""
         self._validate_maps()
         _ = xml_fields.XML_TEXT_ADAPTER.validate_python(self.sid)

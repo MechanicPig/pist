@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 from aiohttp import ClientConnectionError, ClientResponseError, RequestInfo, ServerDisconnectedError
@@ -10,20 +10,20 @@ from multidict import CIMultiDict, CIMultiDictProxy
 from sheet_factory import FakeSheet, make_sheet_fields
 from yarl import URL
 
-from berries.pydantic_types import JsonObject
 from pist.records.batch import RecordSyncBatch
 from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
 from pist.records.sync import RecordSyncService
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.models import (
+from pist.smartsheet.models import SmartSheetSelect
+from pist.smartsheet.response import needs_option_refresh
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.smartsheet.models import (
     FieldsResult,
     MainSheetSnapshot,
     RecordWrite,
     SmartSheetRecord,
-    SmartSheetSelect,
 )
-from pist.smartsheet.response import needs_option_refresh
 
 
 class OptionResponseSheet(FakeSheet):

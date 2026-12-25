@@ -1,59 +1,30 @@
 """Translate the installed manifests into constraints over physical file switches."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import combinations
-from typing import Literal
+lazy from collections.abc import Iterable, Iterator, Mapping, Set as AbstractSet
+lazy from typing import Literal
 
-from berries.game.everest import DEFAULT_VERSION, Dependency, Version
-
-from .graph import DepGraph
-from .inventory import Provider
-from .requirements import BUILTINS, iter_effective_deps, satisfies
+from berries.game.mods.dependencies.requirements import BUILTINS, iter_unique_deps, satisfies
+from berries.game.mods.manifest import DEFAULT_VERSION
+lazy from berries.game.mods.dependencies import BuiltinVersions, DepGraph, ModConflictRule
+lazy from berries.game.mods.inventory import Provider
+lazy from berries.game.mods.manifest import ModuleSpec
 
 
 @dataclass(frozen=True)
 class ModRequirement:
-    """File pins have no module name. A named exclusion records each matched file."""
+    """File pins and exclusions use exact filenames without a module name."""
 
     name: str | None = None
-    dependency: Dependency | None = None
+    spec: ModuleSpec | None = None
     filename: str | None = None
     optional: bool = False
     source: Provider | None = None
     excluded: bool = False
     fixed: bool = False
-
-
-@dataclass(frozen=True)
-class ModConflict:
-    """All members present together. Strings are exact names or explicit file: selectors."""
-
-    members: tuple[str | Dependency, ...]
-    message: str
-
-    def __post_init__(self) -> None:
-        if len(self.members) < 2 or isinstance(self.members, str):
-            raise ValueError('A conflict needs at least two members.')
-
-    def iter_groups(self, graph: DepGraph) -> Iterator[tuple[str, ...]]:
-        """Each member matches any one of its provider files."""
-        for item in self.members:
-            if isinstance(item, Dependency):
-                yield tuple(
-                    p.filename for p in graph.providers(item.name) if satisfies(p.metadata, item)
-                )
-            elif item.startswith('file:'):
-                file = item.removeprefix('file:')
-                yield (file,) if file in graph.mods else ()
-            else:
-                yield tuple(p.filename for p in graph.providers(item.removeprefix('name:')))
-
-    def matches(self, graph: DepGraph, enabled: AbstractSet[str]) -> bool:
-        return all(not enabled.isdisjoint(group) for group in self.iter_groups(graph))
 
 
 @dataclass(frozen=True)
@@ -75,13 +46,6 @@ class DuplicateProviders:
         return self.left.name
 
 
-@dataclass(frozen=True)
-class FileExclusion:
-    """All selectors imposing the same physical exclusion."""
-
-    requests: tuple[ModRequirement, ...]
-
-
 type Clause = tuple[int, ...]
 
 
@@ -100,21 +64,23 @@ class Constraint:
         'cycle',
         'fixed',
     ]
-    reason: ModRequirement | ModConflict | ResolutionCycle | FileExclusion | DuplicateProviders
+    reason: ModRequirement | ModConflictRule | ResolutionCycle | DuplicateProviders
     clauses: tuple[Clause, ...]
 
 
-class PackageRules:
+class ResolutionRules:
     """Immutable for one graph and engine configuration. No solver sessions are retained."""
 
-    def __init__(self, graph: DepGraph, versions: Mapping[str, Version]) -> None:
+    def __init__(self, graph: DepGraph, versions: BuiltinVersions) -> None:
         self.graph = graph
         self.versions = versions
         self.ids = {file: i for i, file in enumerate(graph.mods, 1)}
         self.files = tuple(graph.mods)
         self.providers = {
             name: sorted(
-                group, key=lambda p: (p.metadata.version or DEFAULT_VERSION).numbers, reverse=True
+                group,
+                key=lambda p: (p.metadata.version or DEFAULT_VERSION).as_tuple(),
+                reverse=True,
             )
             for name, group in graph.by_name.items()
         }
@@ -124,8 +90,7 @@ class PackageRules:
         """Undirected links across all alternatives, including unselected siblings."""
         neighbors: defaultdict[str, set[str]] = defaultdict(set)
 
-        def connect(file: str, name: str) -> None:
-            providers = self.graph.providers(name)
+        def connect(file: str, providers: tuple[Provider, ...] | None) -> None:
             if not providers:
                 return
             # One representative connects all providers and consumers without
@@ -137,15 +102,11 @@ class PackageRules:
 
         for file, mod in self.graph.mods.items():
             for metadata in mod.manifest:
-                connect(file, metadata.name)
-                for dep in iter_effective_deps(metadata):
-                    # Only unsatisfied engine declarations can cause a delayed
-                    # lookup by the original name (notably EverestCore).
-                    if dep.builtin:
-                        version = self.versions.get(dep.name)
-                        if version is None or dep.accepts(version):
-                            continue
-                    connect(file, dep.presence_name)
+                connect(file, self.graph.providers(metadata.name))
+                for dep in iter_unique_deps(metadata):
+                    if dep.is_builtin and dep.accepts(self.versions.version_for(dep.name)):
+                        continue
+                    connect(file, dep.find_delayed(self.graph.by_name))
         return neighbors
 
     def _candidates(self, req: ModRequirement) -> Clause:
@@ -155,7 +116,7 @@ class PackageRules:
         return tuple(
             self.ids[p.filename]
             for p in self.providers.get(req.name, ())
-            if req.dependency is None or satisfies(p.metadata, req.dependency)
+            if req.spec is None or satisfies(p.metadata, req.spec)
         )
 
     @cached_property
@@ -182,14 +143,12 @@ class PackageRules:
             for p in mod.iter_providers():
                 if p.name in BUILTINS:
                     yield Constraint('invalid', ModRequirement(p.name, source=p), ((-src,),))
-                for dep in iter_effective_deps(p.metadata):
-                    req = ModRequirement(dep.name, dep.dependency, source=p, optional=dep.optional)
-                    if dep.builtin:
-                        # An optional alias can be absent at the time of registration.
-                        if dep.optional and dep.presence_name not in BUILTINS:
-                            continue
-                        version = self.versions.get(dep.name)
-                        if version is not None and not dep.accepts(version):
+                for dep in iter_unique_deps(p.metadata):
+                    req = ModRequirement(dep.name, dep.spec, source=p, optional=dep.optional)
+                    if dep.is_builtin:
+                        if not dep.is_skippable() and not dep.accepts(
+                            self.versions.version_for(dep.name)
+                        ):
                             yield Constraint('invalid', req, ((-src,),))
                         continue
 
@@ -197,7 +156,7 @@ class PackageRules:
                     exclusions: list[Clause] = []
                     for q in self.providers.get(dep.name, ()):
                         candidate = self.ids[q.filename]
-                        if satisfies(q.metadata, dep.dependency):
+                        if satisfies(q.metadata, dep):
                             choices.append(candidate)
                         elif dep.optional:
                             exclusions.append(incompatible(src, candidate))
@@ -221,15 +180,12 @@ class PackageRules:
         self,
         roots: Iterable[ModRequirement],
         fixed: AbstractSet[str],
-        excluded: Mapping[tuple[str, ...], list[ModRequirement]],
-        conflicts: Iterable[ModConflict],
+        excluded: Iterable[str],
+        conflicts: Iterable[ModConflictRule],
         include_optional: bool,
     ) -> Iterator[Constraint]:
         for req in roots:
             yield Constraint('root', req, (self._candidates(req),))
-        for files, requests in excluded.items():
-            clauses = tuple((-self.ids[f],) for f in files)
-            yield Constraint('exclude', FileExclusion(tuple(requests)), clauses)
 
         # Being enabled before the request constrains alternatives without
         # pulling unrelated dependencies into the requested closure.
@@ -241,13 +197,20 @@ class PackageRules:
                 held[self.ids[f]] = variable
                 yield Constraint('fixed', ModRequirement(filename=f, fixed=True), ((variable,),))
 
+        for f in dict.fromkeys(excluded):
+            # A baseline mod is enabled even if its dependency closure isn't requested.
+            file = self.ids[f]
+            req = ModRequirement(filename=f, excluded=True)
+            yield Constraint('exclude', req, ((-held.get(file, file),),))
+
         if held or include_optional:
             yield from self._iter_manifest_constraints(held, include_optional)
         else:
             yield from self._base
 
         for rule in conflicts:
-            groups = list(rule.iter_groups(self.graph))
+            # Stable auxiliary variable order keeps hash randomization out of conflict cores.
+            groups = sorted(rule.iter_groups(self.graph))
             if not all(groups):
                 continue
             encoding: list[Clause] = []

@@ -3,8 +3,9 @@
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import overload
+lazy from collections.abc import Iterable
 
-from berries.types import StrPath
+lazy from berries.types import StrPath
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,25 +65,26 @@ class CompositePath:
         return self.outer.is_absolute()
 
     def joinpath(self, *parts: StrPath | CompositePath) -> CompositePath:
-        """Join inside the current layer, retaining any additional boundaries."""
+        """Join consecutive segments in one batch per container layer."""
         path: CompositePath = self
+        pending: list[StrPath] = []
         for part in parts:
-            path = path / part
+            if isinstance(part, CompositePath):
+                path = _join_composite(path, part, pending)
+                pending.clear()
+            else:
+                pending.append(part)
+        if pending:
+            return CompositePath(path.outer, path.inner.joinpath(*pending))
         return path
 
     def __truediv__(self, part: StrPath | CompositePath) -> CompositePath:
-        if isinstance(part, CompositePath):
-            return part.__rtruediv__(self)
-        return CompositePath(self.outer, self.inner / part)
+        return self.joinpath(part)
 
     def __rtruediv__(self, base: PurePath | CompositePath) -> CompositePath:
         if not isinstance(base, (PurePath, CompositePath)):
             return NotImplemented
-        if isinstance(self.outer, PurePath):
-            prefix = base.inner if isinstance(base, CompositePath) else base
-            if self.outer.anchor or self.outer.parser is not prefix.parser:
-                raise ValueError(f'Cannot join {self.outer!r} onto {base!r}')
-        return CompositePath(base / self.outer, self.inner)
+        return _join_composite(base, self)
 
     @overload
     def relative_to(self, other: PurePath) -> CompositePath: ...
@@ -108,3 +110,19 @@ class CompositePath:
         except ValueError:
             return False
         return True
+
+
+def _join_composite(
+    base: PurePath | CompositePath, part: CompositePath, pending: Iterable[StrPath] = ()
+) -> CompositePath:
+    """Join pending segments and the outermost container name before rebuilding boundaries."""
+    if isinstance(part.outer, CompositePath):
+        outer = _join_composite(base, part.outer, pending)
+    else:
+        prefix = base.inner if isinstance(base, CompositePath) else base
+        if part.outer.anchor or part.outer.parser is not prefix.parser:
+            raise ValueError(f'Cannot join {part.outer!r} onto {base!r}')
+        outer = prefix.joinpath(*pending, part.outer)
+        if isinstance(base, CompositePath):
+            outer = CompositePath(base.outer, outer)
+    return CompositePath(outer, part.inner)

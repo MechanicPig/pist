@@ -3,13 +3,13 @@
 import os
 from typing import IO, Protocol, cast, overload
 
-from lxml import etree
+lazy from lxml import etree
 
 from berries.file_io import read_binary, write_text
 from berries.game.saves.codecs.xml import tree
 from berries.game.saves.codecs.xml.model import XmlModel
 from berries.text_doc_io import SupportsFromBytes, SupportsFromString
-from berries.types import AnyFile, StrPath
+lazy from berries.types import AnyFile, StrPath
 
 _MISSING = sentinel('_MISSING')
 

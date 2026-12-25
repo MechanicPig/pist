@@ -3,16 +3,14 @@
 import asyncio
 import os
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import uuid4
+lazy from pathlib import Path
 
 import pytest
 from aiohttp import ClientSession
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from berries.game.duration import Duration
-from berries.models import ExternalModel
-from berries.pydantic_types import JsonObject
 from pist.credentials.store import CredentialStore
 from pist.records.batch import RecordSyncBatch
 from pist.records.models import MapRecord
@@ -20,17 +18,14 @@ from pist.records.order import plan_record_move
 from pist.records.store import RecordStore, RecordSyncState
 from pist.records.sync import RecordSyncConflict, RecordSyncService
 from pist.smartsheet.client import REQUEST_TIMEOUT, TencentSmartSheetClient
-from pist.smartsheet.models import (
-    FieldsResult,
-    MainSheetSnapshot,
-    SmartSheetRecord,
-    TencentApiResp,
-)
+from pist.smartsheet.models import TencentApiResp
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.smartsheet.models import FieldsResult, MainSheetSnapshot, SmartSheetRecord
 
 TEST_FILE_TITLE = 'Pist 同步测试（合成数据）'
 
 
-class TestFileMetadata(ExternalModel):
+class TestFileMetadata(BaseModel):
     __test__ = False
 
     file_id: str = Field(validation_alias='ID')

@@ -1,8 +1,8 @@
 """Exercise explicit interpretation rules through file reads and multi-map HTTP navigation."""
 
 import asyncio
-from pathlib import Path
 from struct import pack
+lazy from pathlib import Path
 
 import pytest
 from aiohttp import ClientSession

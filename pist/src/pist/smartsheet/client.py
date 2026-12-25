@@ -1,18 +1,19 @@
 """Asynchronous Tencent Docs Smart Sheet API client."""
 
 import asyncio
-from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from types import TracebackType
-from typing import Self
 from urllib.parse import urlparse
+lazy from collections.abc import AsyncGenerator
+lazy from types import TracebackType
+lazy from typing import Self
 
-from aiohttp import ClientResponse, ClientSession, ClientTimeout, TCPConnector
-from pydantic import BaseModel
+from aiohttp import ClientSession, ClientTimeout, TCPConnector
+lazy from aiohttp import ClientResponse
+lazy from pydantic import BaseModel
 
-from berries.pydantic_types import JsonObject
-from pist.credentials.store import CredentialStore
 from pist.timing import annotate, count_request, timed_async
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.credentials.store import CredentialStore
 
 from . import models
 

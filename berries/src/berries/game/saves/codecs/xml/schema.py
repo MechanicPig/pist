@@ -1,14 +1,12 @@
 """Schema checks and temporary XML collection adapters for save value models."""
 
-from collections.abc import Iterator
-from collections.abc import Set as AbstractSet
+lazy from collections.abc import Iterator, Set as AbstractSet
 
-from lxml import etree
+lazy from lxml import etree
 
 from berries.game.saves.unknown import report_unknown_field
 
-from . import fields as xml_fields
-from . import tree
+from . import fields as xml_fields, tree
 
 _EMPTY: frozenset[str] = frozenset()
 

@@ -1,19 +1,23 @@
 """Command-line entry point for pist."""
 
-import argparse
 import sys
+from dataclasses import dataclass
+from inspect import isawaitable
 from pathlib import Path
 
 # Help and argument errors exit before any command dependencies are needed.
 lazy import asyncio
 lazy import json
+lazy from collections.abc import Sequence
 lazy from datetime import UTC, datetime
 lazy from getpass import getpass
+lazy from typing import Annotated
 
+from cyclopts import App, Parameter
 lazy from aiohttp import ClientError
 lazy from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 
-lazy from berries.game.mod_scan import ModScanProgress
+lazy from berries.game.mods.scanner import ModScanProgress
 lazy from berries.utils import format_error
 
 from .paths import PIST_DIR
@@ -38,126 +42,42 @@ MOD_REPORT_DIR = PIST_DIR / 'mods'
 
 type SettingValue = Path | str | None
 
+# Cyclopts' default int conversion rounds fractional values, including record IDs.
+type _Int = Annotated[int, Parameter(converter=lambda _, tokens: int(tokens[0].value))]
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog='pist')
-    subcommands = parser.add_subparsers(dest='command', required=True)
 
-    credentials = subcommands.add_parser(
-        'credentials', help='Manage local application credentials.'
-    )
-    credentials_subcommands = credentials.add_subparsers(dest='credentials_command', required=True)
-    credentials_subcommands.add_parser(
-        'set', help='Store direct Tencent Docs credentials securely.'
-    )
+@dataclass(frozen=True)
+class _GameOptions:
+    game_dir: Path | None = None
+    """Use this installation instead of the configured game directory."""
+    whitelist: Path | None = None
+    """Everest whitelist, relative to Mods unless absolute."""
+    blacklist: Path | None = None
+    """Temporary blacklist, relative to Mods unless absolute."""
+    whitelist_full_override: bool = False
+    """When a whitelist is supplied, load only the Mods it lists."""
 
-    settings = subcommands.add_parser('settings', help='Manage local presentation settings.')
-    settings_subcommands = settings.add_subparsers(dest='settings_command', required=True)
-    settings_subcommands.add_parser('show', help='Print current local settings.')
-    dialog_lang = settings_subcommands.add_parser(
-        'dialog-lang', help='Set the Dialog language (with English fallback).'
-    )
-    dialog_lang.add_argument('lang', help='Language code, for example zh-cn or en.')
-    for name, help_text, value_name, value_type in (
-        (
-            'game-dir',
-            'Set or clear the default Game installation directory.',
-            'directory',
-            Path,
-        ),
-        ('smartsheet-url', 'Set or clear the default Tencent Docs Smart Sheet URL.', 'url', str),
-    ):
-        setting = settings_subcommands.add_parser(name, help=help_text)
-        setting_subcommands = setting.add_subparsers(dest='settings_action', required=True)
-        set_value = setting_subcommands.add_parser('set', help=f'Set the default {value_name}.')
-        set_value.add_argument(value_name, type=value_type)
-        setting_subcommands.add_parser('clear', help=f'Clear the default {value_name}.')
 
-    sheet = subcommands.add_parser('sheet', help='Read Tencent Docs Smart Sheet metadata.')
-    sheet_subcommands = sheet.add_subparsers(dest='sheet_command', required=True)
-    inspect = sheet_subcommands.add_parser(
-        'inspect', help='Save raw sheet metadata and print a short summary.'
-    )
-    inspect.add_argument('source', nargs='?', help='Smart Sheet URL or file ID.')
-    inspect.add_argument(
-        '--record-limit', type=int, default=3, help='Sample records per sub-sheet.'
-    )
-    inspect.add_argument(
-        '--output-dir',
-        type=Path,
-        default=INSPECT_DIR,
-        help='Ignored directory for UTF-8 raw inspection JSON.',
-    )
-    report = sheet_subcommands.add_parser(
-        'report', help='Create a field-coverage Markdown report from raw inspection JSON.'
-    )
-    report.add_argument('input_path', type=Path, help='Raw JSON created by pist sheet inspect.')
-    report.add_argument(
-        '--output-path', type=Path, help='Markdown output path; defaults beside input.'
-    )
+type _Game = Annotated[_GameOptions, Parameter(name='*')]
+_DEFAULT_GAME = _GameOptions()
 
-    records = subcommands.add_parser('records', help='Manage saved local map records.')
-    records_subcommands = records.add_subparsers(dest='records_command', required=True)
-    records_subcommands.add_parser(
-        'browse', help='Browse and edit local history without game files.'
-    )
-    sync = records_subcommands.add_parser(
-        'sync', help='Synchronize one saved local record to the main table.'
-    )
-    sync.add_argument(
-        'record_id', type=int, help='Internal local record ID, not the formal record number.'
-    )
-    sync.add_argument('--sheet-source', help='Smart Sheet URL or file ID; defaults to settings.')
-    mods = subcommands.add_parser('mods', help='Inspect locally enabled Mods.')
-    mods_subcommands = mods.add_subparsers(dest='mods_command', required=True)
-    scan = mods_subcommands.add_parser('scan', help='Save an offline enabled-Mod inventory.')
-    scan.add_argument('--game-dir', type=Path, help='Game installation directory.')
-    scan.add_argument(
-        '--output-dir',
-        type=Path,
-        default=MOD_REPORT_DIR,
-        help='Ignored directory for UTF-8 Mod scan JSON.',
-    )
 
-    maps = subcommands.add_parser('maps', help='Browse maps available to the game.')
-    maps_subcommands = maps.add_subparsers(dest='maps_command', required=True)
-    browse = maps_subcommands.add_parser('browse', help='Browse active maps in a terminal UI.')
-    browse.add_argument('--game-dir', type=Path, help='Game installation directory.')
-    browse.add_argument(
-        '--save-slot', type=int, help='Show native stats from this slot (default: first available).'
-    )
+def _group(parent: App, name: str, help_text: str) -> App:
+    return parent.command(App(name=name, help=help_text, version_flags=()))
 
-    entities = subcommands.add_parser('entities', help='Inspect and maintain entity rules.')
-    entities_subcommands = entities.add_subparsers(dest='entities_command', required=True)
-    audit = entities_subcommands.add_parser('audit', help='Review entity audit evidence.')
-    audit.add_argument(
-        'input_path',
-        type=Path,
-        nargs='?',
-        help='Optional JSON entity audit report; defaults to the latest import.',
-    )
-    audit.add_argument(
-        '--game-dir', type=Path, help='Game installation directory for map progress sort.'
-    )
-    for command in (scan, browse):
-        command.add_argument(
-            '--whitelist',
-            type=Path,
-            help='Everest --whitelist file; relative paths resolve under Mods.',
-        )
-        command.add_argument(
-            '--blacklist',
-            dest='temporary_blacklist',
-            type=Path,
-            help='Everest --blacklist file; relative paths resolve under Mods.',
-        )
-        command.add_argument(
-            '--whitelist-full-override',
-            action='store_true',
-            help='Match Everest WhitelistFullOverride behavior.',
-        )
 
-    return parser
+app = App(
+    name='pist', version_flags=(), default_parameter=Parameter(negative=False), help_on_error=True
+)
+credentials = _group(app, 'credentials', 'Manage local application credentials.')
+settings = _group(app, 'settings', 'Manage local presentation settings.')
+game_dir_settings = _group(settings, 'game-dir', 'Default game directory.')
+sheet_url_settings = _group(settings, 'smartsheet-url', 'Default Tencent Docs Smart Sheet URL.')
+sheet = _group(app, 'sheet', 'Read Tencent Docs Smart Sheet metadata.')
+records = _group(app, 'records', 'Manage saved local map records.')
+mods = _group(app, 'mods', 'Inspect locally enabled Mods.')
+maps = _group(app, 'maps', 'Browse maps available to the game.')
+entities = _group(app, 'entities', 'Inspect and maintain entity rules.')
 
 
 async def set_credentials(store: CredentialStore) -> None:
@@ -182,10 +102,6 @@ def set_dialog_lang(store: SettingsStore, lang: str) -> None:
         raise ValueError('A Dialog language code is required.')
     update_settings(store, dialog_lang=lang)
     print(f'Dialog language saved: {lang}')
-
-
-def setting_value(args: argparse.Namespace) -> SettingValue:
-    return getattr(args, 'directory', None) or getattr(args, 'url', None)
 
 
 def set_default_setting(store: SettingsStore, key: str, value: SettingValue) -> None:
@@ -295,7 +211,7 @@ def mod_scan_summary(result: ModScanReport) -> dict[str, object]:
         'collab_mod_count': sum(mod.collab_id is not None for mod in result.mods),
         'sample': [
             {
-                'metadata_name': mod.metadata_name,
+                'metadata_name': mod.primary.name,
                 'filename': mod.filename,
                 'collab_id': mod.collab_id,
                 'map_file_count': len(mod.map_files),
@@ -311,13 +227,13 @@ def scan_mods(
     output_dir: Path,
     *,
     whitelist_path: Path | None,
-    temporary_blacklist_path: Path | None,
+    temp_blacklist_path: Path | None,
     whitelist_full_override: bool,
 ) -> None:
     result = ModScanner(
         game_dir,
         whitelist_path=whitelist_path,
-        temporary_blacklist_path=temporary_blacklist_path,
+        temp_blacklist_path=temp_blacklist_path,
         whitelist_full_override=whitelist_full_override,
     ).scan()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -350,14 +266,14 @@ async def browse_game_maps(
     sheet_client: TencentSmartSheetClient,
     sheet_source: str | None,
     whitelist_path: Path | None,
-    temporary_blacklist_path: Path | None,
+    temp_blacklist_path: Path | None,
     whitelist_full_override: bool,
 ) -> None:
     dialog_languages = {settings.dialog_lang, 'en'}
     scanner = ModScanner(
         game_dir,
         whitelist_path=whitelist_path,
-        temporary_blacklist_path=temporary_blacklist_path,
+        temp_blacklist_path=temp_blacklist_path,
         whitelist_full_override=whitelist_full_override,
         dialog_languages=dialog_languages,
     )
@@ -398,85 +314,162 @@ async def browse_game_maps(
     )
 
 
-async def async_main(args: argparse.Namespace) -> None:
-    store = CredentialStore()
-    settings_store = SettingsStore()
-    if args.command == 'credentials' and args.credentials_command == 'set':
-        await set_credentials(store)
-    elif args.command == 'settings' and args.settings_command == 'dialog-lang':
-        set_dialog_lang(settings_store, args.lang)
-    elif args.command == 'settings' and args.settings_command == 'show':
-        print(settings_store.load().model_dump_json(indent=2))
-    elif args.command == 'settings' and args.settings_command in {'game-dir', 'smartsheet-url'}:
-        key = args.settings_command.replace('-', '_')
-        set_default_setting(
-            settings_store,
-            key,
-            setting_value(args) if args.settings_action == 'set' else None,
-        )
-    elif args.command == 'sheet' and args.sheet_command == 'inspect':
-        await inspect_sheet(
-            store,
-            default_sheet_source(args.source, settings_store.load()),
-            args.record_limit,
-            args.output_dir,
-        )
-    elif args.command == 'sheet' and args.sheet_command == 'report':
-        output_path = create_sheet_report(args.input_path, args.output_path)
-        print(f'Field-coverage report saved to: {output_path}')
-    elif args.command == 'records' and args.records_command == 'browse':
-        source = settings_store.load().smartsheet_url
-        await browse_records(
-            settings_store=settings_store,
-            client=TencentSmartSheetClient(store) if source is not None else None,
-            source=source,
-        )
-    elif args.command == 'records' and args.records_command == 'sync':
-        await sync_saved_record(
-            store,
-            default_sheet_source(args.sheet_source, settings_store.load()),
-            args.record_id,
-        )
-    elif args.command == 'mods' and args.mods_command == 'scan':
-        scan_mods(
-            default_game_dir(args.game_dir, settings_store.load()),
-            args.output_dir,
-            whitelist_path=args.whitelist,
-            temporary_blacklist_path=args.temporary_blacklist,
-            whitelist_full_override=args.whitelist_full_override,
-        )
-    elif args.command == 'maps' and args.maps_command == 'browse':
-        settings = settings_store.load()
-        await browse_game_maps(
-            default_game_dir(args.game_dir, settings),
-            args.save_slot,
-            settings=settings,
-            settings_store=settings_store,
-            sheet_client=TencentSmartSheetClient(store),
-            sheet_source=settings.smartsheet_url,
-            whitelist_path=args.whitelist,
-            temporary_blacklist_path=args.temporary_blacklist,
-            whitelist_full_override=args.whitelist_full_override,
-        )
-    elif args.command == 'entities' and args.entities_command == 'audit':
-        game_dir = args.game_dir or settings_store.load().game_dir
-        await review_entity_audit(
-            args.input_path,
-            save_reader=SaveProgressReader.from_game_dir(game_dir)
-            if game_dir is not None
-            else None,
-            game_dir=game_dir,
-        )
-    else:
-        raise ValueError('Unknown command.')
+@credentials.command(name='set')
+async def save_credentials() -> None:
+    """Store direct Tencent Docs credentials securely."""
+    await set_credentials(CredentialStore())
 
 
-def main() -> None:
-    args = build_parser().parse_args()
+@settings.command(name='show')
+def show_settings() -> None:
+    """Print current local settings."""
+    print(SettingsStore().load().model_dump_json(indent=2))
+
+
+@settings.command
+def dialog_lang(lang: str, /) -> None:
+    """Set the Dialog language (e.g. zh-cn or en), with English fallback."""
+    set_dialog_lang(SettingsStore(), lang)
+
+
+@game_dir_settings.command(name='set')
+def set_game_dir(directory: Path, /) -> None:
+    """Set the default game directory."""
+    set_default_setting(SettingsStore(), 'game_dir', directory)
+
+
+@game_dir_settings.command(name='clear')
+def clear_game_dir() -> None:
+    """Clear the default game directory."""
+    set_default_setting(SettingsStore(), 'game_dir', None)
+
+
+@sheet_url_settings.command(name='set')
+def set_sheet_url(url: str, /) -> None:
+    """Set the default Smart Sheet URL."""
+    set_default_setting(SettingsStore(), 'smartsheet_url', url)
+
+
+@sheet_url_settings.command(name='clear')
+def clear_sheet_url() -> None:
+    """Clear the default Smart Sheet URL."""
+    set_default_setting(SettingsStore(), 'smartsheet_url', None)
+
+
+@sheet.command(name='inspect')
+async def sheet_inspect(
+    source: str | None = None, /, *, record_limit: _Int = 3, output_dir: Path | None = None
+) -> None:
+    """Save raw sheet metadata and print a short summary.
+
+    Args:
+        source: Smart Sheet URL or file ID.
+        record_limit: Sample records per sub-sheet.
+        output_dir: Directory for UTF-8 raw inspection JSON, defaults to the inspect directory.
+    """
+    await inspect_sheet(
+        CredentialStore(),
+        default_sheet_source(source, SettingsStore().load()),
+        record_limit,
+        output_dir or INSPECT_DIR,
+    )
+
+
+@sheet.command(name='report')
+def sheet_report(input_path: Path, /, *, output_path: Path | None = None) -> None:
+    """Write a Markdown field-coverage report beside the inspection JSON by default."""
+    path = create_sheet_report(input_path, output_path)
+    print(f'Field-coverage report saved to: {path}')
+
+
+@records.command(name='browse')
+async def records_browse() -> None:
+    """Browse and edit local history without game files."""
+    store = SettingsStore()
+    source = store.load().smartsheet_url
+    await browse_records(
+        settings_store=store,
+        client=TencentSmartSheetClient(CredentialStore()) if source is not None else None,
+        source=source,
+    )
+
+
+@records.command(name='sync')
+async def records_sync(record_id: _Int, /, *, sheet_source: str | None = None) -> None:
+    """Synchronize one saved local record to the main table.
+
+    Args:
+        record_id: Internal local record ID, not the formal record number.
+        sheet_source: Smart Sheet URL or file ID, defaults to settings.
+    """
+    await sync_saved_record(
+        CredentialStore(), default_sheet_source(sheet_source, SettingsStore().load()), record_id
+    )
+
+
+@mods.command(name='scan')
+def mods_scan(*, game: _Game = _DEFAULT_GAME, output_dir: Path | None = None) -> None:
+    """Save enabled Mods as JSON in the application's mods directory by default."""
+    scan_mods(
+        default_game_dir(game.game_dir, SettingsStore().load()),
+        output_dir or MOD_REPORT_DIR,
+        whitelist_path=game.whitelist,
+        temp_blacklist_path=game.blacklist,
+        whitelist_full_override=game.whitelist_full_override,
+    )
+
+
+@maps.command(name='browse')
+async def maps_browse(*, game: _Game = _DEFAULT_GAME, save_slot: _Int | None = None) -> None:
+    """Browse active maps with stats from the selected or first available save slot."""
+    store = SettingsStore()
+    config = store.load()
+    await browse_game_maps(
+        default_game_dir(game.game_dir, config),
+        save_slot,
+        settings=config,
+        settings_store=store,
+        sheet_client=TencentSmartSheetClient(CredentialStore()),
+        sheet_source=config.smartsheet_url,
+        whitelist_path=game.whitelist,
+        temp_blacklist_path=game.blacklist,
+        whitelist_full_override=game.whitelist_full_override,
+    )
+
+
+@entities.command(name='audit')
+async def entities_audit(
+    input_path: Path | None = None, /, *, game_dir: Path | None = None
+) -> None:
+    """Review entity audit evidence.
+
+    Args:
+        input_path: Optional JSON entity audit report, defaults to the latest import.
+        game_dir: Game installation directory for map progress sort.
+    """
+    directory = game_dir or SettingsStore().load().game_dir
+    await review_entity_audit(
+        input_path,
+        save_reader=SaveProgressReader.from_game_dir(directory) if directory is not None else None,
+        game_dir=directory,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    tokens = sys.argv[1:] if argv is None else argv
+    command, bound, _ = app.parse_args(tokens)
+    if command == app.help_print:
+        if not any(flag in tokens for flag in app.help_flags):
+            app.help_print(tokens, console=app.error_console)
+            raise SystemExit(2)
+        command(*bound.args, **bound.kwargs)
+        return
     configure_logging()
     try:
-        with Measurement('pist.command', command=args.command):
-            asyncio.run(async_main(args))
+        with Measurement('pist.command', command=tokens[0]):
+            result = command(*bound.args, **bound.kwargs)
+            if isawaitable(result):
+                asyncio.run(result)
     except (ClientError, OSError, RuntimeError, ValueError) as error:
         print(f'Error: {format_error(error)}', file=sys.stderr)
         raise SystemExit(1) from error

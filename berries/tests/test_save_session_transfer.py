@@ -1,6 +1,6 @@
 """Session slot conflicts and progress edits are preflighted as one operation."""
 
-from typing import Literal
+lazy from typing import Literal
 
 import pytest
 import yaml
@@ -13,7 +13,6 @@ from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.lazy_session import LazySession
 from berries.game.saves.operations import (
-    TransferMode,
     clear_campaign_progress,
     clear_level_progress,
     clear_map_progress,
@@ -26,6 +25,7 @@ from berries.game.saves.operations import (
 )
 from berries.game.saves.progress import CampaignProgress, LevelProgress
 from test_support.save_docs import complete_vanilla, parsed_session, require_map
+lazy from berries.game.saves.operations import TransferMode
 
 type Scope = Literal['map', 'level', 'campaign']
 

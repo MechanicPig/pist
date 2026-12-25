@@ -1,7 +1,7 @@
 """Regression cases for the project's static import conventions."""
 
 import ast
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 
@@ -44,6 +44,54 @@ def test_module_rules_match_exact_absolute_names(monkeypatch: pytest.MonkeyPatch
 )
 def test_allowed_imports(package: str, source: str) -> None:
     assert not list(import_issues(ast.parse(source), package))
+
+
+def test_private_modules_are_visible_only_inside_the_owning_package(tmp_path: Path) -> None:
+    game = tmp_path / 'berries/src/berries/game'
+    dialog = game / 'dialog'
+    for package in (game.parent, game, dialog, dialog / 'child', dialog / '_internal'):
+        package.mkdir(parents=True)
+        (package / '__init__.py').touch()
+    (dialog / '_syntax.py').touch()
+    (dialog / '_internal/loader.py').touch()
+    (dialog / '__main__.py').touch()
+    (dialog / '__init__.py').write_text('from ._syntax import is_identifier\n', encoding='utf-8')
+    (dialog / 'child/query.py').write_text(
+        'from berries.game.dialog._syntax import is_identifier\n'
+        'from berries.game.dialog import _internal\n',
+        encoding='utf-8',
+    )
+    (game / '__init__.py').write_text(
+        'from .dialog._syntax import DEFINITION_KEY\n'
+        'from .dialog import (\n'
+        '    is_identifier,\n'
+        '    _syntax as syntax,\n'
+        ')\n'
+        'if TYPE_CHECKING:\n'
+        '    from .dialog._internal.loader import Loader\n'
+        'def load():\n'
+        '    from .dialog import _internal\n'
+        'from .dialog import _attribute\n'
+        'from .dialog.__main__ import main\n'
+        'from third_party._module import value\n',
+        encoding='utf-8',
+    )
+    examples = tmp_path / 'examples'
+    examples.mkdir()
+    (examples / 'demo.py').write_text(
+        'lazy import berries.game.dialog._syntax as syntax\n'
+        'import berries.game.dialog._internal.loader\n'
+        'from berries.game.dialog import _syntax\n',
+        encoding='utf-8',
+    )
+    errors = list(check_imports(tmp_path))
+    assert [error.split(': ', 1)[0] for error in errors] == [
+        *(f'berries/src/berries/game/__init__.py:{line}' for line in (1, 4, 7, 9)),
+        *(f'examples/demo.py:{line}' for line in (1, 2, 3)),
+    ]
+    assert all('private to berries.game.dialog' in error for error in errors)
+    assert 'dialog._syntax' in errors[0]
+    assert 'dialog._internal' in errors[2]
 
 
 @pytest.mark.parametrize(

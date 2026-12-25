@@ -1,13 +1,14 @@
 """Public save text APIs, default identities and stream encoding boundaries."""
 
+from codecs import BOM_UTF8, BOM_UTF16_LE
 from io import BytesIO, StringIO, TextIOWrapper
-from pathlib import Path
-from typing import Never
+lazy from pathlib import Path
+lazy from typing import Never
 
 import pytest
 
+from berries.file_io import BOM_CHAR
 from berries.game.levels import LevelSide
-from berries.game.saves.conflicts import CampaignConflictContext
 from berries.game.saves.errors import BadProgressSave
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.enders_blender import EndersBlenderSave
@@ -16,6 +17,7 @@ from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.paths import mod_save_path
 from berries.game.saves.slot import SaveSlot
 from test_support.save_docs import normal_save_xml, require_map
+lazy from berries.game.saves.conflicts import CampaignConflictContext
 
 _MODES = '<Modes>' + '<AreaModeStats TimePlayed="170000" Deaths="2"/>' * 3 + '</Modes>'
 _VANILLA = normal_save_xml(
@@ -96,7 +98,7 @@ def test_yaml_writes_encoded_paths_and_binary_streams(tmp_path: Path, encoding: 
 
 
 def test_yaml_slot_read_forwards_encoding_and_strict(tmp_path: Path) -> None:
-    path = mod_save_path(tmp_path, 0, EndersBlenderSave.mod_name)
+    path = mod_save_path(tmp_path, 0, module_name=EndersBlenderSave.module_name)
     path.write_bytes('mapDict_roomStat_firstClear_timer: {Pack/地图: {room: 1}}\n'.encode('gbk'))
     slot = SaveSlot(tmp_path, 0)
     with pytest.raises(BadProgressSave):
@@ -125,8 +127,8 @@ def test_default_vanilla_mapping_applies_to_every_main_entry_point(tmp_path: Pat
     ('encoding', 'declaration', 'bom'),
     [
         ('GB18030', 'GB18030', b''),
-        ('UTF-16', 'UTF-16', b'\xff\xfe'),
-        ('utf-8-sig', 'UTF-8', b'\xef\xbb\xbf'),
+        ('UTF-16', 'UTF-16', BOM_UTF16_LE),
+        ('utf-8-sig', 'UTF-8', BOM_UTF8),
     ],
 )
 def test_xml_bytes_carry_the_matching_encoding(
@@ -142,7 +144,7 @@ def test_xml_bytes_carry_the_matching_encoding(
         assert data.startswith(bom)
         assert (
             data.decode(encoding)
-            .lstrip('\ufeff')
+            .lstrip(BOM_CHAR)
             .startswith(f"<?xml version='1.0' encoding='{declaration}'?>")
         )
         assert type(save).frombytes(data).tostring() == save.tostring()

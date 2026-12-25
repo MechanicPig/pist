@@ -1,29 +1,23 @@
-"""Required dependency relations between physical packages."""
+"""Required dependency relations between mods."""
 
-from collections.abc import Iterable, Mapping
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+lazy from collections.abc import Set as AbstractSet
 
-import nographs as nog
-
-from .graph import DepGraph
-from .requirements import iter_required_mods, satisfies
+from .graph import reachable
+from .requirements import iter_required_modules, satisfies
+lazy from .graph import DepGraph
 
 
 @dataclass(frozen=True)
 class DepImpact:
-    """Required consumers and orphan candidates within a specific package scope."""
+    """Affected mods and the original consumers of each orphan, in scan order."""
 
     affected: tuple[str, ...]
-    orphaned: tuple[str, ...]
+    orphan_consumers: frozendict[str, tuple[str, ...]]
 
-
-def reachable[T](graph: Mapping[T, AbstractSet[T]], roots: Iterable[T]) -> set[T]:
-    starts = set(roots)
-    traversal: nog.TraversalBreadthFirst[T, None] = nog.TraversalBreadthFirst(
-        lambda node, _: graph.get(node, ())
-    )
-    return starts.union(traversal.start_from(start_vertices=starts))
+    @property
+    def orphaned(self) -> tuple[str, ...]:
+        return tuple(self.orphan_consumers)
 
 
 def removal_impact(
@@ -40,11 +34,11 @@ def removal_impact(
         if filename not in scope:
             continue
         for metadata in mod.manifest:
-            for dep in iter_required_mods(metadata):
+            for spec in iter_required_modules(metadata):
                 options = {
                     p.filename
-                    for p in graph.providers(dep.name)
-                    if p.filename in scope and satisfies(p.metadata, dep)
+                    for p in graph.providers(spec.name)
+                    if p.filename in scope and satisfies(p.metadata, spec)
                 }
                 if options:
                     requirements.append((filename, options))
@@ -58,14 +52,22 @@ def removal_impact(
 
     removed = lost if dependents else targets
     candidates = reachable(dependencies, removed) - removed
-    # Protect every candidate still reachable from another package. Cut edges
+    # Protect every candidate still reachable from another mod. Cut edges
     # through the explicitly removed targets, and protect all alternatives.
     retained: dict[str, set[str]] = {}
+    consumers: dict[str, dict[str, None]] = {f: {} for f in graph.mods if f in candidates}
     for filename, options in requirements:
         if filename not in removed:
             retained.setdefault(filename, set()).update(options - removed)
+        for candidate in options:
+            if candidate in consumers:
+                consumers[candidate][filename] = None
     protected = reachable(retained, scope - removed - candidates)
     return DepImpact(
         affected=tuple(f for f in graph.mods if f in lost and f not in targets),
-        orphaned=tuple(f for f in graph.mods if f in candidates and f not in protected),
+        orphan_consumers=frozendict(
+            (name, tuple(files))  # pyright: ignore[reportCallIssue]
+            for name, files in consumers.items()
+            if name not in protected
+        ),
     )

@@ -11,3 +11,5 @@
 安装中有 91 个启用包和 213 个禁用包。地图浏览仍记录禁用包文件名，实际打开的 Mod 包从 304 个减至 91 个。另行追踪核对了启用包和官图的地图路径及读取文本摘要，以及最终 Campaign、语言和存档。完整 `mods scan` 仍读取禁用包 manifest 并报告其读取问题。
 
 逐轮数据和追踪清单位于本地 `.pist/tests/benchmark_browser_filesystem_ab_20261212.json` 及同名的 baseline/current inventory 文件。这里的耗时是跳过禁用包与内容层整理的合计结果。
+
+[文件系统选型与地图浏览实测](filesystem-backends.md)另列同一批文件访问的后端对照、禁用 ZIP 的分段耗时，以及双方都跳过禁用包后的迁移结果。

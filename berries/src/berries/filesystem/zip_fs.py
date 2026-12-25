@@ -6,18 +6,23 @@ import os
 import re
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from errno import EISDIR, ENOENT, ENOTDIR
 from functools import cached_property
 from io import BufferedReader, TextIOWrapper
 from pathlib import PurePath, PurePosixPath
-from types import TracebackType
-from typing import IO, Literal, Self, cast, overload
+from string import ascii_letters
+from typing import cast, overload
 from warnings import warn
-from zipfile import BadZipFile, ZipExtFile, ZipFile, ZipInfo
+from zipfile import BadZipFile, ZipExtFile, ZipFile
+lazy from collections.abc import Iterable, Iterator, Mapping
+lazy from types import TracebackType
+lazy from typing import IO, Literal, Self
+lazy from zipfile import ZipInfo
 
-from berries.types import StrPath
+from collex.proxy import MappingProxy
+
+lazy from berries.types import StrPath
 
 from .composite_path import CompositePath
 
@@ -29,13 +34,6 @@ def _relative(path: StrPath) -> PurePosixPath:
     return relative
 
 
-def _is_member_name(name: str) -> bool:
-    # ZIP member names are slash-separated. Keep raw members available in the archive.
-    return '\0' not in name and all(
-        part not in {'', '.', '..'} for part in name.removesuffix('/').split('/')
-    )
-
-
 class ZipFileSystem:
     """Open a ZIP from a path or borrow an existing ``ZipFile``.
 
@@ -44,8 +42,11 @@ class ZipFileSystem:
 
     Paths use raw POSIX member names. For identical names, ``keep_last``
     selects the last occurrence in central directory order when true and
-    the first when false. A supplied ``members`` mapping specifies the
-    selection and may assign aliases. A trailing slash marks an explicit directory.
+    the first when false. With ``normalize_seps``, backslashes in member
+    names become slashes. When spellings collide, the last spelling wins and
+    ``keep_last`` selects the occurrence of that spelling. A trailing slash marks
+    a directory. ``reject_drive_prefix`` excludes names starting with a drive letter
+    and colon. A supplied ``members`` mapping may assign aliases to specific entries.
     """
 
     def __init__(
@@ -54,14 +55,16 @@ class ZipFileSystem:
         /,
         *,
         keep_last: bool = True,
+        normalize_seps: bool = False,
+        reject_drive_prefix: bool = False,
         members: Mapping[str, ZipInfo] | None = None,
     ) -> None:
         self._keep_last = keep_last
-        self._members = (
-            None
-            if members is None
-            else {name: info for name, info in members.items() if _is_member_name(name)}
-        )
+        self._normalize_seps = normalize_seps
+        self._reject_drive_prefix = reject_drive_prefix
+        self._explicit_members = members is not None
+        if members is not None:
+            self._index = self._build_index(members.items())
         self._first_lookup: tuple[str, ZipInfo] | None = None
         if isinstance(archive, ZipFile):
             self.archive = archive
@@ -75,8 +78,12 @@ class ZipFileSystem:
         args = [repr(source)]
         if not self._keep_last:
             args.append('keep_last=False')
-        if self._members is not None:
-            args.append(f'members={self._members!r}')
+        if self._normalize_seps:
+            args.append('normalize_seps=True')
+        if self._reject_drive_prefix:
+            args.append('reject_drive_prefix=True')
+        if self._explicit_members:
+            args.append(f'members={dict(self.members)!r}')
         return f'{type(self).__name__}({", ".join(args)})'
 
     def __enter__(self) -> Self:
@@ -99,29 +106,70 @@ class ZipFileSystem:
     def root(self) -> ZipPath:
         return ZipPath(self)
 
+    @property
+    def members(self) -> MappingProxy[str, ZipInfo]:
+        """Selected entries in first appearance order of their visible names."""
+        return self._index.members
+
+    @property
+    def invalid_paths(self) -> tuple[str, ...]:
+        """Original spellings rejected by this view, in input order."""
+        return self._index.invalid_paths
+
+    def _is_member_name(self, name: str) -> bool:
+        if (
+            self._reject_drive_prefix
+            and len(name) >= 2
+            and name[1] == ':'
+            and name[0] in ascii_letters
+        ):
+            return False
+        return '\0' not in name and all(
+            part not in {'', '.', '..'} for part in name.removesuffix('/').split('/')
+        )
+
     @cached_property
     def _index(self) -> _MemberIndex:
-        return _MemberIndex(self._members if self._members is not None else self._load_members())
+        return self._build_index((info.orig_filename, info) for info in self.archive.infolist())
 
-    def _load_members(self) -> Mapping[str, ZipInfo]:
-        entries = self.archive.infolist()
-        # Dictionary assignment keeps the last occurrence in the chosen order.
-        return {
-            name: info
-            for info in (entries if self._keep_last else reversed(entries))
-            if _is_member_name(name := info.orig_filename)
-        }
+    def _build_index(self, entries: Iterable[tuple[str, ZipInfo]]) -> _MemberIndex:
+        selected: dict[str, ZipInfo] = {}
+        first: dict[str, ZipInfo] = {}
+        invalid: list[str] = []
+        for raw, info in entries:
+            name = raw.replace('\\', '/') if self._normalize_seps else raw
+            if name in ('', '/'):
+                continue
+            if not self._is_member_name(name):
+                invalid.append(raw)
+                continue
+            if self._keep_last or self._explicit_members:
+                selected[name] = info
+            elif self._normalize_seps:
+                selected[name] = first.setdefault(raw, info)
+            else:
+                selected.setdefault(name, info)
+        return _MemberIndex(selected, tuple(invalid))
 
     def _scan_member(self, name: str) -> ZipInfo | None:
         entries = self.archive.infolist()
-        ordered = reversed(entries) if self._keep_last else iter(entries)
-        for info in ordered:
-            if info.orig_filename == name:
-                return info
-        return None
+        if not self._normalize_seps:
+            ordered = reversed(entries) if self._keep_last else iter(entries)
+            for info in ordered:
+                if info.orig_filename == name:
+                    return info
+            return None
+        # Keep only spellings of the requested name, in registration order.
+        first: dict[str, ZipInfo] = {}
+        selected = None
+        for info in entries:
+            raw = info.orig_filename
+            if raw == name or ('\\' in raw and raw.replace('\\', '/') == name):
+                selected = info if self._keep_last else first.setdefault(raw, info)
+        return selected
 
     def _find_member(self, name: str) -> ZipInfo | None:
-        if self._members is not None or '_index' in self.__dict__:
+        if '_index' in self.__dict__:
             return self._index.members.get(name)
 
         # Give the first file a single scan. A different lookup builds the shared index.
@@ -129,7 +177,11 @@ class ZipFileSystem:
             first_name, info = self._first_lookup
             if name == first_name:
                 return info
-        elif _is_member_name(name) and (info := self._scan_member(name)) is not None:
+        elif (
+            (not self._normalize_seps or '\\' not in name)
+            and self._is_member_name(name)
+            and (info := self._scan_member(name)) is not None
+        ):
             self._first_lookup = (name, info)
             return info
         return self._index.members.get(name)
@@ -145,8 +197,9 @@ class _Directory:
 
 
 class _MemberIndex:
-    def __init__(self, members: Mapping[str, ZipInfo]) -> None:
-        self.members = members
+    def __init__(self, members: Mapping[str, ZipInfo], invalid_paths: tuple[str, ...]) -> None:
+        self.members = MappingProxy(members)
+        self.invalid_paths = invalid_paths
         self._walk_root = _Directory()
 
     @cached_property

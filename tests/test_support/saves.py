@@ -1,11 +1,12 @@
 """Explicit application projections for synthetic UI fixtures, without file parsing."""
 
-from collections.abc import Callable, Mapping
+lazy from collections.abc import Callable, Mapping
 
-from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.rooms import RoomStats, room_key
-from pist.saves import MapStats, SaveProgress, SaveProgressReader
+from pist.saves import SaveProgress, SaveProgressReader
+lazy from berries.game.duration import Duration
+lazy from pist.saves import MapStats
 
 
 class MemorySaveReader(SaveProgressReader):

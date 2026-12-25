@@ -8,26 +8,27 @@ from pydantic import ValidationError
 from berries.game import campaigns as backend
 from berries.game.collab import JournalRefs
 from berries.game.content import ContentPath
-from berries.game.everest import Dependency, Version
 from berries.game.map_hiders import MapHiderIssue, MapHiderRules
 from berries.game.maps import VanillaMap
+from berries.game.mods.manifest import ModuleSpec
+from berries.game.version import Version
 from pist.campaign_catalog import CatalogLoadResult, journal_messages, missing_ref_messages
 from test_support.catalog import make_catalog
-from test_support.mod_factory import make_scanned_mod
+from test_support.mod_factory import make_mod_snapshot
 
 
 def test_application_catalog_formats_dependencies_and_preserves_snapshot() -> None:
-    optional = make_scanned_mod(
+    optional = make_mod_snapshot(
         path='Helper.zip',
         metadata_name='Optional',
-        metadata_version='1.0.0',
+        metadata_version='1.0.0-beta',
     )
-    unavailable = make_scanned_mod(
+    unavailable = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
-        dependencies=[Dependency(name='Missing', version=Version.parse('1.0.0'))],
-        optional_dependencies=[Dependency(name='Optional', version=Version.parse('2.0.0'))],
+        dependencies=[ModuleSpec(name='Missing', version=Version('01.0.0'))],
+        optional_dependencies=[ModuleSpec(name='Optional', version=Version('2.0.0-dev'))],
     )
     raw = make_catalog((optional, unavailable))
     catalog = CatalogLoadResult.from_catalog(raw, diagnostics=('扫描读取失败',))
@@ -35,12 +36,12 @@ def test_application_catalog_formats_dependencies_and_preserves_snapshot() -> No
     assert not isinstance(catalog, backend.CampaignCatalog)
     assert catalog.diagnostics[0] == '扫描读取失败'
     assert len(catalog.diagnostics) == 2
-    assert 'Missing（未加载，需要 1.0.0）' in catalog.diagnostics[1]
-    assert 'Optional 1.0.0（需要 2.0.0）' in catalog.diagnostics[1]
+    assert 'Missing（未加载，需要 01.0.0）' in catalog.diagnostics[1]
+    assert 'Optional 1.0.0-beta（需要 2.0.0-dev）' in catalog.diagnostics[1]
 
 
 def test_application_catalog_formats_reserved_levelset_collision() -> None:
-    mod = make_scanned_mod(
+    mod = make_mod_snapshot(
         path='Example.zip',
         metadata_name='Example',
         metadata_version='1.0.0',
@@ -65,7 +66,7 @@ def test_application_catalog_formats_hider_settings_failure(
     path = tmp_path / 'Saves' / 'ChroniaHelper' / 'MapHider.yaml'
     path.parent.mkdir(parents=True)
     path.write_text(content, encoding='utf-8')
-    mod = make_scanned_mod(
+    mod = make_mod_snapshot(
         path='ChroniaHelper.zip',
         metadata_name='ChroniaHelper',
         metadata_version='1.0.0',

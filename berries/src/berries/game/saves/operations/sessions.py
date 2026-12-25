@@ -1,17 +1,16 @@
 """Preflight current and Collab session changes alongside progress edits."""
 
-from collections.abc import Mapping
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from itertools import chain
+lazy from collections.abc import Mapping, Set as AbstractSet
 
 from berries.game.levels import LevelSide
 from berries.game.saves.errors import ProgressConflictError
-from berries.game.saves.files.collab_utils2 import CollabUtils2Save
-from berries.game.saves.files.main import MainSave
 from berries.game.saves.lazy_session import LazySession
 from berries.game.saves.progress.level import campaign_name
 from berries.game.saves.progress.session import Session
+lazy from berries.game.saves.files.collab_utils2 import CollabUtils2Save
+lazy from berries.game.saves.files.main import MainSave
 
 type DiscardCollabSession = bool | Mapping[str, bool] | None
 

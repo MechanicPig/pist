@@ -1,26 +1,27 @@
 """Occurrence grouping and map lookup for the entity-audit UI."""
 
 from collections import defaultdict
-from collections.abc import Callable
-from pathlib import Path
-from typing import ClassVar
+lazy from collections.abc import Callable, Iterable
+lazy from pathlib import Path
+lazy from typing import ClassVar
 
 from pydantic import TypeAdapter
 from rich.text import Text
 from textual import events, on
-from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, ListItem, ListView, Static
+lazy from textual.app import ComposeResult
 
-from berries.game.content import CONTENT_DIRNAME, ContentPath
+from berries.game.content import CONTENT_DIRNAME
 from berries.game.maps import MapFilePath
-from berries.game.mods import MODS_DIRNAME
+from berries.game.mods.paths import mods_dir
 from berries.map_layout import MapLayout, MapPreviewEntity
-from pist.entities.audit import AuditMapOccurrences, AuditSource, RawEntityOccurrence
 from pist.entities.config import load_entity_rule_layers
 from pist.map_entrances import load_map_entrance_rule_layers
+lazy from berries.game.content import ContentPath
+lazy from pist.entities.audit import AuditMapOccurrences, AuditSource, RawEntityOccurrence
 
 OCCURRENCE_MAP_LIST_ID = 'occurrence-map-list'
 OCCURRENCE_ROOM_LIST_ID = 'occurrence-room-list'
@@ -59,7 +60,7 @@ class OccurrenceScreen(ModalScreen[None]):
     def __init__(
         self,
         entity_name: str,
-        maps: tuple[AuditMapOccurrences, ...],
+        maps: Iterable[AuditMapOccurrences],
         map_progress: Callable[[str], int],
         preview: Callable[[AuditMapOccurrences], None] | None = None,
     ) -> None:
@@ -122,7 +123,7 @@ def load_occurrence_map(game_dir: Path, source: AuditSource) -> tuple[ContentPat
         case 'mod':
             if not source.mod_file:
                 raise ValueError(f'审计报告缺少 Mod 文件名：{source.map_file}')
-            root = game_dir / MODS_DIRNAME / source.mod_file
+            root = mods_dir(game_dir) / source.mod_file
         case _:
             raise ValueError(f'不支持预览此审计来源：{source.scope}')
     if not root.exists():
@@ -137,7 +138,7 @@ def load_occurrence_map(game_dir: Path, source: AuditSource) -> tuple[ContentPat
 
 
 def occurrence_preview_entities(
-    occurrences: tuple[RawEntityOccurrence, ...],
+    occurrences: Iterable[RawEntityOccurrence],
 ) -> dict[str, tuple[MapPreviewEntity, ...]]:
     """Project every stored raw entity position alongside standard preview entities."""
     entities: dict[str, list[MapPreviewEntity]] = defaultdict(list)

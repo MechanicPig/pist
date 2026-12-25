@@ -1,8 +1,8 @@
 """Temporary XML parsing and field access at the save boundary."""
 
 from codecs import lookup
-from collections.abc import Generator
 from contextlib import contextmanager
+lazy from collections.abc import Generator
 
 from lxml import etree
 

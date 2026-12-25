@@ -3,10 +3,12 @@ from io import BytesIO
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import assert_type
 from zipfile import ZipFile
+lazy from typing import Self
 
 import pytest
 
 import berries.filesystem as fs
+lazy from berries.types import StrPath
 
 
 def test_zip_relative_to_host_preserves_the_boundary_after_close(tmp_path: Path) -> None:
@@ -108,15 +110,60 @@ def test_nested_relative_paths_recompose_across_each_boundary() -> None:
     assert not path.is_relative_to(fs.CompositePath(folder / 'two.tar', PurePosixPath()))
 
 
+def test_joinpath_batches_segments_within_each_layer() -> None:
+    calls: list[tuple[StrPath, ...]] = []
+
+    class TracedPath(PurePosixPath):
+        def joinpath(self, *parts: StrPath) -> Self:
+            calls.append(parts)
+            return super().joinpath(*parts)
+
+    root = fs.CompositePath(PureWindowsPath('D:/Pack.zip'), TracedPath())
+    archive = TracedPath('inner.zip')
+    member = fs.CompositePath(archive, TracedPath('Maps'))
+    assert root.joinpath() is root
+    path = root.joinpath('packs', 'extra', member, 'Chapter', 'A.bin')
+    assert str(path) == r'D:\Pack.zip!/packs/extra/inner.zip!/Maps/Chapter/A.bin'
+    assert calls == [('packs', 'extra', archive), ('Chapter', 'A.bin')]
+
+
+def test_composite_join_handles_a_subclass_declining_reflected_division() -> None:
+    class RelativePath(fs.CompositePath):
+        def __rtruediv__(self, base: PurePath | fs.CompositePath) -> fs.CompositePath:
+            return NotImplemented
+
+    folder = fs.CompositePath(PureWindowsPath('D:/Pack.zip'), PurePosixPath('packs'))
+    member = RelativePath(PurePosixPath('inner.zip'), PurePosixPath('Maps/A.bin'))
+    assert folder / member == fs.CompositePath(folder / 'inner.zip', member.inner)
+
+
+def test_division_uses_joinpath_once_across_a_container_boundary() -> None:
+    class PackRoot(fs.CompositePath):
+        def joinpath(self, *parts: StrPath | fs.CompositePath) -> fs.CompositePath:
+            return super().joinpath('packs', *parts)
+
+    root = PackRoot(PureWindowsPath('D:/Pack.zip'), PurePosixPath())
+    member = fs.CompositePath(PurePosixPath('inner.zip'), PurePosixPath('Maps'))
+    archive = fs.CompositePath(root.outer, PurePosixPath('packs/inner.zip'))
+    assert root / member == fs.CompositePath(archive, PurePosixPath('Maps'))
+    assert root.joinpath(member, 'A.bin') == fs.CompositePath(archive, PurePosixPath('Maps/A.bin'))
+
+
 @pytest.mark.parametrize(
     'member',
     [PurePosixPath('/A'), PurePosixPath('a/../b'), PureWindowsPath('C:A'), PureWindowsPath('/A')],
 )
 def test_inner_paths_cannot_escape_their_layer(member: PurePath) -> None:
+    root = fs.CompositePath(PurePosixPath('container'), member.with_segments())
+    nested = fs.CompositePath(member.with_segments('nested'), PurePosixPath())
     with pytest.raises(ValueError):
         fs.CompositePath(PurePosixPath('container'), member)
     with pytest.raises(ValueError):
-        _ = fs.CompositePath(PurePosixPath('container'), member.with_segments()) / member
+        _ = root / member
+    with pytest.raises(ValueError):
+        root.joinpath('dir', member, nested, 'file')
+    with pytest.raises(ValueError):
+        root.joinpath('dir', member, 'file')
 
 
 def test_composition_preserves_literal_names_and_rejects_incompatible_bases() -> None:

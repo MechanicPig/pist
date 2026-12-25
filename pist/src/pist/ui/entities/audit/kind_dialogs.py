@@ -1,19 +1,22 @@
 """Category editing dialogs and their specialized selector control."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import Literal
+lazy from collections.abc import Callable
+lazy from typing import ClassVar
 
 from pydantic import ValidationError
 from rich.text import Text
-from textual import events, on
-from textual.app import ComposeResult
+from textual import on
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Select, Static
+lazy from textual import events
+lazy from textual.app import ComposeResult
 
-from berries.entities.rules import EntityKind, EntityRules
+from berries.entities.rules import EntityKind
 from pist.ui.entities.kinds import KindTree, add_kind_nodes, kind_button_label
+lazy from berries.entities.rules import EntityRules
 
 NEW_KIND_NAME_ID = 'audit-new-kind-name'
 NEW_KIND_LABEL_ID = 'audit-new-kind-label'

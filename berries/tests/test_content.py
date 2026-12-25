@@ -1,7 +1,7 @@
-from collections.abc import Iterator
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Literal, cast
 from zipfile import ZipFile, ZipInfo
+lazy from collections.abc import Iterator
 
 import pytest
 from pydantic import BaseModel
@@ -9,7 +9,6 @@ from pydantic import BaseModel
 import berries.filesystem as fs
 from berries.game.content import (
     ContentPath,
-    ContentZipFile,
     find_exact_child,
     open_root,
     open_zip_root,
@@ -24,7 +23,7 @@ def test_parent_of_nested_map_path() -> None:
     assert ContentPath('Maps/Author/Pack/Map.bin').parent == ContentPath('Maps/Author/Pack')
 
 
-def test_content_path_normalizes_everest_separators_without_folding_case() -> None:
+def test_content_path_normalizes_everest_seps_without_folding_case() -> None:
     path = ContentPath(r'Maps\Example\Map.bin')
 
     assert path == ContentPath('Maps/Example/Map.bin')
@@ -79,7 +78,7 @@ def test_game_content_opens_its_directory_as_a_content_tree(tmp_path: Path) -> N
         assert map_entry.read_bytes() == b'map'
 
 
-def test_content_zip_file_exposes_selected_members_and_skipped_raw_paths(tmp_path: Path) -> None:
+def test_content_zip_view_exposes_selected_members_and_skipped_raw_paths(tmp_path: Path) -> None:
     archive_path = tmp_path / 'mod.zip'
     with ZipFile(archive_path, 'w') as archive:
         info = ZipInfo('placeholder')
@@ -87,25 +86,43 @@ def test_content_zip_file_exposes_selected_members_and_skipped_raw_paths(tmp_pat
         archive.writestr(info, b'map')
         archive.writestr('Maps/./Skipped.bin', b'ignored')
         archive.writestr('Maps/Pack//Skipped.bin', b'ignored')
+        archive.writestr('D:/Maps/Skipped.bin', b'ignored')
         nul_member = ZipInfo('placeholder')
         nul_member.filename = 'Maps/Invalid\0.bin'
         archive.writestr(nul_member, b'ignored')
 
-    with ContentZipFile(archive_path) as archive:
-        with open_zip_root(archive) as root:
-            assert (root / 'Maps/Pack/A.bin').read_bytes() == b'map'
-        info = archive.member_index.entries['Maps/Pack/A.bin']
+    with ZipFile(archive_path) as archive, open_zip_root(archive) as root:
+        assert (root / 'Maps/Pack/A.bin').read_bytes() == b'map'
+        info = root.fs.members['Maps/Pack/A.bin']
         assert info.orig_filename == r'Maps\Pack\A.bin'
         assert archive.read(info) == b'map'
         with archive.open(info) as stream:
             assert stream.read() == b'map'
-        assert archive.member_index.invalid_paths == (
+        assert root.fs.invalid_paths == (
             'Maps/./Skipped.bin',
             'Maps/Pack//Skipped.bin',
+            'D:/Maps/Skipped.bin',
             'Maps/Invalid\0.bin',
         )
         with pytest.raises(KeyError):
-            archive.member_index.entries['Maps/Pack/Skipped.bin']
+            root.fs.members['Maps/Pack/Skipped.bin']
+
+
+def test_zip_root_closes_owned_archive_and_borrows_supplied_archive_on_error(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / 'mod.zip'
+    with ZipFile(path, 'w') as archive:
+        archive.writestr('example', b'bytes')
+    with pytest.raises(PermissionError), open_zip_root(path) as owned:
+        raise PermissionError
+    assert owned.fs.archive.fp is None
+
+    with ZipFile(path) as borrowed:
+        with pytest.raises(PermissionError), open_zip_root(borrowed) as root:
+            raise PermissionError
+        assert root.fs.archive is borrowed
+        assert borrowed.read('example') == b'bytes'
 
 
 def test_open_root_closes_only_its_archive(tmp_path: Path) -> None:
@@ -177,7 +194,7 @@ def test_zip_root_infers_directories_and_sorts_their_children(tmp_path: Path) ->
 
     with open_root(archive_path) as root:
         assert isinstance(root, fs.ZipPath)
-        assert isinstance(root.fs.archive, ContentZipFile)
+        assert isinstance(root.fs.archive, ZipFile)
         assert root.fs.archive.filename is not None
         assert Path(root.fs.archive.filename) == archive_path
         maps = root.joinpath('Maps')
@@ -262,7 +279,7 @@ def test_zip_file_and_directory_with_the_same_name_are_both_visible(
             assert (entry / 'A.bin').read_bytes() == b'inner-map'
 
 
-@pytest.mark.parametrize('separator', ('/', '\\'))
+@pytest.mark.parametrize('sep', ('/', '\\'))
 @pytest.mark.parametrize(
     ('names', 'expected'),
     [
@@ -275,7 +292,7 @@ def test_zip_file_and_directory_with_the_same_name_are_both_visible(
 def test_zip_original_entry_index_is_independent_of_platform(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    separator: str,
+    sep: str,
     names: list[str],
     expected: bytes,
 ) -> None:
@@ -289,17 +306,17 @@ def test_zip_original_entry_index_is_independent_of_platform(
                     archive.writestr(info, b'first' if i == 0 else b'last')
             else:
                 archive.writestr(info, b'first' if i == 0 else b'last')
-    monkeypatch.setattr('zipfile.os.sep', separator)
-    with ContentZipFile(archive_path) as archive, open_zip_root(archive) as root:
+    monkeypatch.setattr('zipfile.os.sep', sep)
+    with ZipFile(archive_path) as archive, open_zip_root(archive) as root:
         entry = root / 'Maps/Pack/A.bin'
         assert entry.exists() and entry.is_file()
         assert entry.read_bytes() == expected
         info = entry.zip_info
         assert info.orig_filename == names[-1]
-        assert 'member_index' not in vars(archive)
+        assert '_index' not in vars(root.fs)
 
         assert [path.at for path in (root / 'Maps/Pack').iterdir()] == [entry.at]
-        assert archive.member_index.entries[entry.at.as_posix()] is info
+        assert root.fs.members[entry.at.as_posix()] is info
         assert entry.read_bytes() == expected
 
 

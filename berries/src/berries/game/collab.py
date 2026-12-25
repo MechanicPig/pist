@@ -1,21 +1,18 @@
 """Read CollabUtils2 lobby identities, journal references and map icon order."""
 
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Self
+lazy from collections.abc import Callable, Iterable, Iterator, Mapping
+lazy from typing import Self
 
-from .content import ContentPath
 from .levels import parse_mod_name
 from .map_data import load_map_data
-from .map_data.binary import (
-    MapStringDecodeWarning,
-    map_string_warnings,
-    parse_map_meta,
-)
-from .maps import Map
-from .mods import LocalMod
+from .map_data.binary import map_string_warnings, parse_map_meta
+lazy from .content import ContentPath
+lazy from .map_data.binary import MapStringDecodeWarning
+lazy from .maps import Map
+lazy from .mods import LocalMod
 
 JOURNAL_TRIGGER = 'CollabUtils2/JournalTrigger'
 COLLAB_JOURNAL_ICON_PATTERN = re.compile(r'.*/\d+-.*')
@@ -82,10 +79,10 @@ def iter_collab_journal_map_icons(
     on_warning: Callable[[ContentPath, MapStringDecodeWarning], None] | None = None,
 ) -> Iterator[tuple[ContentPath, str | None]]:
     """Yield Collab journal icon paths one map at a time without loading layouts."""
-    with mod.open_root() as root:
+    with mod.open() as reader:
         for map_info in maps:
             with map_string_warnings(None if on_warning is None else partial(on_warning, map_info)):
                 icon = parse_map_meta(
-                    root.joinpath(map_info).read_bytes(), allow_trailing=True
+                    reader.root.joinpath(map_info).read_bytes(), allow_trailing=True
                 ).get('Icon')
             yield map_info, icon if isinstance(icon, str) else None

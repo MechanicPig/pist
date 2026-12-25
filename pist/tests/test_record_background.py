@@ -3,8 +3,8 @@
 import asyncio
 import gc
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import Mock
+lazy from pathlib import Path
 
 import pytest
 from sheet_factory import FakeSheet
@@ -13,21 +13,17 @@ from textual.widgets import DataTable
 from textual.worker import WorkerCancelled
 
 from berries.game.duration import Duration
-from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.models import (
-    FieldsResult,
-    MainSheetSnapshot,
-    SmartSheetRecord,
-    SmartSheetSelect,
-)
-from pist.smartsheet.report import ManualRecordField
+from pist.smartsheet.models import SmartSheetSelect
 from pist.ui.records.app import RecordBrowserApp
 from pist.ui.records.background import BackgroundRecordSync
 from pist.ui.records.editor import RecordEditorScreen
 from pist.ui.records.sync import RecordConflictScreen, RecordOfflineScreen
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.smartsheet.models import FieldsResult, MainSheetSnapshot, SmartSheetRecord
+lazy from pist.smartsheet.report import ManualRecordField
 
 
 @pytest.mark.parametrize('cancel_waiter', (False, True))

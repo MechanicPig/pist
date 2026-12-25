@@ -2,16 +2,17 @@
 
 from contextlib import AsyncExitStack
 
-from textual.app import ComposeResult
 from textual.widgets import Footer, Header
+lazy from textual.app import ComposeResult
 
 from pist.records.lock import record_writer_lock
 from pist.records.store import RecordStore
-from pist.records.sync import RecordSheetClient
-from pist.settings import PistSettings, SettingsStore
+from pist.settings import PistSettings
 from pist.smartsheet.client import TencentSmartSheetClient
 from pist.ui.theme import configure_theme
 from pist.ui.tui import RefreshableCssApp
+lazy from pist.records.sync import RecordSheetClient
+lazy from pist.settings import SettingsStore
 
 from .controller import RecordEditorController
 from .list import RecordListScreen

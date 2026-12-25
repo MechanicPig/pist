@@ -1,5 +1,6 @@
 """Read, edit and combine Celeste Dialog."""
 
+from ._syntax import is_identifier
 from .catalog import Catalog, merge
 from .cst import (
     BlankLine,
@@ -25,6 +26,7 @@ from .loader import (
     LoadMode,
     clean,
     clean_all,
+    iter_definitions,
     lang_from_filename,
     load,
     load_dir,
@@ -65,6 +67,8 @@ __all__ = [
     'compose',
     'dump',
     'dumps',
+    'is_identifier',
+    'iter_definitions',
     'lang_from_filename',
     'load',
     'load_dir',

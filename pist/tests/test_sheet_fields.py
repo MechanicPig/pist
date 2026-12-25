@@ -1,14 +1,15 @@
 from datetime import UTC, date, datetime
 
 import pytest
-from pydantic import JsonValue, ValidationError
+from pydantic import ValidationError
 from sheet_factory import make_sheet_fields as fields
+lazy from pydantic import JsonValue
 
-from berries.pydantic_types import JsonObject
 from pist.records.models import MapRecord
 from pist.smartsheet.encoding import MapNameCell, encode_record_values
 from pist.smartsheet.fields import SheetFields, SheetFieldSpec, load_sheet_fields
 from pist.smartsheet.models import FieldType
+lazy from berries.pydantic_types import JsonObject
 
 
 @pytest.mark.parametrize('type_id', (1, 2, 3, 4, 8, 9, 17))
@@ -80,11 +81,27 @@ def test_blank_checkbox_decodes_and_applies_as_unchecked(
 
 
 @pytest.mark.parametrize('url', (None, 'https://www.bilibili.com/video/example'))
-def test_map_name_cell_round_trip(url: str | None) -> None:
-    cell = MapNameCell(name='Map', video_url=url)
+@pytest.mark.parametrize('name', ['Map', ''])
+def test_map_name_cell_round_trip(url: str | None, name: str) -> None:
+    cell = MapNameCell(name=name, video_url=url)
     assert MapNameCell.from_value(cell.to_value()) == cell
-    record = MapRecord(created_at=datetime(2026, 10, 10, tzinfo=UTC), map_name='Map', video_url=url)
+    record = MapRecord(created_at=datetime(2026, 10, 10, tzinfo=UTC), map_name=name, video_url=url)
     assert encode_record_values(record, fields(('地图名', 1)))['地图名'] == cell.to_value()
+
+
+@pytest.mark.parametrize('raw', [None, [], '', [{'text': ''}]])
+def test_empty_map_name_cells_compare_and_apply_as_empty_text(raw: JsonValue) -> None:
+    contract = load_sheet_fields()
+    schema = fields(('地图名', 1))
+    record = MapRecord(
+        created_at=datetime.now(UTC), map_name='Map', video_url='https://example.com'
+    )
+    adopted = contract.apply_remote(record, {'地图名': raw}, schema)
+    assert adopted.map_name == '' and adopted.video_url is None
+    assert encode_record_values(adopted, schema) == {'地图名': []}
+    assert contract.comparable({'地图名': raw}, schema) == contract.comparable({}, schema)
+    linked = encode_record_values(record.model_copy(update={'map_name': ''}), schema)
+    assert contract.comparable(linked, schema) != contract.comparable({'地图名': raw}, schema)
 
 
 def test_map_name_cell_preserves_split_text_and_rejects_ambiguous_links() -> None:

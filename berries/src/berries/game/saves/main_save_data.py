@@ -1,43 +1,38 @@
 """Main-save domain values and coordinated active/recycled SID indexes."""
 
-from collections.abc import Set as AbstractSet
 from copy import deepcopy
-from typing import Annotated, Self
+lazy from collections.abc import Set as AbstractSet
+lazy from typing import Annotated, Self
 
 from lxml import etree
-from pydantic import ConfigDict, Field, InstanceOf, StrictBool
+from pydantic import Field
+lazy from pydantic import InstanceOf, StrictBool
 
 from berries.game.duration import Duration
-from berries.game.levels import MapKey
 from berries.game.vanilla import VANILLA_SIDS
 from berries.model_behavior import PrivateAttr
+lazy from berries.game.levels import MapKey
 
 from .codecs import values as values_codec
-from .codecs.values import SaveBool, SaveCount
-from .codecs.xml import mods as mods_codec
-from .codecs.xml import session as session_codec
-from .codecs.xml import summit_gems as gems_codec
-from .codecs.xml import tree as xml_tree
-from .codecs.xml import vanilla as vanilla_codec
-from .codecs.xml.fields import XmlText, XmlTimerDuration
-from .codecs.xml.model import Xml, XmlModel, XmlReadContext
-from .conflicts import CampaignConflictResolver, LevelConflictResolver
+from .codecs.xml import mods as mods_codec, tree as xml_tree, vanilla as vanilla_codec
+from .codecs.xml.model import XmlModel, XmlReadContext
 from .errors import ProgressConflictError
 from .mod_save_data import ModSaveData
 from .progress.assists import Assists
 from .progress.campaign import CampaignProgress
-from .progress.level import UnresolvedLevelProgress
 from .progress.map_ref import MapRef
-from .progress.members._level_index_state import (
-    CombinedLevelIndexState,
-    IndexDelta,
-    LevelIndexState,
-)
 from .progress.members.campaign_members import CampaignMembers
 from .progress.members.level_index import CombinedLevelIndex
-from .progress.members.level_members import LevelMembers
-from .progress.session import Session
-from .progress.views import AnyCampaignProgress, VanillaProgressView
+from .progress.members.level_members import LevelMembers, replacing_levels
+from .progress.views import VanillaProgressView
+lazy from .codecs.values import SaveBool, SaveCount
+lazy from .codecs.xml import session as session_codec, summit_gems as gems_codec
+lazy from .codecs.xml.fields import XmlText, XmlTimerDuration
+lazy from .codecs.xml.model import Xml
+lazy from .conflicts import CampaignConflictResolver, LevelConflictResolver
+lazy from .progress.level import UnresolvedLevelProgress
+lazy from .progress.session import Session
+lazy from .progress.views import AnyCampaignProgress
 
 _PROGRESS_FIELDS = frozenset((*vanilla_codec.FIELDS, *mods_codec.FIELDS, 'CurrentSession'))
 
@@ -45,13 +40,10 @@ _PROGRESS_FIELDS = frozenset((*vanilla_codec.FIELDS, *mods_codec.FIELDS, 'Curren
 class MainSaveData(ModSaveData, elements=True):
     """Editable domain values, live SID indexes and session coordination."""
 
-    model_config = ConfigDict(validate_by_name=True)
     xml_tag = 'SaveData'
 
     name: Annotated[XmlText, Xml('Name', strict_required=True)] = 'Madeline'
-    time_played: Annotated[XmlTimerDuration, Xml('Time', strict_required=True)] = Field(
-        default_factory=Duration
-    )
+    time_played: Annotated[XmlTimerDuration, Xml('Time', strict_required=True)] = Duration()
     deaths: Annotated[SaveCount, Xml('TotalDeaths', strict_required=True)] = 0
     total_goldenberries: Annotated[
         SaveCount, Xml('TotalGoldenStrawberries', strict_required=True)
@@ -104,10 +96,8 @@ class MainSaveData(ModSaveData, elements=True):
 
     @levels.setter
     def levels(self, replacement: LevelMembers) -> None:
-        updates = self.levels._prepare_replacement(self.vanilla, replacement)  # noqa: SLF001
-        self._levels = replacement
-        for state, delta in updates:
-            state.install_delta(delta)
+        with replacing_levels((self.vanilla, replacement)):
+            self._levels = replacement
 
     def model_post_init(self, context: object, /) -> None:
         if (
@@ -123,9 +113,8 @@ class MainSaveData(ModSaveData, elements=True):
         if self._levels.name != 'Celeste':
             raise ValueError('Vanilla members must belong to Celeste.')
         self._vanilla_view = VanillaProgressView(self)
-        active = CombinedLevelIndexState(self.campaigns, self.vanilla)
-        self._install_indexes(active)
-        self._flat_view = CombinedLevelIndex(active)
+        self._flat_view = CombinedLevelIndex(self.campaigns, self.vanilla)
+        self._install_indexes(self._flat_view.mods)
 
     @property
     def flat_levels(self) -> CombinedLevelIndex:
@@ -230,48 +219,38 @@ class MainSaveData(ModSaveData, elements=True):
         ]
         if len({id(save) for save, _ in changes}) != len(changes):
             raise ValueError('Each save may receive only one prepared campaign replacement.')
-        if len({campaign.name for _, campaign in changes}) > 1:
+        if not prepared:
+            return
+        name = prepared[0][1].name
+        if any(campaign.name != name for _, campaign in prepared):
             raise ValueError('Prepared replacements must have the same campaign name.')
-        targets: set[tuple[int, str]] = set()
-        for save, campaign in prepared:
-            owner = save if campaign.name == 'Celeste' else save.mods.campaigns
-            target = id(owner), campaign.name
-            if target in targets:
-                raise ProgressConflictError(
-                    f'Multiple prepared replacements target the same campaign membership: '
-                    f'{campaign.name!r}.'
-                )
-            targets.add(target)
+        if name == 'Celeste':
+            with replacing_levels(
+                *((save.vanilla, campaign.levels) for save, campaign in prepared)
+            ):
+                for save, campaign in prepared:
+                    save._levels = campaign.levels  # noqa: SLF001
+                    save.unlocked_levels = campaign.unlocked_levels
+                    save.total_strawberries = campaign.total_strawberries
+                    save.poem = campaign.poem
+                    save.unresolved_levels = campaign.unresolved_levels
+            return
 
-        vanilla: list[tuple[MainSaveData, CampaignProgress]] = []
-        vanilla_updates: list[tuple[LevelIndexState, IndexDelta]] = []
-        modded: list[tuple[CampaignMembers, CampaignProgress]] = []
-        for save, campaign in prepared:
-            if campaign.name == 'Celeste':
-                vanilla_updates += save.levels._prepare_replacement(save.vanilla, campaign.levels)  # noqa: SLF001
-                vanilla.append((save, campaign))
-            else:
-                for retained in save.mods.campaigns.values():
-                    if retained.name != campaign.name:
-                        save.mods.campaigns.validate_member(retained)
-                save.mods.recycled_campaigns.validate_ownership()
-                modded.append((save.mods.campaigns, campaign))
+        if len({id(save.campaigns) for save, _ in prepared}) != len(prepared):
+            raise ProgressConflictError(
+                f'Multiple prepared replacements target the same campaign membership: {name!r}.'
+            )
+        for save, _ in prepared:
+            for retained in save.campaigns.values():
+                if retained.name != name:
+                    save.campaigns.validate_member(retained)
+            save.recycled_campaigns.validate_ownership()
 
-        CampaignMembers.update_together(*modded)
-
-        for save, campaign in vanilla:
-            save._levels = campaign.levels  # noqa: SLF001
-            save.unlocked_levels = campaign.unlocked_levels
-            save.total_strawberries = campaign.total_strawberries
-            save.poem = campaign.poem
-            save.unresolved_levels = campaign.unresolved_levels
-
-        for state, delta in vanilla_updates:
-            state.install_delta(delta)
-
-        for save, campaign in prepared:
-            if campaign.name != 'Celeste':
-                save.has_modded_save_data = True
+        CampaignMembers.update_together(
+            *((save.campaigns, campaign) for save, campaign in prepared)
+        )
+        for save, _ in prepared:
+            save.has_modded_save_data = True
 
     @property
     def vanilla(self) -> VanillaProgressView:

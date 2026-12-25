@@ -1,13 +1,13 @@
 """Application-owned presentation of campaign loading and reference issues."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Self
+lazy from collections.abc import Iterable
+lazy from typing import Self
 
 from berries.game import campaigns as backend
-from berries.game import everest
-from berries.game.collab import JournalRefs
 from berries.game.map_hiders import MapHiderIssue
+from berries.game.mods.manifest import DEFAULT_VERSION
+lazy from berries.game.collab import JournalRefs
 
 from . import map_names
 
@@ -32,17 +32,17 @@ class CatalogLoadResult:
         )
 
 
-def _dependency_list(issues: tuple[backend.DependencyIssue, ...]) -> str:
+def _dependency_list(issues: Iterable[backend.UnsatisfiedDep]) -> str:
     """Describe missing or incompatible dependencies including loaded versions."""
     entries: list[str] = []
     for issue in issues:
-        dependency = issue.dependency
-        required = dependency.version or everest.DEFAULT_VERSION
+        spec = issue.spec
+        required = (spec.version or DEFAULT_VERSION).text
         if issue.loaded is None:
-            entries.append(f'{dependency.name}（未加载，需要 {required}）')
+            entries.append(f'{spec.name}（未加载，需要 {required}）')
         else:
-            installed = issue.loaded.version or everest.DEFAULT_VERSION
-            entries.append(f'{dependency.name} {installed}（需要 {required}）')
+            installed = (issue.loaded.version or DEFAULT_VERSION).text
+            entries.append(f'{spec.name} {installed}（需要 {required}）')
     return '、'.join(entries)
 
 
@@ -56,7 +56,7 @@ def issue_text(issue: backend.CatalogIssue, catalog: backend.CampaignCatalog) ->
             if issue.optional:
                 problems.append(f'可选依赖版本不兼容：{_dependency_list(issue.optional)}')
             reason = '；'.join(problems) or '依赖关系无法解析'
-            return f'Mod 元数据 {issue.metadata.name}（{issue.mod.filename}）未加载：{reason}'
+            return f'Mod 元数据 {issue.metadata.name}（{issue.provider.filename}）未加载：{reason}'
         case backend.ReservedCampaignIssue():
             sources = '、'.join(
                 dict.fromkeys(

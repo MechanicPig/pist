@@ -2,41 +2,41 @@
 
 import csv
 from calendar import monthrange
-from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from io import StringIO
 from types import MappingProxyType
-from typing import ClassVar
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from typing import ClassVar
 
 from pydantic import ValidationError
 from rich.text import Text
-from textual import events, on
-from textual.app import ComposeResult
+from textual import on
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widget import Widget
 from textual.widgets import Button, Checkbox, Input, Select, Static, TextArea
+lazy from textual import events
+lazy from textual.app import ComposeResult
+lazy from textual.widget import Widget
 
 from berries.entities.classification import CollectedEntityRuleIssueStatus
 from berries.game.content import ContentPath
 from berries.game.duration import GAME_TIMER_FORMAT, Duration
-from berries.game.map_data import AttrValue
 from berries.gamebanana import GameBananaSubmission
-from pist.entities.collected import (
-    CollectedEntityReviewIssue,
-    CollectedEntityRuleMismatch,
-    UnreviewedCollectedEntity,
-)
+from pist.entities.collected import CollectedEntityRuleMismatch, UnreviewedCollectedEntity
 from pist.records.fields import RECORD_ATTRIBUTES
-from pist.records.models import MapRecord, MapRecordProgress
-from pist.routes.models import MapRoute
+from pist.records.models import MapRecord
 from pist.smartsheet.fields import load_sheet_fields
 from pist.smartsheet.models import FieldType
 from pist.smartsheet.report import ManualRecordField
-from pist.types import CellValue
 from pist.ui.mouse import DOUBLE_CLICK_COUNT, LEFT_MOUSE_BUTTON
+lazy from berries.game.map_data import AttrValue
+lazy from pist.entities.collected import CollectedEntityReviewIssue
+lazy from pist.records.models import MapRecordProgress
+lazy from pist.routes.models import MapRoute
+lazy from pist.types import CellValue
 
 type AuthorSource = GameBananaSubmission | str | None
 
@@ -80,7 +80,7 @@ COLLECTED_ENTITY_ISSUE_REASONS = MappingProxyType(
 )
 
 
-def _tags_text(tags: tuple[str, ...]) -> str:
+def _tags_text(tags: Iterable[str]) -> str:
     """Represent tags on one editable line, quoting commas inside individual tags."""
     output = StringIO()
     csv.writer(output, lineterminator='\n').writerow(tags)
@@ -314,6 +314,15 @@ class RecordRouteField(Static):
             self.post_message(self.Clicked())
 
 
+@dataclass(frozen=True)
+class RouteSummary:
+    """Generated record fields and completion reference after route exclusions."""
+
+    fields: Mapping[str, CellValue | None]
+    hints: Mapping[str, str]
+    progress: MapRecordProgress
+
+
 class RecordEditorScreen(ModalScreen[MapRecord | None]):
     """Edit one local record before writing it to local storage."""
 
@@ -332,12 +341,13 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         self,
         record: MapRecord,
         *,
-        manual_fields: tuple[ManualRecordField, ...] = (),
+        manual_fields: Iterable[ManualRecordField] = (),
         reference: tuple[str, str] | None = None,
         author_source: AuthorSource = None,
         collab_tags: str | None = None,
         field_hints: Mapping[str, str] | None = None,
         edit_route: Callable[[], None] | None = None,
+        summarize_route: Callable[[MapRoute], RouteSummary] | None = None,
         route: MapRoute | None = None,
         progress: MapRecordProgress | None = None,
     ) -> None:
@@ -354,6 +364,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         self._collab_tags = collab_tags
         self._field_hints = {} if field_hints is None else field_hints
         self._edit_route = edit_route
+        self._summarize_route = summarize_route
         self.route = route
         self._progress = progress
 
@@ -411,18 +422,48 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
 
     @on(RouteSaved)
     def update_route(self, event: RouteSaved) -> None:
-        """Apply the confirmed weighted room count without replacing other edits."""
+        """Refresh route-dependent controls without remounting the draft."""
         if self._record.map_file is None or ContentPath(self._record.map_file) != ContentPath(
             event.route.map_file
         ):
             return
+        previous = self.route.excluded_entities if self.route is not None else frozenset()
+        fields: Mapping[str, CellValue | None] = {'n_main_rooms': event.route.room_count or None}
+        if self._summarize_route is not None and previous != event.route.excluded_entities:
+            summary = self._summarize_route(event.route)
+            self._progress = summary.progress
+            self.query_one('#record-progress', Static).update(summary.progress.label)
+            self._field_hints = summary.hints
+            fields = summary.fields
+        # Preserve manual edits when the corresponding generated value did not change.
+        changes = {
+            key: value for key, value in fields.items() if value != getattr(self._record, key)
+        }
+        for field in self._manual_fields:
+            if RECORD_ATTRIBUTES[field.title] in fields:
+                self._refresh_route_field(field, changes)
+        self._record = self._record.model_copy(update=changes)
         self.route = event.route
-        count = event.route.room_count or None
-        self._record = self._record.model_copy(update={'n_main_rooms': count})
-        field = self._manual_field('主房间数')
-        assert field is not None
-        control = self.query_one(f'#{self._manual_field_id(field)}', Input)
-        control.value = '' if count is None else str(count)
+
+    def _refresh_route_field(
+        self, field: ManualRecordField, changes: Mapping[str, CellValue | None]
+    ) -> None:
+        title = field.title
+        control = self.query_one(f'#{self._manual_field_id(field)}')
+        self._set_field_hint(control, title)
+        attribute = RECORD_ATTRIBUTES[title]
+        if attribute not in changes:
+            return
+        value = changes[attribute]
+        if isinstance(control, Input):
+            control.value = self._display_value(value)
+        elif isinstance(control, Select):
+            if isinstance(value, str) and value not in field.options:
+                control.set_options((option, option) for option in field.options + (value,))
+            if value is None:
+                control.clear()
+            else:
+                control.value = value
 
     def _set_authors(self, authors: tuple[str, ...] | None) -> None:
         if authors is None:
@@ -457,11 +498,12 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
             yield Static('', classes='record-field-spacer')
 
         yield Static('初见记录', classes='record-section-title')
-        yield from self._pair(
-            '存档编号',
-            self._record.save_slot,
-            '存档通关参考',
-            self._progress.label if self._progress else self._record.completed,
+        yield self._label('存档编号')
+        yield self._field_value('存档编号', self._record.save_slot)
+        yield self._label('存档通关参考')
+        yield Static(
+            self._progress.label if self._progress else self._display_value(self._record.completed),
+            id='record-progress',
         )
         yield from self._manual_field_widgets(
             (
@@ -499,7 +541,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
         )
         yield from self._manual_field_widgets(('备注',))
 
-    def _manual_field_widgets(self, titles: tuple[str, ...]) -> ComposeResult:
+    def _manual_field_widgets(self, titles: Iterable[str]) -> ComposeResult:
         """Render editable fields with their validation hints in the given order."""
         for title in titles:
             field = self._manual_field(title)
@@ -508,18 +550,12 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
             control = self._manual_control(
                 field, classes='record-wide-control' if title == '备注' else None
             )
-            control.tooltip = self._field_hints.get(field.title)
-            if field.title in self._field_hints:
-                control.add_class('record-field-warning')
+            self._set_field_hint(control, title)
             yield control
 
-    def _pair(
-        self, left_label: str, left_value: object, right_label: str, right_value: object
-    ) -> ComposeResult:
-        yield self._label(left_label)
-        yield self._field_value(left_label, left_value)
-        yield self._label(right_label)
-        yield self._field_value(right_label, right_value)
+    def _set_field_hint(self, control: Widget, title: str) -> None:
+        control.tooltip = self._field_hints.get(title)
+        control.set_class(title in self._field_hints, 'record-field-warning')
 
     @staticmethod
     def _label(value: str) -> Static:
@@ -757,7 +793,7 @@ class RecordEditorScreen(ModalScreen[MapRecord | None]):
                                 dict.fromkeys(item.strip() for item in items if item.strip())
                             )
                     elif not text.strip():
-                        values[attribute] = None
+                        values[attribute] = '' if attribute == 'map_name' else None
                     elif attribute == 'time_played':
                         previous = self._record.time_played
                         # Default display truncates to milliseconds, not the stored precision.
@@ -788,7 +824,7 @@ class RecordSaveModeScreen(ModalScreen[int | None]):
 
     BINDINGS: ClassVar = [('escape', 'dismiss', '取消')]
 
-    def __init__(self, candidates: tuple[MapRecord, ...], *, save_slot: int | None) -> None:
+    def __init__(self, candidates: Sequence[MapRecord], *, save_slot: int | None) -> None:
         super().__init__()
         self._save_slot = save_slot
         self._same_slot = tuple(
@@ -887,7 +923,7 @@ class AuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
     BINDINGS: ClassVar = [('escape', 'dismiss', '取消')]
 
     def __init__(
-        self, submission: GameBananaSubmission, *, selected_authors: tuple[str, ...] = ()
+        self, submission: GameBananaSubmission, *, selected_authors: Iterable[str] = ()
     ) -> None:
         super().__init__()
         self._choices = tuple(
@@ -943,7 +979,7 @@ class DialogAuthorSelectionScreen(ModalScreen[tuple[str, ...] | None]):
         ('escape', 'dismiss', '取消'),
     ]
 
-    def __init__(self, text: str, *, authors: tuple[str, ...] = ()) -> None:
+    def __init__(self, text: str, *, authors: Iterable[str] = ()) -> None:
         super().__init__()
         self._authors = list(authors)
         self._text = text

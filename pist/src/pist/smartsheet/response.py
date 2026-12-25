@@ -1,12 +1,14 @@
 """Normalize successful write cells without treating omitted fields as cleared."""
 
-from collections.abc import Iterator
+lazy from collections.abc import Iterator, Mapping
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import TypeAdapter
+lazy from pydantic import JsonValue
 
-from berries.pydantic_types import JsonObject
+lazy from berries.pydantic_types import JsonObject
 
-from .models import FieldsResult, FieldType
+from .models import FieldType
+lazy from .models import FieldsResult
 
 _OPTION_IDS = TypeAdapter(list[str])
 
@@ -16,7 +18,7 @@ class UnknownWriteOptionID(ValueError):
 
 
 def _select_cells(
-    returned: JsonObject, submitted: JsonObject, fields: FieldsResult
+    returned: Mapping[str, JsonValue], submitted: Mapping[str, JsonValue], fields: FieldsResult
 ) -> Iterator[tuple[str, list[str], dict[str, str]]]:
     for field in fields.fields:
         if field.field_title not in submitted or field.field_type not in (
@@ -34,7 +36,9 @@ def _select_cells(
         yield field.field_title, ids, options
 
 
-def needs_option_refresh(returned: JsonObject, submitted: JsonObject, fields: FieldsResult) -> bool:
+def needs_option_refresh(
+    returned: Mapping[str, JsonValue], submitted: Mapping[str, JsonValue], fields: FieldsResult
+) -> bool:
     """Check for unknown select IDs without constructing a normalized response.
 
     Incomplete rows cannot be confirmed regardless of their option IDs; callers
@@ -50,7 +54,7 @@ def needs_option_refresh(returned: JsonObject, submitted: JsonObject, fields: Fi
 
 
 def submitted_response_values(
-    returned: JsonObject, submitted: JsonObject, fields: FieldsResult
+    returned: Mapping[str, JsonValue], submitted: Mapping[str, JsonValue], fields: FieldsResult
 ) -> JsonObject:
     """Return explicit submitted cells, resolving select IDs through the checked schema.
 

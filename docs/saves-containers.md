@@ -66,7 +66,7 @@ LevelMembers 和 CampaignMembers 保存有序进度，同类容器之间的值�
 
 Campaign 集合本身为 getter-only，禁止整体赋值，替换某个 Campaign 使用 replace；Campaign.levels 和 MainSave.vanilla／mods 保留受控整体替换，先验证新成员关系再安装，旧成员索引一并移除。原版进度的特殊写出约束不变。任何快照恢复和进度转移都通过同样的成员入口，不直接更新内部存储。回收区不能被默认为活动区的兜底查询。
 
-整体替换同样适用于 ModBackupSave.mods：先预检两个分区的归属及索引，全部通过才安装，任何失败都保留旧根、已取得的索引及其活视图。宽松加载是另一阶段：先收集主文件原版及活动 Mod 的完整分区，再统一处理跨 Campaign 的 SID 冲突，避免正确原版父结构尚未加入时提前拒绝修复；独立 Mod 快照和备份只处理自身分区。普通 LevelMembers／CampaignMembers 构造不提供绕过归属检查的参数或工厂；保留异常输入的装配仅供解码实现使用。LevelIndex 类型可用于注解和类型判断，实例从根属性取得，其接收内部协调状态的构造器不是公共使用契约。
+整体替换同样适用于 ModBackupSave.mods：先预检两个分区的归属及索引，全部通过才安装，任何失败都保留旧根、已取得的索引及其活视图。宽松加载是另一阶段：先收集主文件原版及活动 Mod 的完整分区，再统一处理跨 Campaign 的 SID 冲突，避免正确原版父结构尚未加入时提前拒绝修复；独立 Mod 快照和备份只处理自身分区。普通 LevelMembers／CampaignMembers 构造不提供绕过归属检查的参数或工厂；保留异常输入的装配仅供解码实现使用。已有存档通过根属性取得稳定视图。独立索引可用 `LevelIndex(campaigns)` 构造，组合索引用 `CombinedLevelIndex(campaigns, vanilla)` 构造，其 `.mods` 属性提供共享状态的 Mod 视图。
 
 归属校验只检查本次新安装的部分：替换 MainSave.vanilla 不要求尚未修改的 mods 已修复，替换 MainSave.mods 也不要求保留的 vanilla 已修复，允许宽松读取后按任意顺序逐部分修复。SID 唯一性与索引预检仍检查替换后的完整活动分区，包括保留部分，不能引入新冲突。mods 替换中的新活动区与新回收区均属于待安装部分，仍须全部验证后一起安装；保留的错放记录只允许继续观察和修复，写出前仍须全部修复。
 
@@ -80,9 +80,9 @@ Pist 的浏览统计仍需要展示禁用地图历史，因此由应用显式遍
 
 `CampaignMembers.update_together((members, campaign), ...)` 为跨存档安装集中预检多个容器的候选。同一关联索引只生成一次覆盖整批变更的增量，通过后才安装成员及索引。
 
-CampaignMembers 和 LevelMembers 分别实现自身的领域 Mapping，使用 KeyedOrderedDict 保存成员。CampaignMembers 安装 Campaign 时检查名称及其 Level 归属，LevelMembers 安装 Level 时检查 SID，两者各自调用分区协调器的预检入口。私有模块 `_level_index_state.py` 中的 LevelIndexState 负责 Mod 索引和成员归属，CombinedLevelIndexState 另协调主存档的原版成员，存档对象创建并持有相应的查询视图。新增根据 SID 推导目标 Campaign，删除则查询该 SID 的实际归属，因此能移除宽松模式下保留在错误 Campaign 中的 Level。清空逐个操作实际的成员集合，所有写入均经成员集合更新关联索引。
+CampaignMembers 和 LevelMembers 分别实现自身的领域 Mapping，使用 KeyedOrderedDict 保存成员。CampaignMembers 安装 Campaign 时检查名称及其 Level 归属，LevelMembers 安装 Level 时检查 SID，两者各自调用分区协调器的预检入口。私有模块 `progress/members/_level_index_state.py` 中的 LevelIndexState 负责 Mod 索引和成员归属，CombinedLevelIndexState 另协调主存档的原版成员。存档对象只持有视图，索引状态及其变更由 `progress.members` 管理。新增根据 SID 推导目标 Campaign，删除则查询该 SID 的实际归属，因此能移除宽松模式下保留在错误 Campaign 中的 Level。清空逐个操作实际的成员集合，所有写入均经成员集合更新关联索引。
 
-成员归属校验由对应容器的 validate_member／validate_ownership 方法负责。替换 Campaign.levels 时，LevelMembers._prepare_replacement 返回以关联索引为键、预检增量为值的内部映射，调用方通过预检后将增量提交给对应索引。解码实现通过私有的 LevelMembers._from_decoded／CampaignMembers._from_decoded 装配已经处理身份与冲突的输入，宽松读取可以保留错放成员；这两个类方法是内部装配约定，不是公共 API，不替代普通新增、替换或根安装时的归属校验。
+成员归属校验由对应容器的 validate_member／validate_ownership 方法负责。替换 Campaign 或原版章节的 levels 时，`replacing_levels()` 先预检全部相关索引，调用方完成成员绑定后统一提交增量。整体替换 Mod 进度时，`replacing_campaigns()` 先校验活动区和回收区并准备新索引，根对象完成字段赋值后再更新原有视图。解码实现通过私有的 LevelMembers._from_decoded／CampaignMembers._from_decoded 装配已经处理身份与冲突的输入，宽松读取可以保留错放成员；这两个类方法是内部装配约定，不是公共 API，不替代普通新增、替换或根安装时的归属校验。
 
 成员容器登记直接依赖自己的分区协调器。同一个 Campaign 或成员容器可以被多个根共享，因此该关系允许关联多个协调器。单条修改先让全部相关协调器准备增量，通过后才写入成员并同步索引。
 

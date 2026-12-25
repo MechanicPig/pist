@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from pist.records.fields import RECORD_ATTRIBUTES
 
-from .models import FieldsResult, FieldType, InspectionReport
+from .models import FieldType
+lazy from .models import FieldsResult, InspectionReport
 
 FIELD_TYPES: dict[int, str] = {
     FieldType.TEXT: '文本',

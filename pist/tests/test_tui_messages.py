@@ -1,10 +1,10 @@
 import asyncio
 from pathlib import Path
 
-import pytest
 from terminal_ui import click_button
-from textual.widget import Widget
 from textual.widgets import Button, TabbedContent
+lazy import pytest
+lazy from textual.widget import Widget
 
 from pist.ui import messages
 from pist.ui.messages import MessageActionScreen, MessageCard, MessagesScreen

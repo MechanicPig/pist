@@ -1,13 +1,14 @@
 """Codec for Blender's parallel dictionaries; domain records own edited data."""
 
-from typing import Annotated
+lazy from collections.abc import Mapping
+lazy from typing import Annotated
 
-from pydantic import BeforeValidator, Field, StrictStr, TypeAdapter
+from pydantic import BaseModel, Field, StrictStr, TypeAdapter
 from yaml.nodes import MappingNode, ScalarNode
+lazy from pydantic import BeforeValidator
 
 from berries.game.duration import Duration
 from berries.game.saves.codecs import values as values_codec
-from berries.models import FrozenExternalModel
 from berries.pydantic_types import DecimalInt
 
 from . import nodes as yaml_nodes
@@ -30,7 +31,7 @@ def _pause_flag(value: object) -> bool:
 type _PauseFlag = Annotated[bool, BeforeValidator(_pause_flag)]
 
 
-class RoomFields(FrozenExternalModel):
+class RoomFields(BaseModel, frozen=True):
     room_order: list[StrictStr] = Field(default_factory=list)
     room_deaths: dict[StrictStr, values_codec.SaveCount] = Field(default_factory=dict)
     room_times: dict[StrictStr, values_codec.SaveDuration] = Field(default_factory=dict)
@@ -49,7 +50,7 @@ def scalar(value: str | int | bool | Duration) -> ScalarNode:
     return ScalarNode(yaml_nodes.STR_TAG, value)
 
 
-def dictionary(values: dict[str, str | int | bool | Duration]) -> MappingNode:
+def dictionary(values: Mapping[str, str | int | bool | Duration]) -> MappingNode:
     return MappingNode(
         yaml_nodes.MAP_TAG, [(scalar(key), scalar(value)) for key, value in values.items()]
     )

@@ -16,8 +16,9 @@ from berries.game.levels import (
 )
 from berries.game.localizer import Localizer
 from berries.game.map_data import MapData, MapElement
-from berries.game.maps import Map, ModMap, VanillaMap
+from berries.game.maps import ModMap, VanillaMap
 from berries.game.mods import LocalMod
+lazy from berries.game.maps import Map
 
 
 def _mod_map(path: str) -> Map:
@@ -94,6 +95,8 @@ def test_level_dialog_key_distinguishes_original_content_from_same_named_mod(
     original = assemble_vanilla_levels((_vanilla_map(path),))[0]
     mod = assemble_mod_levels((_mod_map(path),))[0]
     assert original.dialog_key == vanilla_key
+    assert Localizer({}).level_name(original, fallback=True) == f'{{{vanilla_key}}}'
+    assert Localizer({}).level_name(mod, fallback=True) == f'{{{mod_key}}}'
     assert mod.dialog_key == mod_key
 
 
@@ -119,7 +122,7 @@ def test_level_names_are_base_names_without_side_formatting() -> None:
     localizer = Localizer(dialogs, 'zh-cn')
     assert localizer.level_names(level) == {'en': 'English', 'zh-cn': '名称'}
     assert localizer.level_name(level) == '名称'
-    assert localizer.level_fallback(level) == 'Example_Map'
+    assert localizer.level_fallback(level) == '{Example_Map}'
     assert Localizer({}, 'en').level_name(level) is None
 
 
@@ -207,14 +210,12 @@ def test_mod_levels_keep_unmatched_or_ambiguous_numbered_sides(paths: tuple[str,
 
 def test_mod_levels_keep_incomplete_side_combinations_independent() -> None:
     levels = assemble_mod_levels(
-        tuple(
-            _mod_map(path)
-            for path in (
-                'Maps/Example/Map.bin',
-                'Maps/Example/Map-C.bin',
-                'Maps/Example/Other-B.bin',
-                'Maps/Example/Other-C.bin',
-            )
+        _mod_map(path)
+        for path in (
+            'Maps/Example/Map.bin',
+            'Maps/Example/Map-C.bin',
+            'Maps/Example/Other-B.bin',
+            'Maps/Example/Other-C.bin',
         )
     )
 

@@ -3,10 +3,10 @@
 import re
 import shutil
 import subprocess
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
-from aiohttp import ClientSession
+lazy from aiohttp import ClientSession
 
 
 def run_browser_tests(test_dir: Path) -> None:

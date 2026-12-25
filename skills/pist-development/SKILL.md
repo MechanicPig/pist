@@ -20,8 +20,9 @@ description: "用于 Pist 和 Berries 的 Python 开发、重构与代码审查�
 | 包内资源、用户数据与路径覆盖 | [数据与运行目录](references/runtime.md#数据与运行目录) |
 | 慢操作、性能分析、批处理、缓存、资源生命周期、并发、后台任务或在线验证 | [运行与验证](references/runtime.md)对应章节 |
 | Textual、TCSS 或交互状态 | [Textual 界面](references/runtime.md#textual-界面)，涉及交互行为时再读[后台任务与交互](references/runtime.md#后台任务与交互) |
-| 地图来源与组装、Mod 扫描、清单与依赖管理、加载与启停预览、BinaryPacker、实体规则与收集品判定或归档 Lua 分析 | [游戏数据](references/game-data.md)对应章节 |
-| Dialog 原文编辑、数据加载、覆盖、引用、语言选择和名称展示 | [Dialog](references/dialog.md) |
+| Berries CLI 入口、Mod 求解选项、参数转换、用户和项目配置及工作目录 | `berries --help` 和对应子命令的 `--help`、[运行与验证](references/runtime.md#数据与运行目录)和[游戏数据](references/game-data.md#mod-扫描catalog-与应用策略) |
+| 游戏安装与版本检测、地图来源与组装、Mod 扫描、清单与依赖管理、声明图查询、Berries CLI 地图查询、模块求解和冲突规则、加载与启停预览、BinaryPacker、实体规则与收集品判定或归档 Lua 分析 | [游戏数据](references/game-data.md)对应章节 |
+| Dialog 原文编辑、数据加载、覆盖、引用、语言选择和名称展示 | [Dialog](references/dialog.md)。排查跨 Mod 覆盖时查[来源查询](../../docs/berries-usage.md#查询-dialog-覆盖来源)和[加载策略](../../docs/berries-usage.md#加载顺序和自定义策略) |
 | 存档定位、编解码、进度编辑、恢复或浏览投影 | [存档](references/saves.md)及其中指定的相关契约 |
 | 实体收录、审查证据、分类、规则生成与发布 | [实体审计](references/entity-audit.md) |
 | 记录、表格核对与恢复、编号、作者或日期 | [记录与同步](references/record-sync.md)对应章节 |

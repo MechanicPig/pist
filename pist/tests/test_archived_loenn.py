@@ -1,6 +1,6 @@
 from io import BytesIO
-from pathlib import Path
 from zipfile import ZipFile
+lazy from pathlib import Path
 
 import berries.filesystem as fs
 from berries.game.content import open_root

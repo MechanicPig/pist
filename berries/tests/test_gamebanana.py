@@ -1,7 +1,7 @@
 import asyncio
 import json
-from collections.abc import Callable
-from typing import Self
+lazy from collections.abc import Callable
+lazy from typing import Self
 
 import pytest
 from aiohttp import ClientError
@@ -51,7 +51,7 @@ def _mock_session(
     monkeypatch.setattr('berries.gamebanana.ClientSession', lambda **_: _Session(handler))
 
 
-def test_lookup_selects_submission_containing_exact_metadata_name(
+def test_lookup_selects_submission_containing_exact_module_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     payload = {
@@ -88,10 +88,14 @@ def test_lookup_selects_submission_containing_exact_metadata_name(
 
     _mock_session(monkeypatch, handler)
 
-    result = asyncio.run(GameBananaClient().lookup('ExactMetadata'))
+    result = asyncio.run(GameBananaClient().lookup(module_name='ExactMetadata'))
 
     assert result is not None
     assert result.name == 'Exact Mod'
+    assert result.contains_module('ExactMetadata')
+    assert not result.contains_module(result.name)
+    assert result.files[0].modules[0].name == 'ExactMetadata'
+    assert result.model_dump(mode='json')['files'] == [{'mods': [{'name': 'ExactMetadata'}]}]
     assert result.page_url == 'https://gamebanana.com/mods/123'
     assert result.description == '<p>适合初学者。<br>有进阶路线。</p>'
     assert result.authors == ('Alice', 'Bob')
@@ -198,7 +202,7 @@ def test_lookup_caches_success_and_absence_until_expiration_or_explicit_clear(
         now[0] += 10
         await client.lookup('ExactMetadata')
         assert len(queries) == 3
-        client.clear_cache('ExactMetadata')
+        client.clear_cache(module_name='ExactMetadata')
         await client.lookup('ExactMetadata')
         assert len(queries) == 4
         client.clear_cache()

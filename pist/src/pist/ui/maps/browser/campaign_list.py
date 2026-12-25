@@ -1,14 +1,14 @@
 """Campaign collection list widgets for the map browser."""
 
-from collections.abc import Iterable
+lazy from collections.abc import Iterable
 
-from rich.text import Text
 from textual import events, on
 from textual.message import Message
 from textual.widgets import ListItem, ListView, Static
+lazy from rich.text import Text
 
-from berries.game import campaigns
 from pist.ui.mouse import LEFT_MOUSE_BUTTON
+lazy from berries.game import campaigns
 
 
 class CampaignItem(ListItem):

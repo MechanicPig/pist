@@ -1,22 +1,16 @@
 """Validate and persist explicit lobby Campaign overrides for Pist's map browser."""
 
 import tomllib
-from pathlib import Path
-from typing import Annotated
+lazy from pathlib import Path
+lazy from typing import Annotated
 
 import tomlkit
-from pydantic import (
-    AfterValidator,
-    ValidationError,
-    field_serializer,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ValidationError, field_serializer, field_validator, model_validator
+lazy from pydantic import AfterValidator
 
 from berries.game.content import MAPS_DIR, ContentPath
 from berries.game.levels import LevelSide
-from berries.models import FrozenModel
-from berries.pydantic_types import NonEmptyStr
+lazy from berries.pydantic_types import NonEmptyStr
 
 from .local_config import replace_local_text
 from .paths import PIST_DIR, SHARED_DATA_DIR, SOURCE_ROOT
@@ -48,7 +42,7 @@ type CollabLobbySID = Annotated[NonEmptyStr, AfterValidator(_validate_collab_lob
 type CampaignRef = Annotated[NonEmptyStr, AfterValidator(_validate_campaign_ref)]
 
 
-class CollabLobbyOverride(FrozenModel):
+class CollabLobbyOverride(BaseModel, frozen=True, extra='forbid'):
     """The complete Campaign projection for one concrete lobby side."""
 
     lobby: CollabLobbySID
@@ -79,7 +73,7 @@ class CollabLobbyOverride(FrozenModel):
         return campaigns
 
 
-class CollabLobbyOverrides(FrozenModel):
+class CollabLobbyOverrides(BaseModel, frozen=True, extra='forbid'):
     """Validated explicit projections keyed by exact lobby SID and Side."""
 
     lobbies: tuple[CollabLobbyOverride, ...] = ()

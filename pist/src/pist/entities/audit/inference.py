@@ -1,21 +1,15 @@
 """Pure rule-candidate inference from reviewed entity variants."""
 
 import json
-from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+lazy from collections.abc import Collection, Iterable, Mapping, Set as AbstractSet
 
 from berries.entities.rules import EntityRule, EntityRuleConditions
-from berries.game.map_data import AttrValue
 from pist.timing import timed_detail
+lazy from berries.game.map_data import AttrValue
 
-from .models import (
-    META_ATTR_PREFIX,
-    UNKNOWN,
-    AttrAuditStatus,
-    EntityAuditDetail,
-    ObservationStatus,
-    RuleCandidate,
-)
+from .models import META_ATTR_PREFIX, UNKNOWN, AttrAuditStatus, ObservationStatus, RuleCandidate
+lazy from .models import EntityAuditDetail
 
 
 @dataclass
@@ -93,7 +87,7 @@ def rule_candidates_for_detail(detail: EntityAuditDetail) -> tuple[RuleCandidate
 def _kind_conditions(
     classification: _Classification,
     classifications: Iterable[_Classification],
-    affecting_names: set[str],
+    affecting_names: AbstractSet[str],
 ) -> EntityRuleConditions | None:
     """Keep every kind-affecting condition while excluding known other kinds."""
     attr_names = {name for name in affecting_names if not name.startswith(META_ATTR_PREFIX)}
@@ -137,8 +131,8 @@ def _kind_conditions(
 
 def _default_fallback_candidates(
     detail: EntityAuditDetail,
-    classifications: list[_Classification],
-    candidates: tuple[RuleCandidate, ...],
+    classifications: Collection[_Classification],
+    candidates: Collection[RuleCandidate],
     *,
     provisional: bool,
 ) -> tuple[RuleCandidate, ...]:
@@ -204,8 +198,8 @@ def _fallback_hides_unclassified_values(
 
 
 def _drop_default_conditions(
-    when: dict[str, AttrValue],
-    meta: dict[str, AttrValue],
+    when: Mapping[str, AttrValue],
+    meta: Mapping[str, AttrValue],
     defaults: Mapping[str, AttrValue | None],
 ) -> tuple[dict[str, AttrValue], dict[str, AttrValue]]:
     return (
@@ -226,7 +220,7 @@ def _drop_default_conditions(
 def _fallback_is_safe(
     fallback: EntityRule,
     classifications: Iterable[_Classification],
-    candidates: Iterable[RuleCandidate],
+    candidates: Collection[RuleCandidate],
 ) -> bool:
     """Require known competing outcomes to be covered by stricter rules."""
     specificity = fallback.conditions.specificity

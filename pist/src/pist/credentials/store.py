@@ -2,12 +2,11 @@
 
 import asyncio
 
-from keyring.backend import KeyringBackend
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+lazy from keyring.backend import KeyringBackend
 
-from berries.models import FrozenModel
-from berries.pydantic_types import NonEmptyStr
 from pist.timing import timed_async
+lazy from berries.pydantic_types import NonEmptyStr
 
 from .backend import credential_backend
 
@@ -15,7 +14,7 @@ SERVICE_NAME = 'pist.tencent_docs'
 DIRECT_CREDENTIALS_KEY = 'direct_credentials'
 
 
-class TencentDocsCredentials(FrozenModel):
+class TencentDocsCredentials(BaseModel, frozen=True, extra='forbid'):
     """Direct Tencent Docs credentials required to authenticate API requests."""
 
     client_id: NonEmptyStr

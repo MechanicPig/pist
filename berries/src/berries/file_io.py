@@ -1,12 +1,14 @@
 """One-shot I/O for paths and borrowed streams."""
 
 import os
-from collections.abc import Callable
 from contextlib import nullcontext
-from types import FunctionType
 from typing import IO, cast, overload
+lazy from collections.abc import Callable
+lazy from types import FunctionType
 
-from .types import AnyFile, BinaryFile, StrPath
+lazy from .types import AnyFile, BinaryFile, StrPath
+
+BOM_CHAR = '\ufeff'
 
 
 def _rename[T: FunctionType](name: str) -> Callable[[T], T]:

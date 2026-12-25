@@ -1,9 +1,9 @@
 """Unknown-field policies are independent of value validation and warning filters."""
 
 import warnings
-from collections.abc import Callable
 from contextvars import copy_context
 from io import StringIO
+lazy from collections.abc import Callable
 
 import pytest
 import yaml

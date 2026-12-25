@@ -1,10 +1,11 @@
 """Sparse, read-only tag metadata for rebuilt domain fields, without retaining values."""
 
-from collections.abc import Iterator
 from copy import copy
-from typing import Literal
+lazy from collections.abc import Iterator
+lazy from typing import Literal
 
-from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+from yaml.nodes import MappingNode, ScalarNode, SequenceNode
+lazy from yaml.nodes import Node
 
 type _Step = tuple[Literal['key', 'value', 'item'], str, int]
 type _Path = tuple[_Step, ...]

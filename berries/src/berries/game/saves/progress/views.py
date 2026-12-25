@@ -1,21 +1,17 @@
 """Bound projections of root save fields, without independent progress state."""
 
-from typing import TYPE_CHECKING
-
-from berries.game.levels import MapKey
 from berries.game.saves.errors import UnsupportedProgressError
+lazy from berries.game.levels import MapKey
+lazy from berries.game.saves.main_save_data import MainSaveData
+lazy from berries.game.saves.mod_save_data import ModSaveData
 
 from .campaign import CampaignProgress
-from .level import UnresolvedLevelProgress
 from .map_ref import MapRef
-from .members.campaign_members import CampaignMembers
-from .members.level_index import LevelIndex
-from .members.level_members import LevelMembers
-from .session import Session
-
-if TYPE_CHECKING:
-    from berries.game.saves.main_save_data import MainSaveData
-    from berries.game.saves.mod_save_data import ModSaveData
+lazy from .level import UnresolvedLevelProgress
+lazy from .members.campaign_members import CampaignMembers
+lazy from .members.level_index import LevelIndex
+lazy from .members.level_members import LevelMembers
+lazy from .session import Session
 
 
 class VanillaProgressView:

@@ -1,14 +1,14 @@
 """File access for YAML documents without retained nodes."""
 
 from abc import abstractmethod
-from collections.abc import Mapping
-from typing import ClassVar, Self
+lazy from collections.abc import Mapping
+lazy from typing import ClassVar, Self
 
 import yaml
-from yaml.nodes import MappingNode, Node
+from yaml.nodes import MappingNode
+lazy from yaml.nodes import Node
 
-from berries.game.saves.codecs.yaml import nodes as yaml_nodes
-from berries.game.saves.codecs.yaml import tags
+from berries.game.saves.codecs.yaml import nodes as yaml_nodes, tags
 from berries.game.saves.unknown import report_unknown_field
 from berries.text_doc_io import TextDocIOMixin
 

@@ -1,17 +1,18 @@
 """Language selection for any Dialog key and domain-specific name resolution."""
 
-import re
-from collections.abc import Mapping
+from typing import overload
+lazy from collections.abc import Iterable, Mapping, Sequence
+lazy from typing import Literal
 
 import regex
+lazy from collex import CaseFoldMapping
 
-from . import dialog_keys
-from .campaigns import Campaign
-from .content import ContentPath, validate_map_file_path
-from .dialog.types import Dialog, FrozenDialog
-from .levels import Level, LevelSide
+from . import dialog, dialog_keys
+lazy from .campaigns import Campaign
+lazy from .content import ContentPath
+lazy from .levels import Level
 
-type LocalizedDialogs = Mapping[str, Dialog | FrozenDialog]
+type LocalizedDialogs = Mapping[str, CaseFoldMapping[str]]
 """Language code to finalized text, with case-insensitive Dialog key lookup."""
 
 type Translations = dict[str, str]
@@ -29,13 +30,15 @@ def select_translation(translations: Mapping[str, str], lang: str = 'en') -> str
     return translations.get('en') if lang != 'en' else None
 
 
+def _missing_text(key: str) -> str:
+    """Format the missing translation marker used by Everest's Dialog.Clean."""
+    prefix = '' if dialog.is_identifier(key, ascii=True) else '<INVALID> '
+    return f'{prefix}{{{key}}}'
+
+
 def default_map_name(map_file: ContentPath) -> str:
-    """Build a readable fallback from the complete Maps-relative file path."""
-    validate_map_file_path(map_file)
-    return '_'.join(
-        re.sub(r'(?<=[a-z])([A-Z])', r' \1', re.sub(r'[^\w]', '_', part))
-        for part in map_file.with_suffix('').parts[1:]
-    )
+    """Return the missing Dialog marker for an individual Mod map file."""
+    return _missing_text(dialog_keys.map_file_key(map_file))
 
 
 def default_campaign_name(campaign_dir: ContentPath) -> str:
@@ -45,7 +48,7 @@ def default_campaign_name(campaign_dir: ContentPath) -> str:
 
 def _campaign_fallback(base_key: str) -> str:
     if not base_key:
-        return '{levelset_}'
+        return _missing_text('levelset_')
     return _PASCAL_CASE_BOUNDARY.sub(' ', base_key)
 
 
@@ -55,7 +58,8 @@ class Localizer:
     Each language supplies a case-insensitive mapping of Dialog keys to text.
     Lookups borrow these mappings and see subsequent changes. Non-English queries
     fall back to English.
-    Empty translations remain distinct from missing keys.
+    Single-name queries return None for missing translations unless fallback=True.
+    Explicitly empty translations are always returned unchanged.
     """
 
     def __init__(self, dialogs: LocalizedDialogs, lang: str = 'en') -> None:
@@ -98,14 +102,21 @@ class Localizer:
 
     @staticmethod
     def level_fallback(level: Level) -> str:
-        """Return the assembled Level's base-file fallback name."""
-        return default_map_name(level[LevelSide.A].file_path)
+        """Use the assembled base key, including the original game's AREA keys."""
+        return _missing_text(level.dialog_key)
 
-    def level_name(self, level: Level) -> str | None:
-        """Return a Level's localized base name, or None if it is missing."""
-        return self.get(level.dialog_key)
+    @overload
+    def level_name(self, level: Level, *, fallback: Literal[True]) -> str: ...
 
-    def _campaign_names(self, keys: tuple[str, ...]) -> Translations:
+    @overload
+    def level_name(self, level: Level, *, fallback: bool = False) -> str | None: ...
+
+    def level_name(self, level: Level, *, fallback: bool = False) -> str | None:
+        """Look up the chapter name, optionally using Everest's missing Dialog marker."""
+        name = self.get(level.dialog_key)
+        return self.level_fallback(level) if name is None and fallback else name
+
+    def _campaign_names(self, keys: Sequence[str]) -> Translations:
         names: Translations = {}
         for lang, entries in self.dialogs.items():
             for key in keys:
@@ -119,10 +130,22 @@ class Localizer:
         base_key = dialog_keys.collab_campaign_key(collab_id)
         return self._campaign_names(dialog_keys.campaign_keys(base_key))
 
-    def collab_name(self, collab_id: str) -> str | None:
-        """Return the localized name of a Collab, or None if it is missing."""
+    @staticmethod
+    def collab_fallback(collab_id: str) -> str:
+        """Use the untranslated LevelSet name of the canonical Collab lobby."""
+        return _campaign_fallback(dialog_keys.collab_campaign_key(collab_id))
+
+    @overload
+    def collab_name(self, collab_id: str, *, fallback: Literal[True]) -> str: ...
+
+    @overload
+    def collab_name(self, collab_id: str, *, fallback: bool = False) -> str | None: ...
+
+    def collab_name(self, collab_id: str, *, fallback: bool = False) -> str | None:
+        """Look up the Collab name with the same priority and fallback as its lobby."""
         base_key = dialog_keys.collab_campaign_key(collab_id)
-        return self._campaign_name(dialog_keys.campaign_keys(base_key))
+        name = self._campaign_name(dialog_keys.campaign_keys(base_key))
+        return self.collab_fallback(collab_id) if name is None and fallback else name
 
     def campaign_names(self, campaign: Campaign) -> Translations:
         """Return written LevelSet names by language, without language fallback."""
@@ -133,15 +156,22 @@ class Localizer:
         """Return the campaign name Everest uses when its translations are missing."""
         return _campaign_fallback(campaign.dialog_key)
 
-    def campaign_name(self, campaign: Campaign) -> str | None:
-        """Return the localized campaign name, or None if no translation exists.
+    @overload
+    def campaign_name(self, campaign: Campaign, *, fallback: Literal[True]) -> str: ...
+
+    @overload
+    def campaign_name(self, campaign: Campaign, *, fallback: bool = False) -> str | None: ...
+
+    def campaign_name(self, campaign: Campaign, *, fallback: bool = False) -> str | None:
+        """Look up a campaign name, optionally using Everest's LevelSet fallback.
 
         Look up each candidate in the selected language and English before trying
         the next candidate. An empty translation counts as a match.
         """
-        return self._campaign_name(campaign.dialog_keys)
+        name = self._campaign_name(campaign.dialog_keys)
+        return self.campaign_fallback(campaign) if name is None and fallback else name
 
-    def _campaign_name(self, keys: tuple[str, ...]) -> str | None:
+    def _campaign_name(self, keys: Iterable[str]) -> str | None:
         for key in keys:
             if (name := self.get(key)) is not None:
                 return name

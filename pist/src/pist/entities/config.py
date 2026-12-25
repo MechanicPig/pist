@@ -1,6 +1,6 @@
 """Load shared entity rules and persist user-local rule overrides."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 from berries.entities.config import (
     SHARED_ENTITIES_PATH,
@@ -9,10 +9,11 @@ from berries.entities.config import (
     load_entity_rule_layer,
     load_entity_rules,
 )
-from berries.entities.rules import EntityRuleConflict, EntityRuleLayer, EntityRules
+from berries.entities.rules import EntityRuleLayer, EntityRules
 from berries.entities.serialization import entity_rules_toml
 from pist.local_config import replace_local_text
 from pist.paths import PIST_DIR
+lazy from berries.entities.rules import EntityRuleConflict
 
 LOCAL_ENTITIES_PATH = PIST_DIR / 'entities.toml'
 

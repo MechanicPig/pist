@@ -1,18 +1,13 @@
 """Encode the original game's fixed, position-indexed chapter protocol."""
 
-from typing import TYPE_CHECKING
-
-from lxml import etree
+lazy from lxml import etree
 
 from berries.game.saves.errors import BadProgressSave
 from berries.game.vanilla import VANILLA_SIDS
+lazy from berries.game.saves.progress.campaign import CampaignProgress
+lazy from berries.game.saves.progress.views import AnyCampaignProgress
 
-from . import campaign as campaign_codec
-from . import tree as xml_tree
-
-if TYPE_CHECKING:
-    from berries.game.saves.progress.campaign import CampaignProgress
-    from berries.game.saves.progress.views import AnyCampaignProgress
+from . import campaign as campaign_codec, tree as xml_tree
 
 FIELDS = ('Areas', 'Poem', 'UnlockedAreas', 'TotalStrawberries')
 

@@ -1,7 +1,7 @@
 """Application-owned entity rule loading, publishing and persistence."""
 
 import tomllib
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 import tomlkit

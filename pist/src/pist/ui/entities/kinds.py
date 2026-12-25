@@ -2,15 +2,16 @@
 
 from collections import defaultdict
 
-from rich.style import Style
 from rich.text import Text
-from textual import events
 from textual.message import Message
 from textual.widgets import Tree
-from textual.widgets.tree import NodeID, TreeNode
+from textual.widgets.tree import NodeID
+lazy from rich.style import Style
+lazy from textual import events
+lazy from textual.widgets.tree import TreeNode
 
-from berries.entities.rules import EntityRules
 from pist.ui.mouse import DOUBLE_CLICK_COUNT, LEFT_MOUSE_BUTTON, RIGHT_MOUSE_BUTTON
+lazy from berries.entities.rules import EntityRules
 
 
 class KindTree(Tree[str]):

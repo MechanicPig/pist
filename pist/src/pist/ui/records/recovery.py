@@ -1,16 +1,16 @@
 """Shared recovery decisions for an add whose remote identity was lost."""
 
 from enum import Enum
-from typing import ClassVar
+lazy from typing import ClassVar
 
 from rich.text import Text
 from textual import on
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Select, Static
+lazy from textual.app import ComposeResult
 
-from pist.records.sync import RecordAddRecovery, RecordSyncService
+lazy from pist.records.sync import RecordAddRecovery, RecordSyncService
 
 
 class RecordAddRecoveryChoice(Enum):

@@ -1,24 +1,36 @@
 """Resolve the campaign maps that Everest makes available at runtime.
 
-Everest enumerates physical packages by file name, but a package may defer its
+Everest enumerates mods by file name, but a mod may defer its
 content crawl until one of its manifest entries has its required dependencies.
 Later crawls replace an earlier asset with the same virtual path.  This module
 models that content-facing view without making the UI reproduce loader rules.
 """
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Self
+lazy from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+    Set as AbstractSet,
+)
+lazy from typing import Self
 
 from . import collab, content, dialog, dialog_keys, levels, vanilla
-from .map_hiders import MapHiderIssue, MapHiderResolution, MapHiderRules
-from .maps import Map, ModMap
-from .mod_scan import ModScanError, ModScanner, ModScanReport, ScannedMod
-from .mods.loading import ModLoadingIssue, resolve_mod_loading
-from .mods.local import MODS_DIRNAME, LocalMod
-from .mods.requirements import DependencyIssue
+from .installation import GameInstallation
+from .map_hiders import MapHiderRules
+from .maps import ModMap
+from .mods.dependencies import BuiltinVersions, ModLoadingIssue, UnsatisfiedDep, resolve_mod_loading
+from .mods.paths import mods_dir
+from .mods.scanner import ModScanner, ModScanReport
+lazy from .map_hiders import MapHiderIssue, MapHiderResolution
+lazy from .maps import Map
+lazy from .mods.dependencies import LoadingStrategy
+lazy from .mods.local import LocalMod
+lazy from .mods.scanner import ModScanError, ModSnapshot
 
 __all__ = [
     'COLLAB_UTILS2',
@@ -27,11 +39,11 @@ __all__ = [
     'CatalogIssue',
     'CollabHubCampaign',
     'CollabSubCampaign',
-    'DependencyIssue',
     'MapOverride',
     'ModCampaign',
     'ModLoadingIssue',
     'ReservedCampaignIssue',
+    'UnsatisfiedDep',
     'VanillaCampaign',
     'resolve_campaign_refs',
 ]
@@ -109,7 +121,7 @@ class Campaign:
 
 @dataclass(frozen=True)
 class ModCampaign(Campaign):
-    """One Mod LevelSet assembled from active maps across physical packages."""
+    """One Mod LevelSet assembled from active maps across mods."""
 
     @property
     def uses_vanilla_campaign(self) -> bool:
@@ -151,13 +163,13 @@ class CampaignCatalog:
     campaigns: tuple[Campaign, ...]
     hidden_campaigns: tuple[Campaign, ...]
     overrides: tuple[MapOverride, ...]
-    loaded_mods: Mapping[LocalMod, ScannedMod]
-    unloaded_mods: tuple[ScannedMod, ...]
+    loaded_mods: Mapping[LocalMod, ModSnapshot]
+    unloaded_mods: tuple[ModSnapshot, ...]
     dialogs: dialog.Catalog
     issues: tuple[CatalogIssue, ...] = ()
 
-    def mod_for(self, map_file: Map) -> ScannedMod | None:
-        """Look up the package's scan in this catalog, including overridden assets."""
+    def mod_for(self, map_file: Map) -> ModSnapshot | None:
+        """Look up the mod's scan in this catalog, including overridden assets."""
         return self.loaded_mods.get(map_file.mod) if isinstance(map_file, ModMap) else None
 
     @classmethod
@@ -166,6 +178,30 @@ class CampaignCatalog:
         game_dir: Path,
         *,
         scan_report: ModScanReport | None = None,
+        loading_strategy: LoadingStrategy | None = None,
+        dialog_languages: Collection[str] | None = None,
+        map_hider_rules: MapHiderRules | None = None,
+        on_error: Callable[[dialog.DialogReadError], None] | None = None,
+        on_scan_error: Callable[[ModScanError], None] | None = None,
+    ) -> Self:
+        """Load a catalog with a fresh installation. See from_installation for options."""
+        return cls.from_installation(
+            GameInstallation(game_dir),
+            scan_report=scan_report,
+            loading_strategy=loading_strategy,
+            dialog_languages=dialog_languages,
+            map_hider_rules=map_hider_rules,
+            on_error=on_error,
+            on_scan_error=on_scan_error,
+        )
+
+    @classmethod
+    def from_installation(
+        cls,
+        installation: GameInstallation,
+        *,
+        scan_report: ModScanReport | None = None,
+        loading_strategy: LoadingStrategy | None = None,
         dialog_languages: Collection[str] | None = None,
         map_hider_rules: MapHiderRules | None = None,
         on_error: Callable[[dialog.DialogReadError], None] | None = None,
@@ -173,32 +209,37 @@ class CampaignCatalog:
     ) -> Self:
         """Load original and enabled Mod content, retaining structured loading issues.
 
-        An existing report may be reused after a progress-aware scan of the same
-        installation. If supplied, dialog_languages restricts the Dialog used from both
+        Reuse the installation's assembly detection and optionally a content scan
+        of its Mods directory. If supplied, dialog_languages restricts the Dialog used from both
         the original game and the report. Packaged hiding rules read only the game's
         Helper settings; callers may explicitly supply other rule declarations.
         Dialog read failures propagate unless on_error allows partial results.
         """
-        if scan_report is None:
-            if not game_dir.is_dir():
-                raise ValueError(f'Game directory does not exist: {game_dir!r}')
-            mods_dir = game_dir / MODS_DIRNAME
-            scan_report = (
-                ModScanner(
-                    game_dir, dialog_languages=dialog_languages, on_error=on_scan_error
-                ).scan(read_disabled_metadata=False)
-                if mods_dir.exists()
-                else ModScanReport(mods_dir=str(mods_dir), disabled_filenames=(), mods=())
-            )
-        elif not isinstance(scan_report, ModScanReport):
-            raise TypeError('Catalog requires a content scan report from ModScanner.scan().')
-        elif Path(scan_report.mods_dir).resolve() != (game_dir / MODS_DIRNAME).resolve():
-            raise ValueError('Mod scan report belongs to a different game directory.')
+        game_dir = installation.game_dir
+        directory = mods_dir(game_dir)
+        if scan_report is not None:
+            if not isinstance(scan_report, ModScanReport):
+                raise TypeError('Catalog requires a content scan report from ModScanner.scan().')
+            if Path(scan_report.mods_dir).resolve() != directory.resolve():
+                raise ValueError('Mod scan report belongs to a different game directory.')
+        elif not game_dir.is_dir():
+            raise ValueError(f'Game directory does not exist: {game_dir!r}')
+
+        info = installation.assembly_info
+        if info is not None and not info.has_mod_loader:
+            # Ignore leftover mods even in a previously scanned inventory.
+            scan_report = None
+        elif scan_report is None and directory.exists():
+            scan_report = ModScanner(
+                game_dir, dialog_languages=dialog_languages, on_error=on_scan_error
+            ).scan(read_disabled_metadata=False)
         base = vanilla.load_dialogs(
             game_dir, mode='raw', languages=dialog_languages, on_error=on_error
         )
         return cls._from_inputs(
-            scan_report.enabled_mods,
+            scan_report.enabled_mods if scan_report is not None else (),
+            builtin_versions=BuiltinVersions.from_assembly(info),
+            loading_strategy=loading_strategy,
             vanilla_maps=vanilla.load_maps(game_dir),
             base=base,
             dialog_languages=dialog_languages,
@@ -208,15 +249,19 @@ class CampaignCatalog:
     @classmethod
     def _from_inputs(
         cls,
-        mods: Sequence[ScannedMod],
+        mods: Sequence[ModSnapshot],
         *,
+        builtin_versions: BuiltinVersions = BuiltinVersions(),
+        loading_strategy: LoadingStrategy | None = None,
         vanilla_maps: Iterable[Map] = (),
         base: dialog.DialogDefinitions | None = None,
         dialog_languages: Collection[str] | None = None,
         map_hider_rules: MapHiderRules | None = None,
     ) -> Self:
         """Assemble a catalog from read inputs without performing a second scan."""
-        loaded = resolve_mod_loading(mods)
+        loaded = resolve_mod_loading(
+            mods, builtin_versions=builtin_versions, strategy=loading_strategy
+        )
         merged = _merge_mod_content(loaded.mods, base, dialog_languages)
         hiders = None if map_hider_rules is None else map_hider_rules.resolve(loaded.metadata)
         visible_maps, hidden_maps = _split_hidden_maps(merged, hiders)
@@ -250,11 +295,11 @@ class _MergedModContent:
     maps: tuple[ModMap, ...]
     overrides: tuple[MapOverride, ...]
     dialogs: dialog.Catalog
-    loaded_mods: Mapping[LocalMod, ScannedMod]
+    loaded_mods: Mapping[LocalMod, ModSnapshot]
 
 
 def _merge_mod_content(
-    mods: Sequence[ScannedMod],
+    mods: Sequence[ModSnapshot],
     base: dialog.DialogDefinitions | None,
     dialog_languages: Collection[str] | None,
 ) -> _MergedModContent:
@@ -286,14 +331,14 @@ def _split_hidden_maps(
     merged: _MergedModContent, map_hiders: MapHiderResolution | None
 ) -> tuple[list[Map], list[Map]]:
     """Separate visible and hidden assets using only confirmed Helper rules."""
-    # Everest assigns a physical package's assets to the first manifest entry
-    # when it creates ``ModContent``. ``metadata_name`` models that source ID.
+    # Everest assigns a mod's assets to the first manifest entry
+    # when it creates ``ModContent``.
     visible_maps: list[Map] = []
     hidden_maps: list[Map] = []
     for map_file in merged.maps:
         mod = merged.loaded_mods[map_file.mod]
         is_hidden = map_hiders is not None and map_hiders.hides(
-            source=mod.metadata_name,
+            source=mod.primary.name,
             map_file=map_file.file_path,
         )
         if is_hidden:
@@ -304,8 +349,8 @@ def _split_hidden_maps(
 
 
 def _assemble_campaign_groups(
-    visible_maps: Collection[Map],
-    hidden_maps: Collection[Map],
+    visible_maps: Iterable[Map],
+    hidden_maps: Iterable[Map],
     collab_ids: AbstractSet[str],
 ) -> tuple[list[Campaign], list[Campaign]]:
     """Group Mod maps and separate Collab subcampaigns from their lobby collection."""

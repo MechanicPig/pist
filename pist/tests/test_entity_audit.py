@@ -1,16 +1,16 @@
 import asyncio
 import json
 import sqlite3
-from pathlib import Path
 from unittest.mock import patch
+lazy from pathlib import Path
 
 import pytest
 from audit_factory import save_observation
 from textual import events
 from textual.app import App
 from textual.containers import VerticalScroll
-from textual.pilot import Pilot
 from textual.widgets import Button, Input, OptionList, Select, Static, Tree
+lazy from textual.pilot import Pilot
 
 from berries.entities.rules import (
     EntityKind,

@@ -2,19 +2,20 @@
 
 # pyright: reportUnnecessaryTypeIgnoreComment=error
 
-from io import BytesIO, StringIO
-from typing import ClassVar, Self, assert_type
+from typing import assert_type
+lazy from io import BytesIO, StringIO
+lazy from typing import ClassVar, Self
 
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
 from berries.game.saves.files.mod_backup import ModBackupSave
 from berries.game.saves.files.save import ModSave
-from berries.game.saves.slot import SaveSlot
 from berries.text_doc_io import TextDocIOMixin
+lazy from berries.game.saves.slot import SaveSlot
 
 
 class ExampleSave(TextDocIOMixin, ModSave):
-    mod_name: ClassVar[str] = 'Example'
+    module_name: ClassVar[str] = 'Example'
 
     def __init__(self, text: str) -> None:
         self.text = text

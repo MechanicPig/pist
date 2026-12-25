@@ -2,8 +2,8 @@
 
 import asyncio
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import Mock
+lazy from pathlib import Path
 
 import pytest
 from catalog_factory import make_campaign_catalog
@@ -18,10 +18,9 @@ from pist.data_stores import DataStores
 from pist.records.batch import RecordSyncBatch
 from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
-from pist.records.sync import RecordSyncCheck, RecordSyncService
+from pist.records.sync import RecordSyncService
 from pist.settings import PistSettings, RecordListMaxWidths, SettingsStore
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.models import MainSheetSnapshot
 from pist.ui.maps.browser.app import MapBrowserApp
 from pist.ui.records.app import RecordBrowserApp
 from pist.ui.records.editor import RecordEditorScreen
@@ -29,6 +28,8 @@ from pist.ui.records.list import RecordListScreen
 from pist.ui.records.order import RecordOrderScreen
 from pist.ui.records.sync import RecordConflictScreen, RecordOfflineScreen, RecordSyncChoice
 from pist.ui.records.table import RecordTable
+lazy from pist.records.sync import RecordSyncCheck
+lazy from pist.smartsheet.models import MainSheetSnapshot
 
 NOW = datetime(2026, 10, 10, tzinfo=UTC)
 

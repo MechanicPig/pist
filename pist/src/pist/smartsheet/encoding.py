@@ -2,25 +2,21 @@
 
 from datetime import date, datetime, time
 
-from pydantic import JsonValue
+from pydantic import BaseModel
+lazy from pydantic import JsonValue
 
-from berries.models import FrozenModel
-from berries.pydantic_types import JsonObject
 from pist.records.fields import RECORD_ATTRIBUTES
-from pist.records.models import MapRecord
-from pist.types import CellValue
+lazy from berries.pydantic_types import JsonObject
+lazy from pist.records.models import MapRecord
+lazy from pist.types import CellValue
 
-from .models import (
-    MILLISECONDS_PER_SECOND,
-    TEXT_FRAGMENTS_ADAPTER,
-    FieldsResult,
-    FieldType,
-)
+from .models import MILLISECONDS_PER_SECOND, TEXT_FRAGMENTS_ADAPTER, FieldType
+lazy from .models import FieldsResult
 
 type SmartSheetSourceValue = CellValue | date
 
 
-class MapNameCell(FrozenModel):
+class MapNameCell(BaseModel, frozen=True, extra='forbid'):
     """A displayed map name and its optional recording link in one remote cell."""
 
     name: str
@@ -29,6 +25,8 @@ class MapNameCell(FrozenModel):
     @classmethod
     def from_value(cls, value: JsonValue) -> MapNameCell:
         """Split a remote map-name cell without silently discarding distinct links."""
+        if value is None or value == '':
+            return cls(name='')
         fragments = TEXT_FRAGMENTS_ADAPTER.validate_python(value)
         links = {fragment.link for fragment in fragments if fragment.link}
         if len(links) > 1:
@@ -40,7 +38,7 @@ class MapNameCell(FrozenModel):
     def to_value(self) -> JsonValue:
         """Combine the name and optional recording link into a Smart Sheet text cell."""
         if self.video_url is None:
-            return [{'type': 'text', 'text': self.name}]
+            return [{'type': 'text', 'text': self.name}] if self.name else []
         return [{'type': 'url', 'text': self.name, 'link': self.video_url}]
 
 

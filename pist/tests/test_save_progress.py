@@ -1,6 +1,8 @@
 """Personal ranking is separate from native save reading."""
 
-from pathlib import Path
+from types import MappingProxyType
+from typing import assert_type
+lazy from pathlib import Path
 
 import pytest
 
@@ -46,6 +48,7 @@ def test_save_progress_owns_a_read_only_index_per_load() -> None:
     stats = MapStats(Duration(), deaths=3)
     values: dict[MapKey, MapStats] = {key: stats}
     progress = SaveProgress(0, values)
+    assert_type(progress.map_stats, MappingProxyType[MapKey, MapStats])
     assert progress != SaveProgress(0, values)
     values.clear()
     assert progress.get_map_stats(*key) is stats

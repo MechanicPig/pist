@@ -2,14 +2,26 @@
 
 # pyright: reportUnnecessaryTypeIgnoreComment=error
 
-from io import BytesIO, StringIO
-from pathlib import Path
-from typing import Self, assert_type
+from typing import assert_type
+from zipfile import ZipInfo
+lazy from collections.abc import Mapping
+lazy from io import BytesIO, StringIO
+lazy from pathlib import Path
+lazy from typing import Self
+lazy from zipfile import ZipFile
 
+from collex.proxy import MappingProxy
+
+import berries.filesystem as fs
 from berries.file_io import read_binary, read_text, write_binary, write_text
 from berries.game.saves.files.main import MainSave
 from berries.text_doc_io import TextDocIOMixin
-from berries.types import AnyFile, BinaryFile, StrPath, TextFile
+lazy from berries.types import AnyFile, BinaryFile, StrPath, TextFile
+
+
+def check_zip_members(archive: ZipFile, aliases: Mapping[str, ZipInfo]) -> None:
+    view = fs.ZipFileSystem(archive, members=aliases)
+    assert_type(view.members, MappingProxy[str, ZipInfo])
 
 
 def check_shared_file_types(

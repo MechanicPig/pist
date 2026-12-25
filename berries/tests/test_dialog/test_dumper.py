@@ -6,6 +6,20 @@ import pytest
 from berries.game import dialog
 
 
+def test_dump_validates_output_keys_after_transformation_before_writing() -> None:
+    with pytest.raises(ValueError, match='A-B'):
+        dialog.dumps({'A-B': 'text'})
+    assert dialog.dumps({'A-B': 'text'}, key=lambda _: '地图_1') == '地图_1=text'
+    with StringIO('unchanged') as stream:
+        with pytest.raises(ValueError, match='A=B'):
+            dialog.dump(
+                {'first': '1', 'second': '2'},
+                stream,
+                key={'first': 'A', 'second': 'A=B'}.__getitem__,
+            )
+        assert stream.getvalue() == 'unchanged'
+
+
 def test_dumps_roundtrips_raw_definitions_without_a_trailing_newline() -> None:
     data = dialog.loads(
         '# heading\nB=  speech  \n\t[madeline {+FACE}]\nA=\n   continuation  \nEMPTY=\n',
@@ -17,9 +31,14 @@ def test_dumps_roundtrips_raw_definitions_without_a_trailing_newline() -> None:
     assert dialog.dumps({}) == ''
 
 
+def test_dumps_seps_follow_json_item_and_key_order() -> None:
+    data = {'A': '  first', 'B': '\tsecond'}
+    assert dialog.dumps(data, separators=('\n\n', '= ')) == 'A= first\n\nB= second'
+
+
 def test_dump_combines_options_and_keeps_the_stream_open() -> None:
     data = {'first': '  X {portrait madeline {+FACE}}\n    next  ', 'second': '\t{+first}'}
-    original = data.copy()
+    orig = data.copy()
     names = {'first': 'Z', 'second': 'A'}
     with StringIO('header:') as stream:
         stream.seek(0, 2)
@@ -37,7 +56,7 @@ def test_dump_combines_options_and_keeps_the_stream_open() -> None:
         )
         assert not stream.closed
         assert stream.getvalue() == 'header:A= {+first}\n\nZ= X [madeline {+FACE}]\n\tnext  '
-    assert data == original
+    assert data == orig
 
 
 @pytest.mark.parametrize(('indent', 'prefix'), [(0, ''), (2, '  '), ('--', '--')])

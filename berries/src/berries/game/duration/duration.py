@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from fractions import Fraction
 from numbers import Rational
-from typing import Protocol, Self, cast, overload
+from typing import Protocol, cast, overload
+lazy from typing import Self
 
 from ._format import format_duration
 from ._parse import parse_duration

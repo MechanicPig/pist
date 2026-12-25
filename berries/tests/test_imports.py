@@ -3,9 +3,24 @@
 import os
 import subprocess
 import sys
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
+
+
+def test_dependency_queries_do_not_import_the_solver_or_management() -> None:
+    code = """
+import sys
+from berries.game.mods import dependencies as deps
+
+assert not deps.DepGraph([]).mods
+for module in ('berries.game.mods.resolution', 'berries.game.mods.management', 'pysat.solvers'):
+    assert module not in sys.modules, module
+"""
+    result = subprocess.run(
+        [sys.executable, '-c', code], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize('without_c_loader', (False, True))
@@ -19,9 +34,9 @@ if {without_c_loader!r}:
 expected = getattr(yaml, 'CBaseLoader', yaml.BaseLoader)
 
 from berries.game import map_hiders
-from berries.game.mods import local
+from berries.game.mods import manifest
 
-for module in (map_hiders, local):
+for module in (map_hiders, manifest):
     assert module._BaseLoader is expected
     assert yaml.load('name: 01\\nflag: true\\ndate: 2026-10-18\\n', Loader=module._BaseLoader) == {{
         'name': '01', 'flag': 'true', 'date': '2026-10-18'

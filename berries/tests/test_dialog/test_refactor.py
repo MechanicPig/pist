@@ -1,13 +1,40 @@
+lazy from collections.abc import Callable
+
 import pytest
 from collex import CaseFoldDict, FrozenCaseFoldDict
+lazy from collex import CaseFoldMapping
 
 from berries.game import dialog
 from berries.game.dialog import Document, Entry, ValueLine, cmd, ref
 
 
+def test_invalid_definition_rename_preserves_all_definitions_and_references() -> None:
+    source = 'A={+B}\nB={+A}'
+    doc = dialog.compose(source)
+    data = dialog.loads(source, mode='raw')
+    before = list(data.items())
+    changes = CaseFoldDict({'A': '地图', 'B': 'bad-key'})
+    with pytest.raises(ValueError, match='bad-key'):
+        dialog.rename_many(doc, changes)
+    assert dialog.serialize(doc) == source
+    with pytest.raises(ValueError, match='bad-key'):
+        dialog.rename_many(data, changes)
+    assert list(data.items()) == before
+
+
+def test_unicode_definition_and_undefined_reference_use_different_grammars() -> None:
+    source = 'A={+MISSING}'
+    doc = dialog.compose(source)
+    data = dialog.loads(source, mode='raw')
+    for obj in (doc, data):
+        dialog.rename(obj, 'A', '地图')
+        dialog.rename(obj, 'MISSING', 'not-defined')
+    assert dialog.serialize(doc) == dialog.dumps(data) == '地图={+not-defined}'
+
+
 @pytest.mark.parametrize('mapping', [CaseFoldDict, FrozenCaseFoldDict])
 def test_rename_many_is_simultaneous_and_preserves_format(
-    mapping: type[CaseFoldDict[str] | FrozenCaseFoldDict[str]],
+    mapping: Callable[[dict[str, str]], CaseFoldMapping[str]],
 ) -> None:
     doc = dialog.compose(
         '# {+A}\n A= alpha {+b}\nB= beta {+  a}\na= duplicate {+MISSING}\n'

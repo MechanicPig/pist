@@ -1,9 +1,9 @@
 """Check the repository's static import conventions without importing project code."""
 
 import ast
-from collections.abc import Iterator
 from importlib.util import resolve_name
 from pathlib import Path
+lazy from collections.abc import Iterator
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SOURCES = ('berries/src', 'pist/src', 'berries/tests', 'pist/tests', 'tests', 'examples')
@@ -50,7 +50,28 @@ def _configured_module(module: str, subpackages: set[str]) -> str | None:
     return None
 
 
-def import_issues(tree: ast.Module, package: str) -> Iterator[tuple[int, str]]:
+def _private_module_hint(module: str, package: str, root: Path) -> str | None:
+    """Restrict each private module or package to its parent package's tree."""
+    if '._' not in module:
+        return None
+    parts = module.split('.')
+    for i, name in enumerate(parts[1:], start=1):
+        if not name.startswith('_') or (name.startswith('__') and name.endswith('__')):
+            continue
+        owner = '.'.join(parts[:i])
+        if _within(package, owner):
+            continue
+        # A from-import can also name an attribute. Check only project modules.
+        for source in _SOURCES:
+            path = root.joinpath(source, *parts[: i + 1])
+            if path.with_suffix('.py').is_file() or (path / '__init__.py').is_file():
+                return f'{owner}.{name} is private to {owner}. Use its public API'
+    return None
+
+
+def import_issues(
+    tree: ast.Module, package: str, *, root: Path = _ROOT
+) -> Iterator[tuple[int, str]]:
     """Yield line numbers and corrections for imports in one package context."""
     subpackages = {name for name in MODULE_IMPORTS if '.' in name and not _within(package, name)}
     parents = {name.rpartition('.')[0] for name in subpackages}
@@ -64,7 +85,9 @@ def import_issues(tree: ast.Module, package: str) -> Iterator[tuple[int, str]]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if target := _configured_module(alias.name, subpackages):
+                if hint := _private_module_hint(alias.name, package, root):
+                    yield alias.lineno, hint
+                elif target := _configured_module(alias.name, subpackages):
                     if alias.name != target or alias.asname != MODULE_IMPORTS[target]:
                         yield alias.lineno, _module_hint(target)
                 elif package and _within(alias.name, package):
@@ -74,6 +97,14 @@ def import_issues(tree: ast.Module, package: str) -> Iterator[tuple[int, str]]:
                 yield node.lineno, 'Use an absolute import outside the current package'
                 continue
             module = resolve_name('.' * node.level + (node.module or ''), package)
+            if hint := _private_module_hint(module, package, root):
+                yield node.lineno, hint
+                continue
+            for alias in node.names:
+                if alias.name.startswith('_') and (
+                    hint := _private_module_hint(f'{module}.{alias.name}', package, root)
+                ):
+                    yield alias.lineno, hint
             if target := _configured_module(module, subpackages):
                 yield node.lineno, _module_hint(target)
                 continue
@@ -105,7 +136,7 @@ def check_imports(root: Path = _ROOT) -> Iterator[str]:
         for path in sorted((root / source).rglob('*.py')):
             relative = path.relative_to(root).as_posix()
             tree = ast.parse(path.read_text(encoding='utf-8'), filename=relative)
-            for line, message in sorted(import_issues(tree, _package(path))):
+            for line, message in sorted(import_issues(tree, _package(path), root=root)):
                 yield f'{relative}:{line}: {message}'
 
 

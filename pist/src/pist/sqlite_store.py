@@ -1,9 +1,9 @@
 """Small SQLite connection boundary shared by independent stores."""
 
 import sqlite3
-from collections.abc import Generator
 from contextlib import contextmanager
-from pathlib import Path
+lazy from collections.abc import Generator
+lazy from pathlib import Path
 
 from .paths import PIST_DIR
 

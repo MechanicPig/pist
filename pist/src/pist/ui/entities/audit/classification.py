@@ -1,12 +1,13 @@
 """Classification review groups, independent of Textual application state."""
 
 from collections import defaultdict
-from collections.abc import Mapping
 from dataclasses import dataclass
+lazy from collections.abc import Mapping
 
-from berries.entities.values import TypedAttrsKey, typed_attrs_key
-from berries.game.map_data import AttrValue
+from berries.entities.values import typed_attrs_key
 from pist.entities import audit as backend
+lazy from berries.entities.values import TypedAttrsKey
+lazy from berries.game.map_data import AttrValue
 
 
 @dataclass(frozen=True, slots=True)

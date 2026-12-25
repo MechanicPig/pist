@@ -1,35 +1,38 @@
 """Personal map preview with route editing and first-clear overlays."""
 
 import sqlite3
-from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
+lazy from collections.abc import Callable, Iterable, Mapping
 
 from aiohttp import web
-from pydantic import Field, PositiveInt
+from pydantic import BaseModel, Field
+lazy from pydantic import PositiveInt
 
-from berries import map_layout
-from berries.entities import rules as entity_rules
-from berries.game.content import ContentPath
 from berries.game.duration import GAME_TIMER_SECONDS_FORMAT, Duration
-from berries.game.levels import LevelRef, LevelSide, MapKey, local_sid_for_map_file, parse_mod_name
-from berries.game.localizer import LocalizedDialogs
-from berries.game.map_data.binary import (
-    MapStringDecodeWarning,
-)
+from berries.game.levels import LevelSide, local_sid_for_map_file, parse_mod_name
 from berries.game.maps import Map
-from berries.game.saves.rooms import RoomStats
-from berries.map_entrances import MapEntranceRules
-from berries.map_preview.navigation import EntranceResp, OpenMapReq, PreviewNavigation
+from berries.map_preview.navigation import OpenMapReq, PreviewNavigation
 from berries.map_preview.responses import PreviewEntityResp, PreviewRoomResp
 from berries.map_preview.session import PreviewAssets, PreviewSession
-from berries.models import FrozenModel, StrictModel
-from pist import entity_stats, map_names
+from pist import map_names
 from pist.paths import PIST_DIR
 from pist.routes import models as routes
-from pist.routes.store import RouteStore
 from pist.timing import observe_map_decode, timed, timed_async
+lazy from berries import map_layout
+lazy from berries.entities import rules as entity_rules
+lazy from berries.game.content import ContentPath
+lazy from berries.game.levels import LevelRef, MapKey
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from berries.game.map_data.binary import (
+    MapStringDecodeWarning,
+)
+lazy from berries.game.saves.rooms import RoomStats
+lazy from berries.map_entrances import MapEntranceRules
+lazy from berries.map_preview.navigation import EntranceResp
+lazy from pist import entity_stats
+lazy from pist.routes.store import RouteStore
 
 
 class MapPreviewMode(StrEnum):
@@ -39,7 +42,7 @@ class MapPreviewMode(StrEnum):
     PREVIEW = 'preview'
 
 
-class _SaveRouteReq(StrictModel):
+class _SaveRouteReq(BaseModel, strict=True, extra='forbid'):
     """One browser request to persist route and entity-exclusion edits."""
 
     rooms: list[str]
@@ -47,21 +50,19 @@ class _SaveRouteReq(StrictModel):
     excluded_entities: list[str] = Field(default_factory=list, alias='excludedEntities')
 
 
-class _PreviewEntitySummary(FrozenModel):
-    """One configured statistic represented by a preview entity."""
+class _Contribution(BaseModel, frozen=True, extra='forbid'):
+    key: str | None
+    value: str | None
 
-    kind: str
-    stat: str
+
+class _PreviewStatistic(BaseModel, frozen=True, extra='forbid'):
     label: str
-    value: str | None = None
+    aggregation: entity_stats.EntityStatAggregation
+    absent_value: str | None = Field(serialization_alias='absentValue')
+    entries: list[_Contribution]
 
 
-class _PreviewEntityResp(PreviewEntityResp):
-    excluded: bool | None = None
-    summary: _PreviewEntitySummary | None = None
-
-
-class _PreviewRoomResp(PreviewRoomResp[_PreviewEntityResp]):
+class _PreviewRoomResp(PreviewRoomResp[PreviewEntityResp], frozen=True):
     respawn_count: int = Field(serialization_alias='respawnCount')
     room_count: int = Field(serialization_alias='roomCount')
     first_clear_death: int | None = Field(default=None, serialization_alias='firstClearDeath')
@@ -72,12 +73,16 @@ class _PreviewRoomResp(PreviewRoomResp[_PreviewEntityResp]):
     )
 
 
-class _MapPreviewStateResp(FrozenModel):
+class _MapPreviewStateResp(BaseModel, frozen=True, extra='forbid'):
     """The complete browser state returned by the local map-preview server."""
 
     title: str
     rooms: tuple[_PreviewRoomResp, ...]
     selected: tuple[str, ...]
+    statistics: list[_PreviewStatistic]
+    excluded_entities: tuple[str, ...] = Field(serialization_alias='excludedEntities')
+    missing_rooms: tuple[str, ...] = Field(serialization_alias='missingRooms')
+    missing_exclusions: tuple[str, ...] = Field(serialization_alias='missingExclusions')
     first_clear_rooms: tuple[str | None, ...] = Field(serialization_alias='firstClearRooms')
     entrances: tuple[EntranceResp, ...]
     can_back: bool = Field(serialization_alias='canBack')
@@ -108,6 +113,9 @@ class _MapPreviewPage:
     selected: frozenset[str]
     room_counts: Mapping[str, int]
     excluded_entities: frozenset[str]
+    entity_keys: frozenset[str]
+    missing_rooms: tuple[str, ...]
+    missing_exclusions: tuple[str, ...]
     first_clear_rooms: tuple[str | None, ...]
     first_clear_room_deaths: Mapping[str, int]
     first_clear_room_times: Mapping[str, Duration]
@@ -130,25 +138,30 @@ class _MapPreviewPage:
         order = tuple(room_names_by_key.get(_blender_room_key(name)) for name in first_clear_rooms)
         deaths = {} if stats is None else _unique_blender_room_keys(stats.room_deaths.items())
         times = {} if stats is None else _unique_blender_room_keys(stats.room_times.items())
-        defaults = order if saved_route is None else saved_route.rooms
+        keys = frozenset(entity.key for entity in layout.iter_entities() if entity.key is not None)
+        route = saved_route.for_rooms(room_names) if saved_route is not None else None
+        excluded = frozenset() if route is None else route.excluded_entities
         return cls(
-            map_file,
-            title,
-            layout,
-            frozenset(room for room in defaults if room is not None and room in room_names),
-            {}
+            map_file=map_file,
+            title=title,
+            layout=layout,
+            selected=frozenset(room for room in order if room is not None)
+            if route is None
+            else frozenset(route.rooms),
+            room_counts={} if route is None else route.room_counts,
+            excluded_entities=excluded & keys,
+            entity_keys=keys,
+            missing_rooms=()
             if saved_route is None
-            else {
-                room: count for room, count in saved_route.room_counts.items() if room in room_names
-            },
-            frozenset() if saved_route is None else saved_route.excluded_entities,
-            order,
-            {
+            else tuple(room for room in saved_route.rooms if room not in room_names),
+            missing_exclusions=tuple(sorted(excluded - keys)),
+            first_clear_rooms=order,
+            first_clear_room_deaths={
                 room_names_by_key[key]: death
                 for key, death in deaths.items()
                 if key in room_names_by_key
             },
-            {
+            first_clear_room_times={
                 room_names_by_key[key]: time
                 for key, time in times.items()
                 if key in room_names_by_key
@@ -186,7 +199,7 @@ class MapPreview:
         saved_route: routes.MapRoute | None = None,
         route_store: RouteStore | None = None,
         first_clear_lookup: Callable[[str, LevelSide], RoomStats | None] | None = None,
-        audit_entities: dict[str, tuple[map_layout.MapPreviewEntity, ...]] | None = None,
+        audit_entities: Mapping[str, tuple[map_layout.MapPreviewEntity, ...]] | None = None,
         read_only: bool = False,
         initial_mode: MapPreviewMode = MapPreviewMode.EDIT_ROUTE,
         dialogs: LocalizedDialogs | None = None,
@@ -269,6 +282,10 @@ class MapPreview:
                 self._room_resp(room, page, cumulative_times) for room in page.layout.rooms
             ),
             selected=tuple(sorted(page.selected)),
+            statistics=self._statistics(page.layout),
+            excluded_entities=tuple(sorted(page.excluded_entities)),
+            missing_rooms=page.missing_rooms,
+            missing_exclusions=page.missing_exclusions,
             first_clear_rooms=page.first_clear_rooms,
             entrances=() if self._read_only else self._entrances(page.layout),
             can_back=self._navigation.can_back,
@@ -307,9 +324,7 @@ class MapPreview:
             height=room.height,
             background=room.background,
             solids=room.solids,
-            entities=tuple(
-                self._entity_resp(entity, page.excluded_entities) for entity in entities
-            ),
+            entities=tuple(PreviewEntityResp.from_entity(entity) for entity in entities),
             respawns=room.respawns,
             respawn_count=len(room.respawns),
             room_count=page.room_counts.get(room.name, 1),
@@ -320,38 +335,25 @@ class MapPreview:
             else format(cumulative_time, GAME_TIMER_SECONDS_FORMAT),
         )
 
-    def _entity_resp(
-        self,
-        entity: map_layout.MapPreviewEntity,
-        excluded_entities: frozenset[str],
-    ) -> _PreviewEntityResp:
-        """Project one configured or audited entity into the browser protocol."""
-        summary = None
-        if self._classification_rules is not None and self._statistic_rules is not None:
-            for name, rule in self._statistic_rules.stats.items():
-                if self._classification_rules.kind_is_a(entity.kind, rule.kind):
-                    summary = _PreviewEntitySummary(
-                        kind=name,
-                        stat=rule.aggregation,
-                        label=self._classification_rules.kinds[rule.kind].label,
-                        value=entity_stats.select_value_for_kind(
-                            entity.kind,
-                            rule,
-                            self._classification_rules,
-                        ),
-                    )
-                    break
-        return _PreviewEntityResp(
-            x=entity.x,
-            y=entity.y,
-            kind=entity.kind,
-            key=entity.key,
-            excluded=True if entity.key in excluded_entities else None,
-            sprite=entity.sprite,
-            entity_id=entity.entity_name,
-            attrs=None if entity.attrs is None else dict(entity.attrs),
-            summary=summary,
-        )
+    def _statistics(self, layout: map_layout.MapLayout) -> list[_PreviewStatistic]:
+        """Group all classified instances independently of their visibility on the canvas."""
+        rules = self._classification_rules
+        if rules is None or self._statistic_rules is None:
+            return []
+        groups: defaultdict[str, list[_Contribution]] = defaultdict(list)
+        for entity in layout.iter_entities():
+            for name, _, value in self._statistic_rules.iter_matches(entity.kind, rules):
+                groups[name].append(_Contribution(key=entity.key, value=value))
+        return [
+            _PreviewStatistic(
+                label=rules.kinds[rule.kind].label,
+                aggregation=rule.aggregation,
+                absent_value=rule.absent_value,
+                entries=groups[name],
+            )
+            for name, rule in self._statistic_rules.stats.items()
+            if name in groups
+        ]
 
     @timed_async
     async def _open(self, req: web.Request) -> web.Response:
@@ -385,7 +387,9 @@ class MapPreview:
         self._navigation.append(
             _MapPreviewPage.from_layout(
                 target.file_path,
-                map_names.side_name(self._navigation.level_title(target_level), target_side),
+                map_names.side_name(
+                    self._navigation.localizer.level_name(target_level, fallback=True), target_side
+                ),
                 layout,
                 saved_route,
                 () if stats is None else stats.room_order,
@@ -432,6 +436,8 @@ class MapPreview:
         page.selected = selected
         page.room_counts = room_counts
         page.excluded_entities = excluded_entities
+        page.missing_rooms = ()
+        page.missing_exclusions = ()
         if self._on_route_saved is not None:
             self._on_route_saved(route)
         return web.json_response({'ok': True})
@@ -454,16 +460,10 @@ class MapPreview:
             return None
         page = self._navigation.current
         selected = frozenset(data.rooms)
-        entity_keys = {
-            entity.key
-            for room in page.layout.rooms
-            for entity in room.entities
-            if entity.key is not None
-        }
         excluded = frozenset(data.excluded_entities)
         if (
             not selected <= page.layout.room_names
-            or not excluded <= entity_keys
+            or not excluded <= page.entity_keys
             or not data.room_counts.keys() <= selected
         ):
             return None

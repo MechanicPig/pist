@@ -1,17 +1,18 @@
-"""Explain the difference between installed, selected and loadable Mod packages."""
+"""Explain the difference between installed, selected and loadable mods."""
 
-from collections.abc import Mapping, Sequence
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+lazy from collections.abc import Mapping, Sequence, Set as AbstractSet
+lazy from typing import ClassVar, Literal
 
 import nographs as nog
 
-from berries.game.everest import Dependency, Version
+lazy from berries.game.mods.inventory import Provider
+lazy from berries.game.mods.manifest import ModuleSpec
+lazy from berries.game.version import Version
 
-from .inventory import Provider
-from .loading import ModLoading
 from .requirements import satisfies
+lazy from .loading import ModLoading
+lazy from .requirements import BuiltinVersions
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ class DuplicateName(_Issue):
 
 @dataclass(frozen=True)
 class DepIssue(_Issue):
-    dependency: Dependency
+    spec: ModuleSpec
     optional: bool
 
 
@@ -56,18 +57,33 @@ class IncompatibleDep(DepIssue):
     builtin_version: Version | None
 
 
-class BlockedDep(DepIssue):
-    kind: ClassVar[Literal['blocked']] = 'blocked'
-
-
+@dataclass(frozen=True)
 class CyclicDep(DepIssue):
     kind: ClassVar[Literal['cycle']] = 'cycle'
+    blockers: tuple[Provider, ...]
 
 
-type ModIssue = DuplicateName | MissingDep | DisabledDep | IncompatibleDep | BlockedDep | CyclicDep
+@dataclass(frozen=True)
+class BlockedDep(DepIssue):
+    """Enabled compatible providers whose own dependencies prevented loading."""
+
+    kind: ClassVar[Literal['blocked']] = 'blocked'
+    blockers: tuple[Provider, ...]
 
 
-def _strong_components(blocked: dict[Provider, set[Provider]]) -> dict[Provider, int]:
+type DirectDepIssue = MissingDep | DisabledDep | IncompatibleDep | CyclicDep
+type ModIssue = DuplicateName | DirectDepIssue | BlockedDep
+
+
+@dataclass(frozen=True)
+class DepChain:
+    """A path from the queried declaration's owner to the direct cause's owner."""
+
+    path: tuple[Provider, ...]
+    cause: DirectDepIssue
+
+
+def _strong_components(blocked: Mapping[Provider, AbstractSet[Provider]]) -> dict[Provider, int]:
     """Use Tarjan's algorithm to label each component with its root's DFS index.
 
     Adapted from the NoGraphs example for non-recursive Tarjan traversal.
@@ -75,9 +91,7 @@ def _strong_components(blocked: dict[Provider, set[Provider]]) -> dict[Provider,
     """
     if not blocked:
         return {}
-    dfs: nog.TraversalDepthFirst[Provider, None] = nog.TraversalDepthFirst(
-        lambda p, _: blocked.get(p, ())
-    )
+    dfs = nog.TraversalDepthFirst(lambda p, _: blocked.get(p, ()))
     dfs.start_from(
         start_vertices=blocked,
         compute_index=True,
@@ -113,8 +127,8 @@ def diagnose(
     loading: ModLoading,
     providers: Mapping[str, Sequence[Provider]],
     enabled: AbstractSet[str],
-    builtin_versions: Mapping[str, Version],
-) -> tuple[ModIssue, ...]:
+    builtin_versions: BuiltinVersions,
+) -> list[ModIssue]:
     issues: list[ModIssue] = []
     for skipped in loading.duplicates:
         issues.append(
@@ -122,7 +136,7 @@ def diagnose(
                 skipped,
                 tuple(providers[skipped.name]),
                 loading.providers.get(skipped.name),
-                builtin_versions.get(skipped.name),
+                builtin_versions.version_for(skipped.name),
             )
         )
 
@@ -132,41 +146,43 @@ def diagnose(
     for issue in loading.issues:
         for failure in issue.required:
             if failure.loaded is None:
-                dep = failure.dependency
+                spec = failure.spec
                 blocked.setdefault(issue.provider, set()).update(
                     p
-                    for p in providers.get(dep.name, ())
-                    if p.filename in enabled and satisfies(p.metadata, dep)
+                    for p in providers.get(spec.name, ())
+                    if p.filename in enabled and satisfies(p.metadata, spec)
                 )
     components = _strong_components(blocked)
     for issue in loading.issues:
         source = issue.provider
         for optional, failures in ((False, issue.required), (True, issue.optional)):
             for failure in failures:
-                dep = failure.dependency
+                spec = failure.spec
                 builtin = (
-                    None if failure.loaded is None else builtin_versions.get(failure.loaded.name)
+                    None
+                    if failure.loaded is None
+                    else builtin_versions.version_for(failure.loaded.name)
                 )
-                available = () if builtin is not None else tuple(providers.get(dep.name, ()))
-                compatible = [p for p in available if satisfies(p.metadata, dep)]
-                active = [p for p in compatible if p.filename in enabled]
+                available = () if builtin is not None else tuple(providers.get(spec.name, ()))
+                compatible = [p for p in available if satisfies(p.metadata, spec)]
+                active = tuple(p for p in compatible if p.filename in enabled)
                 if failure.loaded is not None or (available and not compatible):
                     issues.append(
                         IncompatibleDep(
                             source,
                             available,
-                            dep,
+                            spec,
                             optional,
-                            loading.providers.get(dep.name) if builtin is None else None,
+                            loading.providers.get(spec.name) if builtin is None else None,
                             builtin,
                         )
                     )
                 elif not available:
-                    issues.append(MissingDep(source, available, dep, optional))
+                    issues.append(MissingDep(source, available, spec, optional))
                 elif not active:
-                    issues.append(DisabledDep(source, available, dep, optional))
+                    issues.append(DisabledDep(source, available, spec, optional))
                 elif any(components[source] == components[p] for p in active):
-                    issues.append(CyclicDep(source, available, dep, optional))
+                    issues.append(CyclicDep(source, available, spec, optional, active))
                 else:
-                    issues.append(BlockedDep(source, available, dep, optional))
-    return tuple(issues)
+                    issues.append(BlockedDep(source, available, spec, optional, active))
+    return issues

@@ -1,6 +1,6 @@
 """Local map entrance discovery and override policy belongs to the application."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 

@@ -1,6 +1,6 @@
 """Public backup reading without installed maps, global environment edits or private indexes."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 

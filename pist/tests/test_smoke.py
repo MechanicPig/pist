@@ -2,16 +2,14 @@ import asyncio
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pydantic import ValidationError
 
 from berries.game.campaigns import CampaignCatalog
 from berries.game.maps import ModMap
-from pist import __doc__
-from pist import __main__ as cli
-from pist.__main__ import build_parser
+from pist import __doc__, __main__ as cli
 from pist.credentials.store import TencentDocsCredentials
 from pist.settings import PistSettings, SettingsStore
 from pist.smartsheet.client import TencentSmartSheetClient, extract_file_id
@@ -69,7 +67,7 @@ def test_map_browse_cli_injects_completed_catalog(
             sheet_client=Mock(spec=TencentSmartSheetClient),
             sheet_source=None,
             whitelist_path=None,
-            temporary_blacklist_path=None,
+            temp_blacklist_path=None,
             whitelist_full_override=False,
         )
     )
@@ -89,7 +87,7 @@ def test_map_browse_cli_injects_completed_catalog(
     snapshot = captured[0].mod_for(loaded_map)
     assert snapshot is not None and snapshot.mod is loaded_map.mod
     assert set(snapshot.dialogs) == {lang, 'en'}
-    assert set(loaded_map.mod.dialogs) == {'en', 'fr', 'ja'}
+    assert set(loaded_map.mod.dialog_catalog()) == {'en', 'fr', 'ja'}
 
 
 def test_pkg_loads() -> None:
@@ -99,9 +97,11 @@ def test_pkg_loads() -> None:
 @pytest.mark.parametrize(
     ('args', 'exit_code', 'usage'),
     [
-        (['--help'], 0, 'usage: pist '),
-        (['maps', 'browse', '--help'], 0, 'usage: pist maps browse '),
-        (['invalid'], 2, 'usage: pist '),
+        (['--help'], 0, 'Usage: pist '),
+        (['maps', 'browse', '--help'], 0, 'Usage: pist maps browse '),
+        (['invalid'], 2, 'Usage: pist '),
+        ([], 2, 'Usage: pist '),
+        (['settings', 'game-dir'], 2, 'Usage: pist settings game-dir '),
     ],
 )
 def test_cli_parses_args_without_command_dependencies(
@@ -152,42 +152,109 @@ def test_mod_scan_cli_shows_the_file_list_note(
 
 
 def test_entity_audit_is_a_pist_subcommand() -> None:
-    args = build_parser().parse_args(
+    command, bound, _ = cli.app.parse_args(
         ['entities', 'audit', 'report.json', '--game-dir', 'C:/Celeste']
     )
-
-    assert args.command == 'entities'
-    assert args.entities_command == 'audit'
-    assert args.input_path.name == 'report.json'
-    assert args.game_dir.name == 'Celeste'
+    assert command is cli.entities_audit
+    assert bound.arguments['input_path'] == Path('report.json')
+    assert bound.arguments['game_dir'] == Path('C:/Celeste')
 
 
 def test_map_browse_distinguishes_implicit_and_explicit_slot() -> None:
-    parser = build_parser()
-    args = parser.parse_args(['maps', 'browse'])
-
-    assert args.save_slot is None
-    assert parser.parse_args(['maps', 'browse', '--save-slot', '0']).save_slot == 0
+    command, bound, _ = cli.app.parse_args(['maps', 'browse'])
+    assert command is cli.maps_browse
+    bound.apply_defaults()
+    assert bound.arguments['save_slot'] is None
+    _, explicit, _ = cli.app.parse_args(['maps', 'browse', '--save-slot', '0'])
+    assert explicit.arguments['save_slot'] == 0
     with pytest.raises(SystemExit):
-        parser.parse_args(['mods', 'browse'])
+        cli.app.parse_args(['mods', 'browse'])
 
 
 def test_saved_record_sync_uses_association_instead_of_a_write_mode() -> None:
-    parser = build_parser()
-
-    args = parser.parse_args(['records', 'sync', '42'])
-
-    assert args.record_id == 42
+    command, bound, _ = cli.app.parse_args(['records', 'sync', '42'])
+    assert command is cli.records_sync
+    assert bound.arguments['record_id'] == 42
     for flag in ('--add', '--update'):
         with pytest.raises(SystemExit):
-            parser.parse_args(['records', 'sync', '42', flag])
+            cli.app.parse_args(['records', 'sync', '42', flag])
+
+
+def test_sync_dispatch_preserves_record_id_and_explicit_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync = AsyncMock()
+    store = Mock()
+    monkeypatch.setattr(cli, 'sync_saved_record', sync)
+    monkeypatch.setattr(cli, 'CredentialStore', lambda: store)
+    monkeypatch.setattr(cli, 'SettingsStore', lambda: SettingsStore(tmp_path / 'settings.json'))
+    monkeypatch.setattr(cli, 'configure_logging', lambda: None)
+    cli.main(['records', 'sync', '9007199254740993', '--sheet-source', 'test'])
+    sync.assert_awaited_once_with(store, 'test', 9007199254740993)
+
+
+def test_nested_settings_commands_change_only_the_selected_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SettingsStore(tmp_path / 'settings.json')
+    monkeypatch.setattr(cli, 'SettingsStore', lambda: store)
+    monkeypatch.setattr(cli, 'configure_logging', lambda: None)
+    cli.main(['settings', 'game-dir', 'set', str(tmp_path)])
+    cli.main(['settings', 'smartsheet-url', 'set', 'test'])
+    assert store.load().game_dir == tmp_path.resolve()
+    assert store.load().smartsheet_url == 'test'
+    cli.main(['settings', 'game-dir', 'clear'])
+    assert store.load().game_dir is None
+    assert store.load().smartsheet_url == 'test'
+    cli.main(['settings', 'smartsheet-url', 'clear'])
+    assert store.load().smartsheet_url is None
 
 
 def test_records_browse_requires_no_game_or_save_configuration() -> None:
-    args = build_parser().parse_args(['records', 'browse'])
-    assert args.command == 'records'
-    assert args.records_command == 'browse'
-    assert not hasattr(args, 'game_dir')
+    command, bound, _ = cli.app.parse_args(['records', 'browse'])
+    assert command is cli.records_browse
+    bound.apply_defaults()
+    assert not bound.arguments
+
+
+@pytest.mark.parametrize(
+    'args',
+    [
+        ['records', 'sync', '3.5'],
+        ['records', 'sync', '1e4'],
+        ['maps', 'browse', '--save-slot', '1.9'],
+        ['sheet', 'inspect', '--record-limit', '0xff'],
+    ],
+)
+def test_invalid_numbers_are_rejected_before_startup(
+    args: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, 'configure_logging', lambda: pytest.fail('started a command'))
+    with pytest.raises(SystemExit) as error:
+        cli.main(args)
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize('command', [['maps', 'browse'], ['mods', 'scan']])
+def test_game_options_are_shared(command: list[str]) -> None:
+    _, bound, _ = cli.app.parse_args(
+        [
+            *command,
+            '--game-dir',
+            'Celeste',
+            '--whitelist',
+            'white.txt',
+            '--blacklist',
+            'black.txt',
+            '--whitelist-full-override',
+        ]
+    )
+    game = bound.arguments['game']
+    assert game.game_dir == Path('Celeste')
+    assert game.whitelist == Path('white.txt')
+    assert game.blacklist == Path('black.txt')
+    assert game.whitelist_full_override is True
 
 
 def test_extract_smart_sheet_file_id_from_url() -> None:

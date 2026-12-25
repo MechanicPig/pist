@@ -1,13 +1,14 @@
 """Shared transport fields for the bundled map previews."""
 
-from pydantic import Field
+lazy from typing import Self
 
-from berries import map_layout
-from berries.game.map_data import AttrValue
-from berries.models import FrozenModel
+from pydantic import BaseModel, Field
+
+lazy from berries import map_layout
+lazy from berries.game.map_data import AttrValue
 
 
-class PreviewEntityResp(FrozenModel):
+class PreviewEntityResp(BaseModel, frozen=True, extra='forbid'):
     x: int | float
     y: int | float
     kind: str
@@ -16,8 +17,20 @@ class PreviewEntityResp(FrozenModel):
     entity_id: str | None = Field(default=None, serialization_alias='entityId')
     attrs: dict[str, AttrValue] | None = None
 
+    @classmethod
+    def from_entity(cls, entity: map_layout.MapPreviewEntity) -> Self:
+        return cls(
+            x=entity.x,
+            y=entity.y,
+            kind=entity.kind,
+            key=entity.key,
+            sprite=entity.sprite,
+            entity_id=entity.entity_name,
+            attrs=None if entity.attrs is None else dict(entity.attrs),
+        )
 
-class PreviewRoomResp[E: PreviewEntityResp](FrozenModel):
+
+class PreviewRoomResp[E: PreviewEntityResp](BaseModel, frozen=True, extra='forbid'):
     name: str
     x: int | None
     y: int | None

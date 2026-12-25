@@ -1,6 +1,6 @@
 """Compose the personal application's independent local stores."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 from .catalog_cache import CatalogCache
 from .records.store import RecordStore

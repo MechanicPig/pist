@@ -1,7 +1,7 @@
 """Progress values use Python equality and remain distinct mutable instances."""
 
-from collections.abc import Callable
 from copy import deepcopy
+lazy from collections.abc import Callable
 
 import pytest
 

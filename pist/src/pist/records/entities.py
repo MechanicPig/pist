@@ -1,31 +1,33 @@
 """Build personal record statistics from public map classification results."""
 
 from dataclasses import dataclass
-from typing import Self
+lazy from typing import Self
 
-from berries.entities import rules
 from berries.game import map_data
-from berries.game.map_data import MapData
-from berries.game.maps import Map, VanillaMap
-from berries.map_entity_id import MapEntityID
+from berries.game.maps import VanillaMap
 from pist import entity_stats
-from pist.entities import collected as collected_entities
-from pist.entities import config
-from pist.routes.models import MapRoute
+from pist.entities import collected as collected_entities, config
 from pist.timing import observe_map_decode
-from pist.types import CellValue
+lazy from berries.entities import rules
+lazy from berries.game.map_data import MapData
+lazy from berries.game.maps import Map
+lazy from berries.map_entity_id import MapEntityID
+lazy from pist.routes.models import MapRoute
+lazy from pist.types import CellValue
+
+from .fields import RECORD_ATTRIBUTES
 
 
 def record_fields(
     stats: entity_stats.MapEntityStats, route: MapRoute | None
-) -> dict[str, CellValue]:
-    """Build record fields, applying the caller's explicit route correction."""
-    fields: dict[str, CellValue] = dict(stats.record_fields)
+) -> dict[str, CellValue | None]:
+    """Include explicit clears for statistics that have no determined select value."""
+    fields: dict[str, CellValue | None] = dict(stats.record_fields)
+    for rule in stats.rules.stats.values():
+        if rule.table == '主表' and rule.field in RECORD_ATTRIBUTES:
+            fields.setdefault(RECORD_ATTRIBUTES[rule.field], None)
     if route is not None:
-        if route.room_count:
-            fields['n_main_rooms'] = route.room_count
-        else:
-            fields.pop('n_main_rooms', None)
+        fields['n_main_rooms'] = route.room_count or None
     return fields
 
 
@@ -35,6 +37,20 @@ class MapEntityRecordReview:
 
     stats: entity_stats.MapEntityStats
     collected_issues: tuple[collected_entities.CollectedEntityReviewIssue, ...]
+    source: MapEntityRecordSource
+    entity_rules: rules.EntityRules
+
+    def stats_for(self, route: MapRoute) -> entity_stats.MapEntityStats:
+        """Recount a draft with the reviewed rules, without repeating the save audit."""
+        if route.excluded_entities == self.source.excluded_entities:
+            return self.stats
+        return entity_stats.map_entity_stats(
+            self.source.map_data,
+            entity_rules=self.entity_rules,
+            stat_rules=self.stats.rules,
+            excluded_entities=route.excluded_entities,
+            everest_room_tags=self.source.everest_room_tags,
+        )
 
 
 @dataclass(frozen=True)
@@ -86,6 +102,8 @@ class MapEntityRecordSource:
             else stat_rules
         )
         return MapEntityRecordReview(
+            source=self,
+            entity_rules=current_entity_rules,
             stats=entity_stats.map_entity_stats(
                 self.map_data,
                 excluded_entities=self.excluded_entities,

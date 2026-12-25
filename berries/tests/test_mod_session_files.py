@@ -3,9 +3,8 @@
 import errno
 import os
 import shutil
-from collections.abc import Callable
+from codecs import BOM_UTF8
 from pathlib import Path
-from typing import Never
 
 import pytest
 
@@ -90,7 +89,7 @@ def test_group_replacement_preserves_bytes_and_only_removes_target_leftovers(
         tmp_path / 'target' if separate_directories else source.saves_dir,
         source.number if separate_directories else 6,
     )
-    donor = {'A': b'\x00\xffopaque', 'B': b'', 'Mod.with-hyphen': b'\xef\xbb\xbftext\r\n'}
+    donor = {'A': b'\x00\xffopaque', 'B': b'', 'Mod.with-hyphen': BOM_UTF8 + b'text\r\n'}
     _group(source, donor)
     _group(target, {'A': b'old', 'TargetOnly': b'stale'})
     untouched = {
@@ -188,20 +187,23 @@ def test_native_error_keeps_completed_operations_and_does_not_retry_or_roll_back
     source, target = SaveSlot(tmp_path / 'source', 0), SaveSlot(tmp_path / 'target', 6)
     _group(source, {'A': b'new A', 'B': b'new B'})
     _group(target, {'A': b'old A', 'B': b'old B', 'Stale': b'old leftover'})
-    original_move = shutil.move
+    original_move = os.replace
     original_copy = shutil.copyfile
     attempts: list[str] = []
 
-    def fail_second(source: Path, destination: Path, **kwargs: Callable[..., object]) -> None:
+    def fail_second(source: Path, destination: Path) -> None:
         attempts.append(source.name)
         if source.name == '0-modsession-B.celeste':
             raise PermissionError('synthetic I/O failure')
         if move:
-            original_move(source, destination, copy_function=kwargs['copy_function'])
+            original_move(source, destination)
         else:
             original_copy(source, destination)
 
-    monkeypatch.setattr(shutil, 'move' if move else 'copyfile', fail_second)
+    if move:
+        monkeypatch.setattr(os, 'replace', fail_second)
+    else:
+        monkeypatch.setattr(shutil, 'copyfile', fail_second)
     action = move_mod_sessions if move else copy_mod_sessions
     with pytest.raises(PermissionError, match='synthetic I/O failure'):
         action(source, target)
@@ -272,6 +274,17 @@ def test_windows_case_alias_is_not_deleted_as_a_target_only_module(tmp_path: Pat
     assert len(target.mod_session_paths()) == 1
 
 
+def test_same_directory_move_replaces_existing_target_without_copy(tmp_path: Path) -> None:
+    source, target = SaveSlot(tmp_path, -1), SaveSlot(tmp_path, 6)
+    _group(source, {'A': b'new'})
+    _group(target, {'A': b'old'})
+    original = source.mod_session_paths()['A'].stat()
+    move_mod_sessions(source, target)
+    assert os.path.samestat(original, target.mod_session_paths()['A'].stat())
+    assert _read(source) == {}
+    assert _read(target) == {'A': b'new'}
+
+
 def test_native_move_cross_device_fallback_preserves_bytes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -283,10 +296,14 @@ def test_native_move_cross_device_fallback_preserves_bytes(
     unrelated.write_bytes(b'unrelated data')
     os.link(unrelated, mod_session_path(target.saves_dir, target.number, 'M'))
 
-    def cross_device(_source: Path, _destination: Path) -> Never:
-        raise OSError(errno.EXDEV, 'synthetic cross-device rename')
+    replace = os.replace
 
-    monkeypatch.setattr(os, 'rename', cross_device)
+    def cross_device(path: Path, destination: Path) -> None:
+        if path.parent == source.saves_dir:
+            raise OSError(errno.EXDEV, 'synthetic cross-device rename')
+        replace(path, destination)
+
+    monkeypatch.setattr(os, 'replace', cross_device)
     move_mod_sessions(source, target)
     assert _read(source) == {}
     assert _read(target) == {'M': b'\xff\x00no decoding'}

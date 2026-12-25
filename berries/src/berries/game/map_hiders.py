@@ -1,22 +1,20 @@
 """Resolve installed helper-Mod rules that hide maps from the Game menu."""
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+lazy from collections.abc import Callable, Iterable, Mapping
+lazy from typing import Literal
 
 import tomlkit
 import yaml
 from collex import FrozenCaseFoldSet
-from pydantic import Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from tomlkit.exceptions import ParseError
 
-from berries.models import ExternalModel, FrozenModel
-
 from . import maps
-from .content import ContentPath
 from .saves import settings_dir
+lazy from .content import ContentPath
 
 try:
     from yaml import CBaseLoader as _BaseLoader
@@ -35,7 +33,7 @@ SCUG_LEGACY_SETTINGS_PATH = Path('ModSettings-OBSOLETE') / f'{SCUG_HELPER}.yaml'
 DEFAULT_MAP_HIDER_RULES_PATH = Path(__file__).parents[1] / 'data' / 'map_hiders.toml'
 
 
-class MapHiderRule(FrozenModel):
+class MapHiderRule(BaseModel, frozen=True, extra='forbid'):
     """One data-declared hider rule using a code-registered reader."""
 
     id: str
@@ -47,19 +45,19 @@ class MapHiderRule(FrozenModel):
     builtin_targets: tuple[str, ...] = ()
 
 
-class MapHiderRuleSet(FrozenModel):
+class MapHiderRuleSet(BaseModel, frozen=True, extra='forbid'):
     """The packaged map-hider rule declarations."""
 
     rules: tuple[MapHiderRule, ...]
 
 
-class _ChroniaMapHiderSettings(ExternalModel):
+class _ChroniaMapHiderSettings(BaseModel):
     """The externally stored portion of ChroniaHelper's map hider settings."""
 
     targets: list[str] | None = Field(default=None, validation_alias='HelperMapsToHide')
 
 
-class _ScugHelperSettings(ExternalModel):
+class _ScugHelperSettings(BaseModel):
     """The externally stored portion of ScugHelper's map visibility settings."""
 
     hide_showcase_maps: bool | None = Field(
@@ -153,9 +151,9 @@ class MapHiderRules:
         self._game_dir = game_dir
         self._rules = _load_rules(rules_path)
 
-    def resolve(self, active_mod_names: Iterable[str]) -> MapHiderResolution:
+    def resolve(self, active_module_names: Iterable[str]) -> MapHiderResolution:
         """Resolve active rules without allowing unknown settings to hide maps."""
-        active_names = frozenset(active_mod_names)
+        active_names = frozenset(active_module_names)
         rules: list[ActiveMapHiderRule] = []
         issues: list[MapHiderIssue] = []
         for rule in self._rules:

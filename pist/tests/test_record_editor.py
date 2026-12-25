@@ -367,6 +367,34 @@ def editor(record: MapRecord, fields: tuple[ManualRecordField, ...]) -> RecordEd
     return RecordEditorScreen(record, manual_fields=fields)
 
 
+@pytest.mark.parametrize('initial', ['', 'Map'])
+def test_editor_saves_an_empty_map_name_as_text(
+    tmp_path: Path, record: MapRecord, initial: str
+) -> None:
+    results: list[MapRecord | None] = []
+
+    async def run() -> None:
+        app = App[None]()
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = RecordEditorScreen(record.model_copy(update={'map_name': initial}))
+            await app.push_screen(screen, results.append)
+            await pilot.pause()
+            control = screen.query_one(
+                f'#record-manual-{RECORD_FIELD_ORDER.index("地图名")}', Input
+            )
+            assert control.value == initial
+            if initial:
+                control.value = ''
+            await click_button(pilot, '#record-confirm-save')
+            await pilot.pause()
+
+    asyncio.run(run())
+    (saved,) = results
+    assert saved is not None
+    store = RecordStore(tmp_path / 'records.sqlite3')
+    assert store.load(store.save(saved)).map_name == ''
+
+
 @pytest.mark.parametrize('choice', ('bind', 'retry', 'cancel', 'local', 'cancel-retry'))
 @pytest.mark.parametrize('size', ((120, 40), (80, 24)))
 def test_uncertain_add_recovery_requires_explicit_choice_and_preserves_protection_on_cancel(

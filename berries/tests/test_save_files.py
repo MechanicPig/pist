@@ -1,13 +1,13 @@
 """Real codec round trips on synthetic saves; no installed game's data is modified."""
 
 import struct
-from collections.abc import Callable
 from copy import copy, deepcopy
 from dataclasses import replace
 from fractions import Fraction
 from io import StringIO
-from pathlib import Path
 from xml.etree import ElementTree as ET
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 import pytest
 import yaml
@@ -17,8 +17,7 @@ from pydantic import ValidationError
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves.codecs import values as values_codec
-from berries.game.saves.codecs.xml import fields as xml_fields
-from berries.game.saves.codecs.xml import tree
+from berries.game.saves.codecs.xml import fields as xml_fields, tree
 from berries.game.saves.files.collab_utils2 import CollabUtils2Save
 from berries.game.saves.files.enders_blender import EndersBlenderSave
 from berries.game.saves.files.main import MainSave
@@ -31,7 +30,6 @@ from berries.game.saves.unknown import (
 )
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import (
-    BuiltinSave,
     complete_vanilla,
     get_map,
     parsed_session,
@@ -40,6 +38,7 @@ from test_support.save_docs import (
     require_map,
     save_bytes,
 )
+lazy from test_support.save_docs import BuiltinSave
 
 ORDER = 'mapDict_roomStat_firstClear_roomOrder'
 DEATHS = 'mapDict_roomStat_firstClear_death'

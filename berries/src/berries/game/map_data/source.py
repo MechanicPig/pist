@@ -1,15 +1,16 @@
 """Read decoded maps from game content, Mod directories, and Mod archives."""
 
-from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
-from pathlib import Path
+from contextlib import nullcontext
+lazy from collections.abc import Callable
+lazy from contextlib import AbstractContextManager
+lazy from pathlib import Path
 
 from berries.game.content import BadContentEntry, ContentPath, open_root
-from berries.game.maps import Map
-from berries.types import StrPath
+lazy from berries.game.maps import Map
+lazy from berries.types import StrPath
 
 from .binary.reader import parse_map_bin
-from .model import MapData, RoomConflictResolver
+lazy from .model import MapData, RoomConflictResolver
 
 type MapDecodeObserver = Callable[[int], AbstractContextManager[object, None]]
 

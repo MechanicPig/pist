@@ -5,7 +5,6 @@ from copy import copy, deepcopy
 import pytest
 from lxml import etree
 
-from berries.game.duration import Duration
 from berries.game.levels import LevelSide
 from berries.game.saves import operations as ops
 from berries.game.saves.errors import BadProgressSave, ProgressConflictError
@@ -18,6 +17,7 @@ from berries.game.saves.unknown import (
 )
 from berries.map_entity_id import MapEntityID
 from test_support.save_docs import parsed_session, require_map
+lazy from berries.game.duration import Duration
 
 _SID = 'Pack/Map'
 _GOLD = MapEntityID('r', 1)

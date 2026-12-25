@@ -1,26 +1,28 @@
 """Complete original-game and Everest Session state, without retained XML."""
 
-from collections.abc import Iterator
 from copy import deepcopy
-from functools import partial
-from typing import Annotated, Literal
+lazy from collections.abc import Iterator
+lazy from functools import partial
+lazy from typing import Annotated, Literal
 
-from lxml import etree
-from pydantic import Field, InstanceOf, computed_field
+from pydantic import Field, computed_field
+lazy from lxml import etree
+lazy from pydantic import InstanceOf
 
-from berries.game.duration import Duration
 from berries.game.levels import LevelSide
-from berries.game.saves.codecs.values import SaveBool, SaveCount, SaveInt, SaveSingle
-from berries.game.saves.codecs.xml import fields as xml_fields
-from berries.game.saves.codecs.xml import session as session_codec
 from berries.game.saves.codecs.xml import summit_gems as gems_codec
-from berries.game.saves.codecs.xml.model import Xml, XmlModel, XmlReadContext
+from berries.game.saves.codecs.xml.model import XmlModel, XmlReadContext
 from berries.game.saves.errors import BadProgressSave, ProgressConflictError
 from berries.game.vanilla import VANILLA_SIDS
 from berries.model_behavior import FieldModel, PrivateAttr
+lazy from berries.game.duration import Duration
+lazy from berries.game.saves.codecs.values import SaveBool, SaveCount, SaveInt, SaveSingle
+lazy from berries.game.saves.codecs.xml import fields as xml_fields, session as session_codec
+lazy from berries.game.saves.codecs.xml.model import Xml
 
-from .level import LevelProgress
-from .session_state import AudioState, PlayerInventory, SessionCounter
+from .session_state import AudioState, PlayerInventory
+lazy from .level import LevelProgress
+lazy from .session_state import SessionCounter
 
 
 class Session(XmlModel, FieldModel):

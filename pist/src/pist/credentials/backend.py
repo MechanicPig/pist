@@ -1,8 +1,8 @@
 """Select credential storage without changing keyring's process-wide configuration."""
 
 import keyring
-from keyring.backend import KeyringBackend
 from keyring.backends.Windows import WinVaultKeyring
+lazy from keyring.backend import KeyringBackend
 
 
 def credential_backend() -> KeyringBackend:

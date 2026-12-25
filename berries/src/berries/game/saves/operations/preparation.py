@@ -1,16 +1,16 @@
 """Domain preparation with output preflights, independent of XML conversion."""
 
-from collections.abc import Mapping
 from copy import copy
+lazy from collections.abc import Iterable, Mapping
 
-from berries.game.levels import LevelSide
 from berries.game.saves.codecs import values as values_codec
-from berries.game.saves.codecs.xml import campaign as campaign_codec
-from berries.game.saves.codecs.xml import vanilla as vanilla_codec
-from berries.game.saves.progress.campaign import CampaignProgress
-from berries.game.saves.progress.level import LevelProgress
-from berries.game.saves.progress.map import MapProgress
-from berries.game.saves.progress.views import AnyCampaignProgress, VanillaProgressView
+from berries.game.saves.codecs.xml import campaign as campaign_codec, vanilla as vanilla_codec
+from berries.game.saves.progress.views import VanillaProgressView
+lazy from berries.game.levels import LevelSide
+lazy from berries.game.saves.progress.campaign import CampaignProgress
+lazy from berries.game.saves.progress.level import LevelProgress
+lazy from berries.game.saves.progress.map import MapProgress
+lazy from berries.game.saves.progress.views import AnyCampaignProgress
 
 
 def campaign_for_edit(campaign: AnyCampaignProgress, *, edit_poem: bool) -> CampaignProgress:
@@ -28,7 +28,7 @@ def campaign_for_edit(campaign: AnyCampaignProgress, *, edit_poem: bool) -> Camp
 def prepare_level(
     level: LevelProgress,
     *,
-    sides: tuple[LevelSide, ...],
+    sides: Iterable[LevelSide],
     counter_origins: Mapping[LevelSide, MapProgress | None] | None = None,
 ) -> None:
     """Validate selected Maps and adjust counters on values the caller already detached.

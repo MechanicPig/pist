@@ -2,16 +2,15 @@
 
 from pathlib import Path
 from stat import S_ISLNK, S_ISREG
-from typing import ClassVar, Protocol
+from typing import Protocol
+lazy from typing import ClassVar
 
 from pydantic import TypeAdapter
 
-from berries.types import StrPath
+lazy from berries.types import StrPath
 
-from .conflicts import CampaignConflictResolver, LevelConflictResolver
 from .files.main import MainSave
 from .files.mod_backup import ModBackupSave
-from .files.save import ModSave
 from .paths import (
     SlotNumber,
     mod_save_data_path,
@@ -19,12 +18,14 @@ from .paths import (
     parse_mod_session_name,
     save_slot_path,
 )
+lazy from .conflicts import CampaignConflictResolver, LevelConflictResolver
+lazy from .files.save import ModSave
 
 _SLOT_NUMBER = TypeAdapter(SlotNumber)
 
 
 class _ModSaveFormat[**P, T: ModSave](Protocol):
-    mod_name: ClassVar[str]
+    module_name: ClassVar[str]
 
     @classmethod
     def read(cls, file: Path, /, *args: P.args, **kwargs: P.kwargs) -> T: ...
@@ -98,13 +99,13 @@ class SaveSlot:
         self, save_type: type[_ModSaveFormat[P, T]], /, *args: P.args, **kwargs: P.kwargs
     ) -> T:
         """Locate a Mod save, forwarding its parser arguments through read()."""
-        name = save_type.mod_name
-        return save_type.read(mod_save_path(self.saves_dir, self.number, name), *args, **kwargs)
+        path = mod_save_path(self.saves_dir, self.number, save_type.module_name)
+        return save_type.read(path, *args, **kwargs)
 
     def mod_session_paths(self) -> dict[str, Path]:
         """Discover this slot's default Mod session files without reading them.
 
-        Return a fresh Mod-name/path mapping in filename order. Matching follows
+        Return a fresh module-name/path mapping in filename order. Matching follows
         host Path rules; names retain their spelling. Ignore other slots, backup
         extensions and directories. A missing/inaccessible directory raises the
         native I/O error, rather than pretending the group is empty.

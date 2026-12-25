@@ -1,9 +1,10 @@
 """CommunalHelper's persistent Summit Gem keys, not its current Mod session."""
 
-from collections.abc import Mapping
-from typing import ClassVar
+lazy from collections.abc import Mapping
+lazy from typing import ClassVar
 
-from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+from yaml.nodes import MappingNode, ScalarNode, SequenceNode
+lazy from yaml.nodes import Node
 
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.codecs.yaml import nodes as yaml_nodes
@@ -13,7 +14,7 @@ from .yaml_file import YamlFile
 
 
 class CommunalHelperSave(YamlFile, ModSave):
-    mod_name: ClassVar[str] = 'CommunalHelper'
+    module_name: ClassVar[str] = 'CommunalHelper'
     fields = frozenset({'SummitGems'})
 
     def __init__(self) -> None:

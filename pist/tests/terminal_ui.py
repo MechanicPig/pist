@@ -3,8 +3,8 @@
 import asyncio
 
 from textual.errors import NoWidget
-from textual.pilot import Pilot
 from textual.widgets import Button
+lazy from textual.pilot import Pilot
 
 
 async def click_button(pilot: Pilot[None], target: str | Button) -> None:

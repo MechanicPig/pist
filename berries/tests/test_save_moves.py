@@ -2,7 +2,8 @@
 
 from copy import copy, deepcopy
 from inspect import Parameter, signature
-from typing import Literal, cast
+from typing import cast
+lazy from typing import Literal
 
 import pytest
 import yaml
@@ -16,7 +17,6 @@ from berries.game.saves.files.main import MainSave
 from berries.game.saves.operations import (
     DEFAULT_POEM_ID,
     PoemID,
-    TransferMode,
     clear_map_progress,
     copy_campaign_progress,
     copy_map_progress,
@@ -39,6 +39,7 @@ from test_support.save_docs import (
     require_map,
     save_bytes,
 )
+lazy from berries.game.saves.operations import TransferMode
 
 
 @pytest.mark.parametrize('move', (False, True))
@@ -830,12 +831,8 @@ def test_external_processing_instruction_is_ignored_not_mistaken_for_a_codec_slo
 ) -> None:
     data = save_bytes(_main())
     opening = b'<' + group + b'>'
-    before, separator, mods = data.partition(b'<LevelSets>')
-    data = (
-        before
-        + separator
-        + mods.replace(opening, opening + b'<?berries-slot external-extension?>', 1)
-    )
+    before, sep, mods = data.partition(b'<LevelSets>')
+    data = before + sep + mods.replace(opening, opening + b'<?berries-slot external-extension?>', 1)
     source, target = read_save(MainSave, data), _main()
     move_campaign_progress(source, target, 'Pack', mode='merge', goldenberry_ids={})
     assert b'berries-slot' not in save_bytes(target)

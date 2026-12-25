@@ -1,13 +1,15 @@
 """Save-directory access and a read-only slot range with explicit cache invalidation."""
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Sequence
 from functools import cached_property
 from pathlib import Path
 from stat import S_ISLNK, S_ISREG
 from types import EllipsisType
-from typing import Self, overload
+from typing import overload
+lazy from collections.abc import Iterable, Iterator
+lazy from typing import Self
 
-from berries.types import StrPath
+lazy from berries.types import StrPath
 
 from .paths import save_slot_path, settings_dir
 from .slot import SaveSlot

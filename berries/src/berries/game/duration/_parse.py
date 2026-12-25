@@ -1,16 +1,11 @@
 """Resolve duration text against the shared format grammar without guessing."""
 
-from collections.abc import Iterator
 from dataclasses import dataclass
 from fractions import Fraction
+lazy from collections.abc import Collection, Iterable, Iterator, Sequence
 
-from ._format import (
-    Directive,
-    OptionalGroup,
-    Token,
-    format_seconds,
-    parse_spec,
-)
+from ._format import Directive, OptionalGroup, format_seconds, parse_spec
+lazy from ._format import Token
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +53,7 @@ def _distinct(states: list[_Match]) -> list[_Match]:
     return list(set(states))
 
 
-def _matches(text: str, tokens: tuple[Token, ...]) -> list[_Match]:
+def _matches(text: str, tokens: Iterable[Token]) -> list[_Match]:
     """Advance directly on a single path; merge only after alternatives appear."""
     states = [_Match()]
     for token in tokens:
@@ -74,7 +69,7 @@ def _matches(text: str, tokens: tuple[Token, ...]) -> list[_Match]:
 
 
 def _branch_matches(
-    text: str, tokens: tuple[Token, ...], states: list[_Match], *, nonzero_guard: bool
+    text: str, tokens: Iterable[Token], states: list[_Match], *, nonzero_guard: bool
 ) -> list[_Match]:
     # The grammar rejects nested groups. Both the outer sequence and each branch
     # are iterative; equivalent paths merge before consuming any following token.
@@ -89,7 +84,7 @@ def _branch_matches(
 
 
 def _advance(
-    text: str, token: str | Directive, states: list[_Match], *, nonzero: bool = False
+    text: str, token: str | Directive, states: Collection[_Match], *, nonzero: bool = False
 ) -> list[_Match]:
     if isinstance(token, str):
         return [
@@ -157,7 +152,7 @@ def _numeric_matches(
         yield _Match(start + length, fields, negative, sign_position)
 
 
-def _seconds(fields: tuple[tuple[Directive, int], ...]) -> Fraction:
+def _seconds(fields: Sequence[tuple[Directive, int]]) -> Fraction:
     """Use the most complete totals and finest fraction; rendering checks redundancy."""
     counts = {directive.code: value for directive, value in fields}
     if 'Qs' in counts:

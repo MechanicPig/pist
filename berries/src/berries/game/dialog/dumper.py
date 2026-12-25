@@ -1,12 +1,12 @@
 """Write Dialog definitions with optional formatting."""
 
-from collections.abc import Callable
-from typing import IO, Literal
+lazy from collections.abc import Callable
+lazy from typing import IO, Literal
 
 import regex
 
-from ._syntax import VALUE_PARTS, expand_portrait_displays
-from .types import DialogEntries
+from ._syntax import VALUE_PARTS, expand_portrait_displays, validate_definition_key
+lazy from .types import DialogEntries
 
 type PortraitFormat = Literal['display', 'command']
 
@@ -66,7 +66,7 @@ def dumps(
     """Format definitions, preserving raw value text unless an option is set."""
     if portrait is not None and portrait not in ('display', 'command'):
         raise ValueError(f'Unknown Dialog portrait format: {portrait!r}.')
-    item_separator, key_separator = ('\n', '=') if separators is None else separators
+    item_sep, key_sep = ('\n', '=') if separators is None else separators
     indentation = ' ' * indent if isinstance(indent, int) else indent
     items = [(name if key is None else key(name), value) for name, value in data.items()]
     if sort_keys:
@@ -74,6 +74,7 @@ def dumps(
 
     definitions: list[str] = []
     for name, value in items:
+        validate_definition_key(name)
         first, *continuations = value.split('\n')
         if separators is not None:
             first = _LEADING_WHITESPACE.sub('', first)
@@ -84,8 +85,8 @@ def dumps(
         lines = [first, *continuations]
         if portrait is not None:
             lines = [_format_portraits(line, portrait) for line in lines]
-        definitions.append(name + key_separator + '\n'.join(lines))
-    return item_separator.join(definitions)
+        definitions.append(name + key_sep + '\n'.join(lines))
+    return item_sep.join(definitions)
 
 
 def dump(

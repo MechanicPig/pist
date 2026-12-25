@@ -2,10 +2,10 @@
 
 import sqlite3
 
-from berries.entities.rules import EntityRules
-from pist.entities.maintenance import EntityRuleLibrary
+lazy from berries.entities.rules import EntityRules
+lazy from pist.entities.maintenance import EntityRuleLibrary
 
-from .store import EntityAuditStore
+lazy from .store import EntityAuditStore
 
 
 def change_kind(

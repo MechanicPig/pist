@@ -1,32 +1,36 @@
 """Factories for Mod scan snapshots in tests."""
 
 from pathlib import Path
+lazy from collections.abc import Iterable
 
-from berries.game.content import ContentPath
-from berries.game.everest import Dependency, ModMetadata, Version
-from berries.game.mod_scan import ScannedMod
-from berries.game.mods import InstalledMod, LocalMod
+from berries.game.mods import LocalMod
+from berries.game.mods.inventory import ModInfo
+from berries.game.mods.manifest import ModuleMeta, ModuleSpec
+from berries.game.mods.scanner import ModSnapshot
+from berries.game.version import Version
+lazy from berries.game.content import ContentPath
+lazy from berries.game.dialog.types import DialogDefinitions
 
 
-def make_scanned_mod(
+def make_mod_snapshot(
     *,
     path: str | Path,
     metadata_name: str,
     metadata_version: str | None,
-    dependencies: list[Dependency] | None = None,
-    optional_dependencies: list[Dependency] | None = None,
+    dependencies: Iterable[ModuleSpec] | None = None,
+    optional_dependencies: Iterable[ModuleSpec] | None = None,
     collab_id: str | None = None,
-    dialogs: dict[str, dict[str, str]] | None = None,
-    maps: list[ContentPath] | None = None,
-) -> ScannedMod:
+    dialogs: DialogDefinitions | None = None,
+    maps: Iterable[ContentPath] | None = None,
+) -> ModSnapshot:
     """Build a one-entry manifest for tests unrelated to manifest parsing."""
-    metadata = ModMetadata(
+    metadata = ModuleMeta(
         name=metadata_name,
-        version=None if metadata_version is None else Version.parse(metadata_version),
+        version=None if metadata_version is None else Version(metadata_version),
         dependencies=tuple(dependencies or ()),
         optional_dependencies=tuple(optional_dependencies or ()),
     )
-    return ScannedMod.model_validate(
+    return ModSnapshot.model_validate(
         {
             'mod': LocalMod(path),
             'is_archive': Path(path).name.endswith('.zip'),
@@ -39,21 +43,21 @@ def make_scanned_mod(
 
 
 def make_metadata(
-    name: str, *required: str, optional: tuple[str, ...] = (), version: str = '1.0'
-) -> ModMetadata:
+    name: str, *required: str, optional: Iterable[str] = (), version: str = '1.0'
+) -> ModuleMeta:
     """Read synthetic dependency arguments as Name or Name@Version."""
 
-    def dep(s: str) -> Dependency:
+    def dep(s: str) -> ModuleSpec:
         label, _, v = s.partition('@')
-        return Dependency(name=label, version=Version.parse(v) if v else None)
+        return ModuleSpec(name=label, version=Version(v) if v else None)
 
-    return ModMetadata(
+    return ModuleMeta(
         name=name,
-        version=Version.parse(version),
+        version=Version(version),
         dependencies=tuple(map(dep, required)),
         optional_dependencies=tuple(map(dep, optional)),
     )
 
 
-def make_installed_mod(file: str, *entries: ModMetadata) -> InstalledMod:
-    return InstalledMod(mod=LocalMod(file), manifest=entries, is_archive=True)
+def make_mod_info(file: str, *entries: ModuleMeta) -> ModInfo:
+    return ModInfo(mod=LocalMod(file), manifest=entries, is_archive=True)

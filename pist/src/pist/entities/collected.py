@@ -1,12 +1,12 @@
 """Check saved pickups against classification rules and Pist's human-review evidence."""
 
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+lazy from collections.abc import Callable, Mapping, Set as AbstractSet
 
 from berries.entities import classification
-from berries.entities.rules import EntityRules
-from berries.game.map_data import AttrValue, MapData
-from berries.map_entity_id import MapEntityID
+lazy from berries.entities.rules import EntityRules
+lazy from berries.game.map_data import AttrValue, MapData
+lazy from berries.map_entity_id import MapEntityID
 
 from .audit.models import VariantObservation
 
@@ -49,7 +49,7 @@ type CollectedEntityReviewIssue = (
 
 def collected_entity_review_issues(
     map_data: MapData,
-    collected: frozenset[MapEntityID],
+    collected: AbstractSet[MapEntityID],
     *,
     rule_set: EntityRules,
     everest_room_tags: bool = True,

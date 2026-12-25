@@ -51,6 +51,7 @@ let canvasSelectedRoom;
 let flashingRoom;
 let flashTimer;
 let openingMap = false;
+let saving = false;
 
 const MAP_MARGIN = 100;
 const spriteFiles = {
@@ -134,7 +135,7 @@ function selectPreviewRoom(room) {
 function showInspectableEntity(item, event) {
   const entity = item.entity;
   objectInfo.show({ id: entity.entityId, source: `${entity.kind} · ${item.room.name}`, attrs: entity.attrs }, event);
-  if (!state.readOnly && mode === 'preview' && entity.key && entity.summary) {
+  if (!state.readOnly && mode === 'preview' && entity.key && edit.collectibleKeys.has(entity.key)) {
     const updateAction = button => {
       button.textContent = edit.excludedEntities.has(entity.key) ? '取消屏蔽' : '屏蔽收集品';
     };
@@ -158,7 +159,7 @@ function showEntranceInfo(entrance, event) {
       entrance.available ? '进入地图' : '目标地图不可用',
       () => {
         objectInfo.hide();
-        openMap(entrance.targetSid);
+        navigate('open', { targetSid: entrance.targetSid });
       },
       !entrance.available,
     );
@@ -223,6 +224,10 @@ function loadState(next, preserveCanvas = false) {
   if (initial) mode = state.initialMode;
   if (state.readOnly) mode = 'preview';
   edit.load(state);
+  const missing = [...state.missingRooms, ...state.missingExclusions];
+  document.querySelector('#status').hidden = true;
+  if (missing.length) showStatus('当前地图找不到以下路线项，保存后将移除：' + missing.join('、'));
+  else if (preserveCanvas) showStatus('已还原到上次保存的结果。');
   geometry.load(state.rooms, state.entrances);
   interaction.cancel();
   selectionBox = undefined;
@@ -245,26 +250,15 @@ function loadState(next, preserveCanvas = false) {
   update();
 }
 
-async function openMap(targetSid) {
-  if (openingMap) return;
-  if (!await confirmLeavingEdits()) return;
+async function navigate(action, payload) {
+  if (openingMap || saving || !await confirmLeavingEdits()) return;
   openingMap = true;
   try {
-    loadState(await client.request('open', { targetSid }));
-  } catch (error) {
-    showError(error.message);
-  } finally {
-    openingMap = false;
-  }
-}
-
-async function navigate(action) {
-  if (!await confirmLeavingEdits()) return;
-  try {
-    const data = await client.request(action);
+    const data = await client.request(action, payload);
     if (data.closed) { finishPage('已返回，可关闭此页面。'); return; }
     loadState(data);
   } catch (error) { showError(error.message); }
+  finally { openingMap = false; }
 }
 
 function showError(message) {
@@ -285,28 +279,36 @@ function finishPage(message) {
 }
 
 async function saveRoute() {
+  if (saving || openingMap) return false;
+  saving = true;
+  save.disabled = true;
   try {
-    await client.request('save', edit.payload());
-    edit.markSaved();
+    await edit.save(payload => client.request('save', payload));
     update();
-    showStatus('已保存。');
-    return true;
+    showStatus(edit.dirty ? '已保存提交的内容，仍有新修改未保存。' : '已保存。');
+    return !edit.dirty;
   } catch (error) { showError(error.message); return false; }
+  finally {
+    saving = false;
+    save.disabled = false;
+  }
 }
 
 async function confirmLeavingEdits() {
   if (!edit.dirty) return true;
   if (confirm('当前地图有未保存的修改。是否保存后继续？')) {
-    return await saveRoute() === true;
+    return saveRoute();
   }
   return confirm('是否放弃未保存的修改并继续？');
 }
 
 async function cancel() {
+  if (saving || openingMap) return;
+  openingMap = true;
   try {
     loadState(await client.request('cancel'), true);
-    showStatus('已还原到上次保存的结果。');
   } catch (error) { showError(error.message); }
+  finally { openingMap = false; }
 }
 
 document.querySelectorAll('input[name="mode"]').forEach(input => {

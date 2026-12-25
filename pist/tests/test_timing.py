@@ -2,9 +2,9 @@
 
 import asyncio
 import logging
-from collections.abc import Iterator
 from itertools import count
 from typing import cast
+lazy from collections.abc import Iterator
 
 import pytest
 

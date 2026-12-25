@@ -1,11 +1,11 @@
 """Exact intervals, explicit timedelta conversion and precision alignment."""
 
 import operator as op
-from collections.abc import Callable
 from dataclasses import FrozenInstanceError, replace
 from datetime import timedelta
 from decimal import Decimal
 from fractions import Fraction
+lazy from collections.abc import Callable
 
 import pytest
 from pydantic import TypeAdapter, ValidationError

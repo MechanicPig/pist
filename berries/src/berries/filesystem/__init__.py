@@ -4,7 +4,7 @@ from .composite_path import CompositePath
 from .dir_fs import DirFileSystem
 from .fs import (
     FileSystem,
-    FileSystemPath,
+    FSPath,
     ReadableFile,
     ReadablePath,
     find_exact_child,
@@ -17,8 +17,8 @@ from .zip_fs import ZipFileSystem, ZipPath
 __all__ = [
     'CompositePath',
     'DirFileSystem',
+    'FSPath',
     'FileSystem',
-    'FileSystemPath',
     'ReadableFile',
     'ReadablePath',
     'ZipFileSystem',

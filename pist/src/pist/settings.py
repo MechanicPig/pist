@@ -1,12 +1,12 @@
 """Local non-secret settings persisted in Pist's writable ``.pist`` directory."""
 
-from pathlib import Path
-from typing import Annotated
+lazy from pathlib import Path
+lazy from typing import Annotated
 
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, ValidationError
+lazy from pydantic import Field
 
-from berries.models import FrozenModel
-from berries.pydantic_types import NonEmptyStr
+lazy from berries.pydantic_types import NonEmptyStr
 
 from .local_config import replace_local_text
 from .paths import PIST_DIR
@@ -16,7 +16,7 @@ SETTINGS_PATH = PIST_DIR / 'settings.json'
 type ColumnWidth = Annotated[int, Field(strict=True, gt=0)]
 
 
-class RecordListMaxWidths(FrozenModel):
+class RecordListMaxWidths(BaseModel, frozen=True, extra='forbid'):
     """Record column widths and text limits measured in terminal display cells."""
 
     record_number: ColumnWidth = 6
@@ -28,7 +28,7 @@ class RecordListMaxWidths(FrozenModel):
     confirmed_at: ColumnWidth = 19
 
 
-class PistSettings(FrozenModel):
+class PistSettings(BaseModel, frozen=True, extra='forbid'):
     """Persisted local presentation settings for pist."""
 
     theme: NonEmptyStr = 'textual-dark'

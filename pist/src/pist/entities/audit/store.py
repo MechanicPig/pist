@@ -3,12 +3,11 @@
 import json
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Generator, Iterable, Mapping
-from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from types import MappingProxyType
+lazy from collections.abc import Generator, Iterable, Mapping, Set as AbstractSet
+lazy from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -24,7 +23,8 @@ from pist.timing import timed
 from . import models
 from .inference import rule_candidates_for_detail
 from .review import VariantReviewIndex
-from .schema import RAW_OCCURRENCES_SQL, OccurrenceValues, occurrence_fingerprint
+from .schema import RAW_OCCURRENCES_SQL, occurrence_fingerprint
+lazy from .schema import OccurrenceValues
 
 type _OptionalAttrValue = AttrValue | None
 
@@ -81,7 +81,7 @@ class EntityAuditStore:
 
     def __init__(self, path: Path = LOCAL_AUDIT_DB_PATH) -> None:
         self.path = path
-        self._initialize()
+        self._init()
 
     @timed
     def import_report(self, path: Path) -> int:
@@ -614,7 +614,7 @@ class EntityAuditStore:
             )
             return tuple(row['entity_name'] for row in rows)
 
-    def _initialize(self) -> None:
+    def _init(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(

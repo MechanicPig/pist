@@ -7,11 +7,12 @@ from zipfile import ZipFile
 import pytest
 from pydantic import ValidationError
 
-from berries.game import mod_scan as backend
 from berries.game.content import ContentPath
-from berries.game.mod_scan import ModScanProgress, ModScanStage
-from berries.game.mods import parse_manifest
+from berries.game.mods import scanner as backend
+from berries.game.mods.manifest import parse_manifest
+from berries.game.mods.scanner import ModScanStage
 from pist.mod_scan import ModScanDiagnostic, ModScanner, map_sort_key
+lazy from berries.game.mods.scanner import ModScanProgress
 
 
 def test_display_sort_groups_sides_and_keeps_heart_side_last() -> None:
@@ -93,6 +94,19 @@ def test_scan_diagnostics_keep_notes_when_shortening_validation_errors() -> None
     assert message.count('Using dummy metadata.') == 1
 
 
+def test_scan_export_distinguishes_disabled_mods_from_their_modules(tmp_path: Path) -> None:
+    mods = tmp_path / 'Mods'
+    mods.mkdir()
+    with ZipFile(mods / 'Tools.zip', 'w') as archive:
+        archive.writestr('everest.yaml', '- Name: Helper\n- Name: Extra\n')
+    (mods / 'blacklist.txt').write_bytes(b'Tools.zip\n')
+    (mods / 'Broken.zip').write_bytes(b'invalid')
+    exported = json.loads(ModScanner(tmp_path).scan().model_dump_json())
+    assert exported['disabled_filenames'] == ['Tools.zip']
+    assert exported['disabled_module_names'] == ['Extra', 'Helper']
+    assert exported['warnings'][0]['stage'] == 'open'
+
+
 def test_application_scan_recovers_formats_diagnostics_and_sorts(tmp_path: Path) -> None:
     mods_dir = tmp_path / 'Mods'
     mods_dir.mkdir()
@@ -104,7 +118,7 @@ def test_application_scan_recovers_formats_diagnostics_and_sorts(tmp_path: Path)
         archive.writestr('Dialog/Japanese.txt', 'TITLE=Kept')
     progress: list[ModScanProgress] = []
     report = ModScanner(tmp_path).scan(on_progress=progress.append)
-    assert report.mods[0].metadata_name == '_zip_Example'
+    assert report.mods[0].primary.name == '_zip_Example'
     assert [path.name for path in report.mods[0].map_files] == ['Map.bin', 'Map-B.bin']
     assert {lang: entries.casefolded for lang, entries in report.mods[0].dialogs.items()} == {
         'ja': {'title': 'Kept'}
@@ -183,10 +197,10 @@ def test_collab_id_warning_reaches_inventory_and_catalog(
 
 
 def test_undecodable_collab_id_only_reports_the_read_failure(tmp_path: Path) -> None:
-    package = tmp_path / 'Mods' / 'Example'
-    package.mkdir(parents=True)
-    (package / 'everest.yaml').write_text('- Name: Example', encoding='utf-8')
-    (package / 'CollabUtils2CollabID.txt').write_bytes(b'\xff')
+    mod_path = tmp_path / 'Mods' / 'Example'
+    mod_path.mkdir(parents=True)
+    (mod_path / 'everest.yaml').write_text('- Name: Example', encoding='utf-8')
+    (mod_path / 'CollabUtils2CollabID.txt').write_bytes(b'\xff')
     report = ModScanner(tmp_path).scan()
     assert report.mods[0].collab_id is None
     (warning,) = report.warnings

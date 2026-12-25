@@ -1,12 +1,8 @@
 """Create exact raw-variant observations through the audit store's group interface."""
 
-from berries.game.map_data import AttrValue
-from pist.entities.audit import (
-    EntityAuditStore,
-    EntityVariant,
-    ObservationQuestion,
-    ObservationStatus,
-)
+from pist.entities.audit import EntityVariant
+lazy from berries.game.map_data import AttrValue
+lazy from pist.entities.audit import EntityAuditStore, ObservationQuestion, ObservationStatus
 
 
 def save_observation(

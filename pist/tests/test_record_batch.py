@@ -3,7 +3,7 @@
 import asyncio
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 from sheet_factory import FakeSheet, make_sheet_fields
@@ -13,13 +13,13 @@ from pist.records.models import MapRecord
 from pist.records.store import RecordSheetLink, RecordStore, RecordSyncState
 from pist.records.sync import (
     RecordFieldDifference,
-    RecordSyncCheck,
     RecordSyncConflict,
     RecordSyncResult,
     RecordSyncService,
 )
 from pist.smartsheet.encoding import encode_record_values
-from pist.smartsheet.models import MainSheetSnapshot, RecordWrite, SmartSheetRecord
+lazy from pist.records.sync import RecordSyncCheck
+lazy from pist.smartsheet.models import MainSheetSnapshot, RecordWrite, SmartSheetRecord
 
 NOW = datetime(2026, 10, 10, tzinfo=UTC)
 

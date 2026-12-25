@@ -4,12 +4,13 @@ For game text, normalize the raw values, resolve references, then clean the
 commands. Each operation can also be used on its own.
 """
 
-from collections.abc import Callable, Collection, Iterable, Iterator
-from pathlib import PurePath
-from typing import IO, Literal
+lazy from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+lazy from pathlib import PurePath
+lazy from typing import IO, Literal
 
 import regex
 from collex import CaseFoldDict, FrozenCaseFoldDict
+lazy from collex import CaseFoldMapping
 
 import berries.filesystem as fs
 from berries.utils import format_error
@@ -23,7 +24,7 @@ from ._syntax import (
     source_lines,
     split_definition,
 )
-from .types import Dialog, FrozenDialog
+lazy from .types import Dialog
 
 type LoadMode = Literal['raw', 'normalized', 'resolved', 'cleaned']
 type _Stage = Callable[[Dialog], None]
@@ -79,7 +80,7 @@ def normalize_all(data: Dialog, /) -> None:
 
 def _resolve(
     value: str,
-    env: Dialog | FrozenDialog,
+    env: CaseFoldMapping[str],
     resolved: dict[str, str],
     key: str | None = None,
 ) -> str:
@@ -117,7 +118,7 @@ def _resolve(
             return expanded
 
 
-def resolve(value: str, env: Dialog | FrozenDialog, /) -> str:
+def resolve(value: str, env: CaseFoldMapping[str], /) -> str:
     """Resolve references and substitute their values without modifying the environment.
 
     Missing references and cycles end at ``[XXX]``. The starting string is
@@ -144,8 +145,8 @@ def clean(value: str, /, *, newline: str = '\n', newpage: str = '\f') -> str:
     if '{' not in value:
         return value
 
-    separators = {'{n}': newline, '{break}': newpage}
-    return _COMMAND.sub(lambda match: separators.get(match[0], ''), value)
+    seps = {'{n}': newline, '{break}': newpage}
+    return _COMMAND.sub(lambda match: seps.get(match[0], ''), value)
 
 
 def clean_all(data: Dialog, /, *, newline: str = '\n', newpage: str = '\f') -> None:
@@ -168,11 +169,12 @@ def _stages(mode: LoadMode, /) -> tuple[_Stage, ...]:
             raise ValueError(f'Unknown Dialog load mode: {mode!r}.')
 
 
-def _load_raw(string: str, /) -> Dialog:
-    entries: Dialog = CaseFoldDict()
+def iter_definitions(string: str, /) -> Iterator[tuple[int, str, str]]:
+    """Yield one-based line, original key and raw value, including repeated definitions."""
     key: str | None = None
+    start = 0
     value: list[str] = []
-    for line in source_lines(string):
+    for i, line in enumerate(source_lines(string), 1):
         if TRIVIA.match(line) is not None:
             continue
         if (definition := split_definition(line)) is None:
@@ -181,18 +183,25 @@ def _load_raw(string: str, /) -> Dialog:
             continue
 
         if key is not None:
-            entries[key] = '\n'.join(value)
+            yield start, key, '\n'.join(value)
         _, key, first = definition
         if key in SETTINGS:
             key = None
         else:
+            start = i
             value = [first]
     if key is not None:
-        entries[key] = '\n'.join(value)
+        yield start, key, '\n'.join(value)
+
+
+def _load_raw(string: str, /) -> Dialog:
+    entries: Dialog = CaseFoldDict()
+    for _, key, value in iter_definitions(string):
+        entries[key] = value
     return entries
 
 
-def _loads(string: str, stages: tuple[_Stage, ...], /) -> Dialog:
+def _loads(string: str, stages: Iterable[_Stage], /) -> Dialog:
     entries = _load_raw(string)
     for stage in stages:
         stage(entries)
@@ -360,7 +369,7 @@ def read_definitions(
 
 def _load_files(
     files: Iterable[fs.ReadableFile],
-    stages: tuple[_Stage, ...],
+    stages: Sequence[_Stage],
     encoding: str,
     languages: Collection[str] | None,
     on_error: Callable[[DialogReadError], None] | None,

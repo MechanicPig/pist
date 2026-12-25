@@ -1,32 +1,31 @@
 """Persisted Mod fields shared by main saves and Everest's backup files."""
 
-from collections.abc import Set as AbstractSet
 from functools import partial
-from typing import Annotated, Self
+lazy from collections.abc import Set as AbstractSet
+lazy from typing import Annotated, Self
 
 from lxml import etree
-from pydantic import ConfigDict, InstanceOf
+lazy from pydantic import InstanceOf
 
 from berries.model_behavior import FieldModel, PrivateAttr
 
 from .codecs.xml import mods as mods_codec
-from .codecs.xml import session as session_codec
-from .codecs.xml.model import Xml, XmlModel, XmlReadContext
-from .conflicts import CampaignConflictResolver, LevelConflictResolver
+from .codecs.xml.model import XmlModel, XmlReadContext
 from .partition import ProgressPartition
-from .progress.campaign import CampaignProgress
-from .progress.map_ref import MapRef
-from .progress.members._level_index_state import LevelIndexState
 from .progress.members.campaign_members import CampaignMembers
-from .progress.members.level_index import LevelIndex
-from .progress.session import Session
+from .progress.members.level_index import LevelIndex, replacing_campaigns
 from .progress.views import ModsProgressView
+lazy from .codecs.xml import session as session_codec
+lazy from .codecs.xml.model import Xml
+lazy from .conflicts import CampaignConflictResolver, LevelConflictResolver
+lazy from .progress.campaign import CampaignProgress
+lazy from .progress.map_ref import MapRef
+lazy from .progress.session import Session
 
 
-class ModSaveData(XmlModel, FieldModel, elements=True):
+class ModSaveData(XmlModel, FieldModel, elements=True, extra='forbid'):
     """Own Mod values; views and indexes are derived, not persisted state."""
 
-    model_config = ConfigDict(extra='forbid', validate_by_name=True)
     xml_tag = 'ModSaveData'
 
     safe_last_map_ref: Annotated[MapRef | None, Xml('LastArea_Safe')] = None
@@ -47,9 +46,6 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         default_factory=partial(CampaignMembers, partition=ProgressPartition.RECYCLED),
     )
     _mods_view: ModsProgressView = PrivateAttr(compare=False, copy=False)
-    _mod_index_state: LevelIndexState = PrivateAttr(compare=False, copy=False)
-    _recycled_index_state: LevelIndexState = PrivateAttr(compare=False, copy=False)
-
     _mod_flat_view: LevelIndex = PrivateAttr(compare=False, copy=False)
     _recycled_flat_view: LevelIndex = PrivateAttr(compare=False, copy=False)
 
@@ -63,13 +59,11 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         self._init_indexes()
 
     def _init_indexes(self) -> None:
-        self._install_indexes(LevelIndexState(self.campaigns))
+        self._install_indexes(LevelIndex(self.campaigns))
 
-    def _install_indexes(self, active: LevelIndexState) -> None:
-        self._mod_index_state = active
-        self._recycled_index_state = LevelIndexState(self.recycled_campaigns)
-        self._mod_flat_view = LevelIndex(self._mod_index_state)
-        self._recycled_flat_view = LevelIndex(self._recycled_index_state)
+    def _install_indexes(self, active: LevelIndex) -> None:
+        self._mod_flat_view = active
+        self._recycled_flat_view = LevelIndex(self.recycled_campaigns)
         self._mods_view = ModsProgressView(self)
 
     def model_post_copy(self) -> None:
@@ -138,14 +132,12 @@ class ModSaveData(XmlModel, FieldModel, elements=True):
         """Install explicit prepared data after checking both partition indexes."""
         active_campaigns = value.campaigns
         recycled_campaigns = value.recycled_campaigns
-        active_campaigns.validate_ownership()
-        recycled_campaigns.validate_ownership()
-        active_index = self._mod_index_state.prepare(active_campaigns)
-        recycled_index = self._recycled_index_state.prepare(recycled_campaigns)
-        self._campaigns = active_campaigns
-        self._recycled_campaigns = recycled_campaigns
-        self.safe_last_map_ref = value.safe_last_map_ref
-        self.safe_session = value.safe_session
-        self.vanilla_entry = value.vanilla_entry
-        self._mod_index_state.install(active_campaigns, active_index)
-        self._recycled_index_state.install(recycled_campaigns, recycled_index)
+        with replacing_campaigns(
+            (self._mod_flat_view, active_campaigns),
+            (self._recycled_flat_view, recycled_campaigns),
+        ):
+            self._campaigns = active_campaigns
+            self._recycled_campaigns = recycled_campaigns
+            self.safe_last_map_ref = value.safe_last_map_ref
+            self.safe_session = value.safe_session
+            self.vanilla_entry = value.vanilla_entry

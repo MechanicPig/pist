@@ -20,8 +20,8 @@ from berries.game.saves.unknown import (
     UnknownSaveFieldWarning,
     unknown_fields_context,
 )
-from berries.text_doc_io import SupportsToString
 from test_support.save_docs import normal_save_xml
+lazy from berries.text_doc_io import SupportsToString
 
 _MODS = """<LevelSets><LevelSetStats Name="Celeste"><Areas/><Poem/>
 <UnlockedAreas>7</UnlockedAreas><TotalStrawberries>8</TotalStrawberries></LevelSetStats>

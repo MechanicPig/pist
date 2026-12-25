@@ -2,6 +2,39 @@
 
 本文件记录 Berries 公共包的重要变更；Pist 应用的发布记录见 [Pist 更新日志](../pist/CHANGELOG.md)。0.3.0 起独立记录发布说明；更早的变更保留在仓库历史和 Pist 更新日志中。
 
+## 0.7.0 — 2026-12-26（内部版本）
+
+### 命令行
+
+- 新增 `info` 和 `config`。游戏目录由位置参数改为 `-g` / `--game-dir`，可按用户或项目保存游戏目录、语言、输出格式和求解设置。Python 入口改为 `berries.cli.main`。
+- `maps` 支持搜索已加载的地图、追踪同路径覆盖，以及按 SID、BIN、目录或 ZIP 查询房间、地形、实体、触发器和元数据。`dialog definitions` 按加载顺序列出指定键的来源、行号、原文和最终文本。
+- `mods` 新增模块详情、重名候选、依赖根节点、孤立依赖和加载顺序查询。可分别查看 Mod 资源加载顺序和模块注册顺序。`gaps` 可只看已注册模块或完全缺失的依赖。
+- Mod 启停和移除预览改用精确文件名或目录名。依赖查询和求解改用 `-n` 指定模块、`-f` 指定文件，移除 `name:` 和 `file:` 前缀语法。`resolve` 支持增量求解，递归启用、添加预览和求解均可排除文件、指定模块冲突和要求兼容的可选依赖。
+
+### 安装检测与 Mod 管理
+
+- 从游戏程序集检测 Celeste 和 Everest 版本，依赖检查默认使用检测结果，可用 `BuiltinVersions` 分别覆盖。支持按 `EverestXDGFlag` 定位加载器数据目录。确认是原版安装时，地图目录会忽略残留的 Mod。
+- `GameInstallation.path` 改为 `game_dir`，通过 `mod_loader` 获取加载器版本、目录和 `scan_mods()`。原先的 `game.load_catalog()` 改用 `CampaignCatalog.from_installation(game)`，也可直接使用 `CampaignCatalog.from_game_dir()`。
+- 新增[自定义加载策略](../docs/berries-usage.md#加载顺序和自定义策略)。依赖检查、求解验证、地图目录和 Dialog 溯源可以共用同一策略，默认按官方 Everest 规则静态推演。`ModScanner.scan(selection=...)` 可按内存中的名单读取资源，无需写回黑名单。
+- 依赖声明查询移至 `manager.graph.iter_dependencies()` 和 `iter_dependents()`，返回的 `DepDeclaration` 改名为 `DepDecl`。同一模块内等价的重复声明只返回第一条。`ModView.iter_root_causes()` 和 `iter_dep_chains()` 可追溯阻塞原因和依赖路径。
+- `resolve()` 按模块名或 `ModuleSpec` 求解，按文件名指定 `keep_enabled` 和 `keep_disabled`。`ModConflict` 改为 `ModConflictRule`，按模块名或版本要求匹配。`add()` 可直接接收 `ModInfo`，`with_added()` 可只扩充候选。新增预览保留原有 Mod 的相对顺序。
+- 各项计划可直接读取 `selection`、`loading` 和 `issues`，通过 `inspect()` 查询变更后的状态。`resolve()` 返回 `ModResolvePlan`，添加预览的启用计划字段从 `addition.plan` 移至 `addition` 本身。
+
+### Python 接口迁移
+
+- `berries.game.mods` 直接导出 `LocalMod`、`ModReader`、`ModScanner` 和 `ModManager`。扫描接口从 `game.mod_scan` 移至 `game.mods.scanner`。`InstalledMod`、`ScannedMod` 改为 `ModInfo`、`ModSnapshot`，用 `primary` 和 `module_names` 查询首条声明和全部模块名。其他导入见[接口索引](../docs/berries-usage.md#选择-mod-接口)。
+- `ModScanner` 的单项读取方法改为 `read_mod_info()` 和 `read_mod_snapshot()`。参数 `temporary_blacklist_path`、`on_collab_id_notice` 改为 `temp_blacklist_path`、`on_collab_id_warning`。`ModScanError` 用 `mod_path` 和 `relpath` 分别表示 Mod 路径和内部相对路径。
+- 用 `with mod.open() as reader` 代替 `LocalMod.open_root()`，可在同一次打开中读取清单、Collab ID、地图和 Dialog。`LocalMod` 和 `VanillaContent` 的 `dialogs` 属性改为 `dialog_catalog()` 方法。
+- `update_list()` 取代 `apply_blacklist_changes()`，可更新黑名单和白名单。读取名单时过滤注释与空行。
+- 原 `game.everest` 中的清单模型移至 `game.mods.manifest`，`ModMetadata` 和原依赖声明 `Dependency` 分别改为 `ModuleMeta` 和 `ModuleSpec`。`Version` 移至 `game.version`，用构造器代替 `parse()`，用 `as_tuple()` 读取分量。判等、哈希和字符串转换按数值分量处理，原文从 `text` 读取。
+- 新增 `trace_dialog()` 和 `dialog.iter_definitions()`。写出和重命名定义时校验键名。`Localizer` 的关卡、地图集和 Collab 名称查询均支持 `fallback=True`，显式空译文保持为空，缺失的关卡标题按游戏规则显示占位符。
+- `FileSystemPath` 改为 `FSPath`。`ZipFileSystem` 新增 `normalize_seps` 和 `reject_drive_prefix`，可查询选中的成员及无效路径。`content.open_zip_root()` 可借用标准库 `ZipFile`，移除 `ContentZipFile`。
+- `GameBananaFile.mods` 改为 `modules`，条目类型改为 `GameBananaModule`。按模块名检查收录情况使用 `GameBananaSubmission.contains_module()`。
+
+### 存档
+
+- 移动 Mod 会话时，同一文件系统内直接替换目标文件，仅跨文件系统时复制后移除源文件。
+
 ## 0.6.0 — 2026-12-18（内部版本）
 
 ### Mod 管理

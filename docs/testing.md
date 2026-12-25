@@ -27,6 +27,8 @@ uv run --all-packages python tests/check_imports.py
 
 脚本用 AST 检查两包源码、测试、共享测试工具和示例中的静态导入，覆盖 `__init__.py` 重导出、函数内导入、`TYPE_CHECKING` 分支和 `lazy` 导入。同包及子包使用单点相对导入，向上访问使用绝对导入。`berries.filesystem` 包外统一写 `import berries.filesystem as fs`，避免直接导入其成员或子模块。
 
+项目内以下划线开头的私有模块和私有包仅允许其直接父包及该父包的子包导入。例如 `berries.game.dialog._syntax` 仅供 `berries.game.dialog` 内部使用，`berries.game.localizer` 应通过 `dialog.is_identifier()` 访问公开功能。检查会核对仓库内的模块文件或包目录，排除 `__main__` 等特殊名称。第三方私有导入和私有成员访问由 Ruff 检查。
+
 [检查脚本](../tests/check_imports.py)中的 `MODULE_IMPORTS` 集中维护固定导入写法。键为模块全名，值为 `None` 时使用原名，如 `'re': None` 要求 `import re`；值为字符串时使用指定别名，如 `'operator': 'op'` 要求 `import operator as op`。表内模块不能通过 `from ... import ...` 单独导入成员。增减条目只需编辑这张表，回归测试会自动读取它。
 
 顶层模块名只匹配自身。带点的包名（如 `'berries.filesystem': 'fs'`）还约束包外对子模块的导入和通过父包访问该包的写法。包内仍遵循常规相对导入规则。

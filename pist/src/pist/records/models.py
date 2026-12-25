@@ -1,23 +1,25 @@
 """Build and merge locally maintained first-playthrough map records."""
 
-from collections.abc import Mapping
-from datetime import UTC, date, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Final, Self
+lazy from collections.abc import Mapping
+lazy from datetime import date
+lazy from typing import Final, Self
 
-from pydantic import Field, HttpUrl, NonNegativeInt, PositiveInt, field_serializer, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_serializer, field_validator
+lazy from pydantic import NonNegativeInt, PositiveInt
 
 from berries.game import levels
-from berries.game.duration import Duration
-from berries.game.localizer import LocalizedDialogs, select_translation
-from berries.game.mod_scan import ScannedMod
-from berries.gamebanana import GameBananaCredit, GameBananaSubmission
-from berries.models import FrozenModel
 from pist import map_names
-from pist.entity_stats import MapEntityStats
 from pist.save_progress import is_recorded
-from pist.saves import MapStats, SaveProgress
-from pist.types import CellValue
+lazy from berries.game.duration import Duration
+lazy from berries.game.localizer import LocalizedDialogs
+lazy from berries.game.mods.scanner import ModSnapshot
+lazy from berries.gamebanana import GameBananaCredit, GameBananaSubmission
+lazy from pist.entity_stats import MapEntityStats
+lazy from pist.saves import MapStats, SaveProgress
+lazy from pist.types import CellValue
 
 MAX_RECORD_TICKS = 2**63 - 1
 
@@ -89,7 +91,34 @@ def map_record_progress(
     return MapRecordProgress.IN_PROGRESS if is_in_progress else MapRecordProgress.RAN_BEFORE
 
 
-class MapRecord(FrozenModel):
+@dataclass(frozen=True)
+class RecordMap:
+    """Map identifiers available when comparing a scan with a stored record."""
+
+    mod_metadata_name: str | None
+    map_file: str | None
+    sid: str | None
+    side: levels.LevelSide | None
+    map_name: str
+
+    def matches(self, other: RecordMap) -> bool:
+        """Prefer concrete files. Never accept a label over a conflicting SID or side."""
+        if not self.mod_metadata_name or self.mod_metadata_name != other.mod_metadata_name:
+            return False
+        if self.map_file and other.map_file:
+            return self.map_file == other.map_file
+        known_sides = self.side is not None and other.side is not None
+        if known_sides and self.side != other.side:
+            return False
+        if self.sid and other.sid:
+            if self.sid != other.sid:
+                return False
+            if known_sides:
+                return True
+        return bool(self.map_name.strip()) and self.map_name == other.map_name
+
+
+class MapRecord(BaseModel, frozen=True, extra='forbid'):
     """One locally maintained map record, optionally synchronized to Smart Sheet."""
 
     created_at: datetime
@@ -160,13 +189,13 @@ class MapRecord(FrozenModel):
             _ = HttpUrl(value)
         return value
 
+    @property
+    def map_identity(self) -> RecordMap:
+        return RecordMap(self.mod_metadata_name, self.map_file, self.sid, self.side, self.map_name)
+
     def with_saved_fields(self, saved: MapRecord) -> Self:
         """Reuse human-entered values while retaining freshly read map and save data."""
-        if self.mod_metadata_name != saved.mod_metadata_name or (
-            self.map_file != saved.map_file
-            if self.map_file is not None and saved.map_file is not None
-            else self.map_name != saved.map_name
-        ):
+        if not self.map_identity.matches(saved.map_identity):
             raise ValueError('Cannot merge records for different Mods or maps.')
 
         return self.model_copy(
@@ -200,7 +229,7 @@ def create_map_record(
     level: levels.Level,
     side: levels.LevelSide,
     *,
-    mod: ScannedMod | None,
+    mod: ModSnapshot | None,
     save_slot: SaveProgress,
     gamebanana: GameBananaSubmission | None = None,
     authors: tuple[str, ...] = (),
@@ -217,13 +246,10 @@ def create_map_record(
     recorded_stats = stats if stats is not None and is_recorded(stats) else None
     elapsed = recorded_stats.time_played if recorded_stats is not None else None
     current_dialogs = {} if dialogs is None else dialogs
-    names = map_names.localized_names(level, side, current_dialogs)
-    fallback_name = map_names.fallback_name(level, side)
-    map_name = select_translation(names, lang) or fallback_name
-    english_name = names.get('en') or fallback_name
+    map_name = map_names.display_name(level, side, current_dialogs, lang)
     record = MapRecord(
         created_at=now or datetime.now(tz=UTC),
-        mod_metadata_name=mod.metadata_name,
+        mod_metadata_name=mod.primary.name,
         mod_name=gamebanana.name if gamebanana is not None else None,
         mod_url=gamebanana.page_url if gamebanana is not None else None,
         mod_updated_at=gamebanana.latest_update_added_time.astimezone().date()
@@ -231,7 +257,7 @@ def create_map_record(
         else None,
         credits=gamebanana.credits if gamebanana is not None else (),
         map_name=map_name,
-        map_english_name=english_name if english_name != map_name else None,
+        map_english_name=map_names.english_name(level, side, current_dialogs, lang),
         map_file=map_info.file_path.as_posix(),
         sid=level.sid,
         side=side,
@@ -241,7 +267,6 @@ def create_map_record(
         deaths=recorded_stats.deaths if recorded_stats is not None else None,
         completed=recorded_stats.completed if recorded_stats is not None else None,
     )
-    data = record.model_dump()
-    if statistics is not None:
-        data.update(statistics)
-    return MapRecord.model_validate(data)
+    if not statistics:
+        return record
+    return MapRecord.model_validate({**record.model_dump(), **statistics})

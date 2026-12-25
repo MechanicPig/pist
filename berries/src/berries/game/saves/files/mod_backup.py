@@ -1,9 +1,9 @@
 """Everest's standalone Mod snapshot, not a generic file-backup facility."""
 
-from typing import Self
+lazy from typing import Self
 
-from berries.game.saves.conflicts import CampaignConflictResolver, LevelConflictResolver
 from berries.game.saves.mod_save_data import ModSaveData
+lazy from berries.game.saves.conflicts import CampaignConflictResolver, LevelConflictResolver
 
 from .xml_file import XmlFile
 

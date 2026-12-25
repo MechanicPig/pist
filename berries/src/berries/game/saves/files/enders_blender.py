@@ -1,14 +1,14 @@
 """Ender's Blender's complete declared save fields as editable domain data."""
 
-from collections.abc import Mapping
-from typing import ClassVar, Self
+lazy from collections.abc import Mapping, Set as AbstractSet
+lazy from typing import ClassVar, Self
 
-from yaml.nodes import MappingNode, Node
+from yaml.nodes import MappingNode
+lazy from yaml.nodes import Node
 
 from berries.game.saves import rooms
 from berries.game.saves.codecs import values as values_codec
-from berries.game.saves.codecs.yaml import enders_blender as blender_codec
-from berries.game.saves.codecs.yaml import nodes as yaml_nodes
+from berries.game.saves.codecs.yaml import enders_blender as blender_codec, nodes as yaml_nodes
 from berries.game.saves.errors import BadProgressSave, UnsupportedProgressError
 
 from .save import ModSave
@@ -29,7 +29,7 @@ def _nested_values(node: Node) -> dict[str, dict[str, str]]:
 class EndersBlenderSave(YamlFile, ModSave):
     """First-clear and last-saved records, not a first-clear-only reader."""
 
-    mod_name: ClassVar[str] = 'EndersBlender'
+    module_name: ClassVar[str] = 'EndersBlender'
     fields = frozenset(
         {f'{prefix}_{suffix}' for prefix in _PREFIXES for suffix in blender_codec.FIELDS.values()}
         | {_NAMES, _COLORS}
@@ -93,7 +93,7 @@ class EndersBlenderSave(YamlFile, ModSave):
         self._present = frozenset(entries)
         self._order = tuple(entries)
 
-    def validate_transfer(self, keys: set[str]) -> None:
+    def validate_transfer(self, keys: AbstractSet[str]) -> None:
         """Reject transfers whose affected values retain unsupported YAML tags."""
         for path in self._tags:
             if not path or (path[0][1] in self.fields and (len(path) == 1 or path[1][1] in keys)):

@@ -1,24 +1,26 @@
 """Read a single checked inventory by manifest entry, including disabled candidates."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Literal
+lazy from collections.abc import Iterable, Iterator
+lazy from typing import Literal
 
-from berries.game.everest import DEFAULT_VERSION, Dependency, Version
+import nographs as nog
 
-from .constraints import ModConflict
-from .dependencies import reachable, removal_impact
-from .diagnostics import BlockedDep, CyclicDep, ModIssue
-from .graph import DepGraph
-from .inventory import Provider
-from .local import is_mod_dependency
-from .plans import ModCheck
-from .requirements import EffectiveDep, iter_effective_deps, satisfies
+from berries.game.mods import dependencies as deps
+from berries.game.mods.dependencies.graph import reachable
+from berries.game.mods.dependencies.requirements import iter_unique_deps, satisfies
+from berries.game.mods.manifest import DEFAULT_VERSION
+lazy from berries.game.mods.inventory import Provider
+lazy from berries.game.mods.manifest import ModuleSpec
+lazy from berries.game.version import Version
+
+lazy from .plans import ModCheck
 
 type ModScope = Literal['installed', 'enabled', 'loaded']
 type DepState = Literal['satisfied', 'assumed', 'missing', 'disabled', 'version', 'blocked']
+type _DepTraversal = nog.TraversalDepthFirstFlex[deps.DirectDepIssue | deps.BlockedDep, int, None]
 
 
 @dataclass(frozen=True)
@@ -28,7 +30,7 @@ class ModuleState:
     provider: Provider
     enabled: bool
     loaded: bool
-    issues: tuple[ModIssue, ...]
+    issues: tuple[deps.ModIssue, ...]
 
     @property
     def name(self) -> str:
@@ -44,7 +46,7 @@ class DepStatus:
     """One declared requirement, with its original spelling and actual binding."""
 
     source: Provider
-    dependency: Dependency
+    spec: ModuleSpec
     name: str
     optional: bool
     state: DepState
@@ -62,23 +64,21 @@ class DepStatus:
 
 def _status(
     source: Provider,
-    declaration: EffectiveDep,
-    graph: DepGraph,
+    dep: deps.Dependency,
     check: ModCheck,
-    versions: Mapping[str, Version],
 ) -> DepStatus:
     state: DepState
-    dep, name, optional = declaration.dependency, declaration.name, declaration.optional
-    if declaration.builtin:
-        version = versions.get(name)
+    name = dep.name
+    if dep.is_builtin:
+        version = check.builtin_versions.version_for(name)
         if version is None:
             state = 'assumed'
-        elif declaration.accepts(version):
+        elif dep.accepts(version):
             state = 'satisfied'
         else:
             state = 'version'
-        return DepStatus(source, dep, name, optional, state, (), (), None, version)
-    providers = graph.providers(name)
+        return DepStatus(source, dep.spec, name, dep.optional, state, (), (), None, version)
+    providers = check.graph.providers(name)
     compatible = tuple(p for p in providers if satisfies(p.metadata, dep))
     selected = check.loading.providers.get(name)
     if selected is not None:
@@ -91,30 +91,26 @@ def _status(
         state = 'blocked'
     else:
         state = 'disabled'
-    return DepStatus(source, dep, name, optional, state, providers, compatible, selected, None)
+    return DepStatus(
+        source, dep.spec, name, dep.optional, state, providers, compatible, selected, None
+    )
 
 
 class ModView:
     """Reusable declaration and health indexes over one static loading result."""
 
-    def __init__(self, graph: DepGraph, check: ModCheck, versions: Mapping[str, Version]) -> None:
-        self.graph = graph
+    def __init__(self, check: ModCheck) -> None:
         self.check = check
-        direct: defaultdict[Provider, list[ModIssue]] = defaultdict(list)
+        direct: defaultdict[Provider, list[deps.ModIssue]] = defaultdict(list)
         self._blocked: dict[Provider, set[Provider]] = {}
         for issue in check.issues:
             direct[issue.source].append(issue)
-            if isinstance(issue, (BlockedDep, CyclicDep)):
-                self._blocked.setdefault(issue.source, set()).update(
-                    p
-                    for p in issue.providers
-                    if p.filename in check.selection.enabled_set
-                    and satisfies(p.metadata, issue.dependency)
-                )
+            if isinstance(issue, (deps.BlockedDep, deps.CyclicDep)):
+                self._blocked.setdefault(issue.source, set()).update(issue.blockers)
         states: dict[Provider, ModuleState] = {}
         dependencies: dict[Provider, tuple[DepStatus, ...]] = {}
         reverse: defaultdict[Provider, list[DepStatus]] = defaultdict(list)
-        for mod in graph.mods.values():
+        for mod in self.graph.mods.values():
             for provider in mod.iter_providers():
                 states[provider] = ModuleState(
                     provider,
@@ -123,10 +119,7 @@ class ModView:
                     tuple(direct.get(provider, ())),
                 )
                 metadata = provider.metadata
-                entries = tuple(
-                    _status(provider, dep, graph, check, versions)
-                    for dep in iter_effective_deps(metadata)
-                )
+                entries = tuple(_status(provider, dep, check) for dep in iter_unique_deps(metadata))
                 dependencies[provider] = entries
                 for entry in entries:
                     for candidate in entry.compatible:
@@ -136,20 +129,23 @@ class ModView:
         self._reverse = reverse
         self.modules = tuple(states.values())
 
+    @property
+    def graph(self) -> deps.DepGraph:
+        return self.check.graph
+
     @cached_property
-    def duplicates(self) -> Mapping[str, tuple[Provider, ...]]:
+    def duplicates(self) -> frozendict[str, tuple[Provider, ...]]:
+        return self.graph.duplicates
+
+    @cached_property
+    def missing(self) -> frozendict[str, tuple[DepStatus, ...]]:
         return frozendict(
-            (n, ps)  # pyright: ignore[reportCallIssue]
-            for n, ps in self.graph.by_name.items()
-            if len(ps) > 1
+            (name, tuple(items))  # pyright: ignore[reportCallIssue]
+            for name, items in self.gaps(missing_only=True).items()
         )
 
-    @cached_property
-    def missing(self) -> Mapping[str, tuple[DepStatus, ...]]:
-        return self.gaps(missing_only=True)
-
     @property
-    def issues(self) -> tuple[ModIssue, ...]:
+    def issues(self) -> tuple[deps.ModIssue, ...]:
         return self.check.issues
 
     def providers(self, name: str) -> tuple[Provider, ...]:
@@ -159,7 +155,7 @@ class ModView:
         return self._states[provider]
 
     def dependencies(self, provider: Provider) -> tuple[DepStatus, ...]:
-        """Direct declarations, including optional and engine requirements."""
+        """Distinct direct requirements, including optional and engine dependencies."""
         return self._dependencies[provider]
 
     def _in_scope(self, p: Provider, scope: ModScope) -> bool:
@@ -198,12 +194,54 @@ class ModView:
             if self._in_scope(p, scope) and not any(self._iter_dependents(p, scope=scope))
         ]
 
-    def issues_for(self, provider: Provider, *, recursive: bool = False) -> tuple[ModIssue, ...]:
+    def issues_for(self, provider: Provider, *, recursive: bool = False) -> list[deps.ModIssue]:
         """Follow blocked requirements to their causes, preserving check order."""
         if not recursive or provider not in self._blocked:
-            return self[provider].issues
+            return list(self[provider].issues)
         sources = reachable(self._blocked, [provider])
-        return tuple(i for i in self.issues if i.source in sources)
+        return [i for i in self.issues if i.source in sources]
+
+    def _iter_downstream(
+        self, issue: deps.DepIssue
+    ) -> Iterator[deps.DirectDepIssue | deps.BlockedDep]:
+        if isinstance(issue, deps.BlockedDep):
+            # DFS pushes successors onto a stack. Preserve scan and declaration order.
+            for provider in reversed(issue.blockers):
+                for child in reversed(self[provider].issues):
+                    if isinstance(child, deps.DepIssue):
+                        yield child
+
+    def _trace(
+        self, issue: deps.DirectDepIssue | deps.BlockedDep, mode: nog.DFSMode
+    ) -> _DepTraversal:
+        # Shared paths meet at the same issue object. Equal declarations in a
+        # manifest are still separate occurrences and must not collapse.
+        traversal: _DepTraversal = nog.TraversalDepthFirstFlex(
+            id, nog.GearDefault(), lambda item, _: self._iter_downstream(item)
+        )
+        return traversal.start_from(
+            issue,
+            mode=mode,
+            report=nog.DFSEvent.ENTERING,
+            compute_trace=mode == nog.DFSMode.ALL_PATHS,
+        )
+
+    def iter_root_causes(
+        self, issue: deps.DirectDepIssue | deps.BlockedDep
+    ) -> Iterator[deps.DirectDepIssue]:
+        """Yield each reachable direct failure once, stopping at cycle diagnostics."""
+        for item in self._trace(issue, nog.DFSMode.DFS_TREE):
+            if not isinstance(item, deps.BlockedDep):
+                yield item
+
+    def iter_dep_chains(
+        self, issue: deps.DirectDepIssue | deps.BlockedDep
+    ) -> Iterator[deps.DepChain]:
+        """Yield every path to a direct failure, including paths to shared causes."""
+        traversal = self._trace(issue, nog.DFSMode.ALL_PATHS)
+        for item in traversal:
+            if not isinstance(item, deps.BlockedDep):
+                yield deps.DepChain(tuple(step.source for step in traversal.trace), item)
 
     def gaps(
         self,
@@ -211,45 +249,47 @@ class ModView:
         scope: ModScope = 'installed',
         include_optional: bool = False,
         missing_only: bool = False,
-    ) -> Mapping[str, tuple[DepStatus, ...]]:
+    ) -> dict[str, list[DepStatus]]:
         """Group unavailable local requirements. Disabled but compatible files need no download."""
-        groups: defaultdict[str, list[DepStatus]] = defaultdict(list)
+        groups: dict[str, list[DepStatus]] = {}
         for p, entries in self._dependencies.items():
             if not self._in_scope(p, scope):
                 continue
             for d in entries:
-                if (d.optional and not include_optional) or not is_mod_dependency(d.name):
+                if (d.optional and not include_optional) or not deps.is_mod_dependency(d.name):
                     continue
                 if not d.providers or (not missing_only and not d.compatible):
-                    groups[d.name].append(d)
-        return frozendict(
-            (name, tuple(items))  # pyright: ignore[reportCallIssue]
-            for name, items in groups.items()
-        )
+                    groups.setdefault(d.name, []).append(d)
+        return groups
 
-    def conflicts(self, rules: Iterable[ModConflict]) -> list[ModConflict]:
+    def conflicts(self, rules: Iterable[deps.ModConflictRule]) -> list[deps.ModConflictRule]:
         """Match rules for display without changing loading diagnoses or selecting an action."""
         return [
             rule for rule in rules if rule.matches(self.graph, self.check.selection.enabled_set)
         ]
 
     def orphans(
-        self, removing: Iterable[str], *, scope: Literal['installed', 'enabled'] = 'installed'
-    ) -> Mapping[str, tuple[DepStatus, ...]]:
-        """Preview orphan files and their original incoming requirements after removing filenames."""
+        self, removing: str | Iterable[str], *, enable_only: bool = False
+    ) -> dict[str, list[DepStatus]]:
+        """Preview orphans and their consumers among all installed files or only enabled ones."""
         targets = {removing} if isinstance(removing, str) else set(removing)
         if unknown := targets - self.graph.mods.keys():
             raise ValueError(f'Unknown Mod files: {sorted(unknown)}')
-        files = self.graph.mods.keys() if scope == 'installed' else self.check.selection.enabled_set
-        impact = removal_impact(self.graph, targets & files, files)
-        return frozendict(
-            (  # pyright: ignore[reportCallIssue]
-                name,
-                tuple(
-                    dep
-                    for provider in self.graph.mods[name].iter_providers()
-                    for dep in self._iter_dependents(provider, scope=scope)
-                ),
-            )
-            for name in impact.orphaned
-        )
+        files = self.check.selection.enabled_set if enable_only else self.graph.mods.keys()
+        impact = deps.removal_impact(self.graph, targets & files, files)
+        return self.orphan_reasons(impact)
+
+    def orphan_reasons(self, impact: deps.DepImpact) -> dict[str, list[DepStatus]]:
+        """Look up an existing impact's requirements in the pre-change view."""
+        reasons: dict[str, list[DepStatus]] = {}
+        for name, consumers in impact.orphan_consumers.items():
+            sources = set(consumers)
+            if name not in self.graph.mods or not sources <= self.graph.mods.keys():
+                raise ValueError('Orphan reasons require the inventory before removal.')
+            reasons[name] = [
+                dep
+                for provider in self.graph.mods[name].iter_providers()
+                for dep in self._iter_dependents(provider, scope='installed')
+                if dep.source.filename in sources
+            ]
+        return reasons

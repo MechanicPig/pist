@@ -3,9 +3,10 @@
 import asyncio
 import secrets
 import webbrowser
-from collections.abc import Iterable
 from importlib.resources import files
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 from aiohttp import web
 

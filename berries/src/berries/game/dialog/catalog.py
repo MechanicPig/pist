@@ -1,10 +1,12 @@
 """Lazy multilingual Dialog views and eager merging of editable data."""
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Mapping
+from contextlib import nullcontext
 from functools import cached_property
-from pathlib import PurePath
-from typing import Self
+lazy from collections.abc import Callable, Collection, Iterable, Iterator
+lazy from contextlib import AbstractContextManager
+lazy from pathlib import PurePath
+lazy from typing import Self
 
 from collex import CaseFoldDict, FrozenCaseFoldDict
 
@@ -18,7 +20,8 @@ from .loader import (
     read_definitions,
     resolve_all,
 )
-from .types import Dialog, DialogDefinitions, DialogEntries, FrozenDialog
+from .types import FrozenDialog
+lazy from .types import Dialog, DialogDefinitions, DialogEntries
 
 type _OpenFiles = Callable[[], AbstractContextManager[Iterable[fs.ReadableFile]]]
 
@@ -38,7 +41,7 @@ class _Source:
         self.raw = raw if raw is not None else {}
         self.files: dict[str, list[PurePath | fs.CompositePath]] | None = None
 
-    def languages(self) -> Iterable[str]:
+    def languages(self) -> Collection[str]:
         if self.open_files is None:
             return self.raw
         if self.files is None:
@@ -46,7 +49,7 @@ class _Source:
         assert self.files is not None
         return self.files
 
-    def load(self, wanted: set[str] | None) -> None:
+    def load(self, wanted: Collection[str] | None) -> None:
         # An empty selection discovers names only. None requests every language.
         if self.open_files is None:
             return
@@ -144,7 +147,7 @@ class Catalog(Mapping[str, FrozenDialog]):
             self.preload((lang,))
         return self._cache[lang]
 
-    def preload(self, languages: Collection[str] | None = None) -> None:
+    def preload(self, languages: Iterable[str] | None = None) -> None:
         """Load requested languages together once per source, ignoring absent ones."""
         wanted = None
         if languages is not None:

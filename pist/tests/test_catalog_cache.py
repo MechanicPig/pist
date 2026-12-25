@@ -1,13 +1,14 @@
-from pathlib import Path
+lazy from pathlib import Path
 
 import pytest
 
 from berries.game.collab import JournalRefs
 from berries.game.content import ContentPath
-from berries.game.maps import Map, ModMap
+from berries.game.maps import ModMap
 from berries.game.mods import LocalMod
 from pist import catalog_fingerprint
 from pist.catalog_cache import CatalogCache
+lazy from berries.game.maps import Map
 
 
 def test_catalog_cache_caches_collab_journal_icons(tmp_path: Path) -> None:

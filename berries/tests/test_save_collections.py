@@ -8,9 +8,9 @@ from collex import KeyedDict
 
 from berries.game.duration import Duration
 from berries.game.levels import LevelSide
-from berries.game.saves.progress import Session
 from berries.game.saves.rooms import RoomStats, room_key
 from test_support.save_docs import parsed_session
+lazy from berries.game.saves.progress import Session
 
 
 def test_room_protocol_keys_are_not_decoded() -> None:

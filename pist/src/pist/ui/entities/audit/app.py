@@ -4,34 +4,28 @@ import asyncio
 import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Mapping
 from dataclasses import replace
-from pathlib import Path
 from types import MappingProxyType
-from typing import ClassVar
+lazy from collections.abc import Collection, Iterable, Mapping
+lazy from pathlib import Path
+lazy from typing import ClassVar
 
 from rich.text import Text
 from textual import on, work
-from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Footer, Header, Input, OptionList, Select, Static
 from textual.widgets.option_list import Option, OptionDoesNotExist
+lazy from textual.app import ComposeResult
 
-from berries.entities.rules import (
-    EntityRule,
-    EntityRuleLayer,
-    EntityRules,
-)
+from berries.entities.rules import EntityRules
 from berries.game.content import ContentPath
 from berries.map_preview import MapPreview
 from pist.entities import audit as backend
 from pist.entities.audit import kind_changes
 from pist.entities.audit.inference import rule_candidates_for_detail
-from pist.entities.audit.models import RuleGenerationResult
 from pist.entities.config import EntityConfigStore
 from pist.entities.maintenance import EntityRuleLibrary
 from pist.save_progress import MapProgress, SaveProgressIndex
-from pist.saves import SaveProgressReader
 from pist.ui.entities.kinds import kind_button_label
 from pist.ui.entities.occurrences import (
     OccurrenceScreen,
@@ -39,14 +33,15 @@ from pist.ui.entities.occurrences import (
     occurrence_preview_entities,
 )
 from pist.ui.tui import RefreshableCssApp
+lazy from berries.entities.rules import EntityRule, EntityRuleLayer
+lazy from pist.entities.audit.models import RuleGenerationResult
+lazy from pist.saves import SaveProgressReader
 
-from .classification import ClassificationGroup, classification_groups
-from .kind_dialogs import (
-    AuditSelect,
-    KindEdit,
-    KindPickerScreen,
-)
+from .classification import classification_groups
+from .kind_dialogs import AuditSelect, KindPickerScreen
 from .rules_refresh import AuditRulesRefreshScreen, IncompleteAuditReviewScreen, audit_layer_diff
+lazy from .classification import ClassificationGroup
+lazy from .kind_dialogs import KindEdit
 
 ENTITY_FILTER_ID = 'audit-entity-filter'
 ENTITY_LIST_ID = 'audit-entity-list'
@@ -75,14 +70,14 @@ VIEW_OCCURRENCES_ID = 'audit-view-occurrences'
 VIEW_GROUP_OCCURRENCES_ID = 'audit-view-group-occurrences'
 REFRESH_AUDIT_RULES_ID = 'audit-refresh-audit-rules'
 
-ENTITY_STATUS_LABELS: Mapping[backend.EntityAuditStatus, str] = MappingProxyType(
+ENTITY_STATUS_LABELS = MappingProxyType(
     {
         backend.EntityAuditStatus.UNKNOWN: '未审查',
         backend.EntityAuditStatus.ENTITY_CANDIDATE: '实体候选',
         backend.EntityAuditStatus.IGNORED: '已排除',
     }
 )
-ATTR_STATUS_LABELS: Mapping[backend.AttrAuditStatus, str] = MappingProxyType(
+ATTR_STATUS_LABELS = MappingProxyType(
     {
         backend.AttrAuditStatus.UNKNOWN: '未审查',
         backend.AttrAuditStatus.AFFECTS_KIND: '影响分类',
@@ -92,7 +87,7 @@ ATTR_STATUS_LABELS: Mapping[backend.AttrAuditStatus, str] = MappingProxyType(
         backend.AttrAuditStatus.AFFECTS_BEHAVIOR: '影响行为',
     }
 )
-OBSERVATION_QUESTION_LABELS: Mapping[backend.ObservationQuestion, str] = MappingProxyType(
+OBSERVATION_QUESTION_LABELS = MappingProxyType(
     {
         backend.ObservationQuestion.ENTITY_CLASSIFICATION: '实体分类',
         backend.ObservationQuestion.PAUSE_MENU_COUNT: '暂停菜单计数',
@@ -100,7 +95,7 @@ OBSERVATION_QUESTION_LABELS: Mapping[backend.ObservationQuestion, str] = Mapping
         backend.ObservationQuestion.TOTAL_STRAWBERRY_COUNT: '草莓总数',
     }
 )
-OBSERVATION_STATUS_LABELS: Mapping[backend.ObservationStatus, str] = MappingProxyType(
+OBSERVATION_STATUS_LABELS = MappingProxyType(
     {
         backend.ObservationStatus.UNKNOWN: '未确认',
         backend.ObservationStatus.CONFIRMED: '已确认',
@@ -108,7 +103,7 @@ OBSERVATION_STATUS_LABELS: Mapping[backend.ObservationStatus, str] = MappingProx
         backend.ObservationStatus.CONFLICT: '有冲突',
     }
 )
-ENTITY_STATUS_STYLES: Mapping[backend.EntityAuditStatus, str] = MappingProxyType(
+ENTITY_STATUS_STYLES = MappingProxyType(
     {
         backend.EntityAuditStatus.UNKNOWN: 'yellow',
         backend.EntityAuditStatus.IGNORED: 'dim',
@@ -1071,7 +1066,7 @@ class EntityAuditApp(RefreshableCssApp[None]):
 
     @staticmethod
     def _detail(
-        detail: backend.EntityAuditDetail, candidates: tuple[backend.RuleCandidate, ...]
+        detail: backend.EntityAuditDetail, candidates: Collection[backend.RuleCandidate]
     ) -> Text:
         text = Text()
         text.append(f'{detail.entity_name}\n', style='bold cyan')
@@ -1139,7 +1134,7 @@ def _attr_status_options() -> tuple[tuple[str, str], ...]:
 
 
 def _attr_options(
-    attr_summaries: tuple[backend.AttrAuditSummary, ...],
+    attr_summaries: Iterable[backend.AttrAuditSummary],
 ) -> tuple[tuple[str, str], ...]:
     return tuple(
         (
@@ -1167,7 +1162,7 @@ def _observation_status_options() -> tuple[tuple[str, str], ...]:
 
 
 def _classification_group_options(
-    groups: tuple[ClassificationGroup, ...], rules: EntityRules
+    groups: Iterable[ClassificationGroup], rules: EntityRules
 ) -> tuple[tuple[Text, str], ...]:
     return tuple(
         (

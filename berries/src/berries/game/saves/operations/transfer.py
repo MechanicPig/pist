@@ -1,33 +1,34 @@
 """Preflighted in-memory copying, moving and merging of save progress."""
 
-from collections.abc import Iterable, Mapping
 from copy import copy, deepcopy
-from typing import Literal
+lazy from collections.abc import Collection, Iterable, Mapping, Set as AbstractSet
+lazy from typing import Literal
 
 from berries.game.duration import Duration
-from berries.game.levels import LevelSide, MapKey
+from berries.game.levels import LevelSide
 from berries.game.saves.codecs import values as values_codec
 from berries.game.saves.errors import (
     BadProgressSave,
     ProgressConflictError,
     UnsupportedProgressError,
 )
-from berries.game.saves.files.collab_utils2 import CollabUtils2Save
-from berries.game.saves.files.communal_helper import CommunalHelperSave
-from berries.game.saves.files.enders_blender import EndersBlenderSave
-from berries.game.saves.files.main import MainSave
 from berries.game.saves.progress.campaign import CampaignProgress
 from berries.game.saves.progress.level import LevelProgress, campaign_name
-from berries.game.saves.progress.map import MapProgress, PersonalBests
-from berries.game.saves.progress.views import AnyCampaignProgress
+from berries.game.saves.progress.map import PersonalBests
 from berries.game.saves.rooms import room_key
 from berries.game.vanilla import VANILLA_SIDS
+lazy from berries.game.levels import MapKey
+lazy from berries.game.saves.files.collab_utils2 import CollabUtils2Save
+lazy from berries.game.saves.files.communal_helper import CommunalHelperSave
+lazy from berries.game.saves.files.enders_blender import EndersBlenderSave
+lazy from berries.game.saves.files.main import MainSave
+lazy from berries.game.saves.progress.map import MapProgress
+lazy from berries.game.saves.progress.views import AnyCampaignProgress
 
-from . import blender as blender_transfer
-from . import edit, poem, preparation, sessions, summit_gems
-from .edit import GoldenberryIDs
-from .poem import PoemID, PoemIDs
-from .summit_gems import CustomSummitGemIDs
+from . import blender as blender_transfer, edit, poem, preparation, sessions, summit_gems
+lazy from .edit import GoldenberryIDs
+lazy from .poem import PoemID, PoemIDs
+lazy from .summit_gems import CustomSummitGemIDs
 
 type TransferMode = Literal['overwrite', 'merge', 'exclusive']
 
@@ -69,7 +70,7 @@ def _merged_map(source: MapProgress, target: MapProgress) -> MapProgress:
 def _state_ids(
     campaign: AnyCampaignProgress,
     levels: Iterable[LevelProgress],
-    sides: tuple[LevelSide, ...],
+    sides: Collection[LevelSide],
     *,
     poem: bool,
 ) -> set[int]:
@@ -96,14 +97,14 @@ def _state_ids(
     return result
 
 
-def _keys(levels: Iterable[LevelProgress], sides: Iterable[LevelSide]) -> set[MapKey]:
+def _keys(levels: Iterable[LevelProgress], sides: Collection[LevelSide]) -> set[MapKey]:
     return {(level.sid, side) for level in levels for side in sides}
 
 
 def _poems(
     source: AnyCampaignProgress,
     target: CampaignProgress,
-    ids: set[str],
+    ids: AbstractSet[str],
     mode: TransferMode,
 ) -> None:
     for value in source.poem:
@@ -332,7 +333,7 @@ def transfer(
         blender_transfer.apply(source_blender, target_blender, blender, remove_source=remove_source)
 
 
-def _validate_protocol_keys(source: MainSave, target: MainSave, keys: set[str]) -> None:
+def _validate_protocol_keys(source: MainSave, target: MainSave, keys: AbstractSet[str]) -> None:
     identities: dict[str, MapKey] = {}
     for save in (source, target):
         for campaign in (

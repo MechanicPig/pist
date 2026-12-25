@@ -2,10 +2,9 @@
 
 from enum import IntEnum, StrEnum
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import AliasChoices, BaseModel, Field, TypeAdapter
 
-from berries.models import ExternalModel, FrozenModel
-from berries.pydantic_types import JsonObject
+lazy from berries.pydantic_types import JsonObject
 
 MAX_PAGE_SIZE = 100
 MILLISECONDS_PER_SECOND = 1000
@@ -25,7 +24,7 @@ class FieldType(IntEnum):
     FORMULA = 19
 
 
-class TencentApiResp(ExternalModel):
+class TencentApiResp(BaseModel):
     """Common OpenAPI response envelope."""
 
     ret: int
@@ -43,18 +42,18 @@ class SmartSheetOperation(StrEnum):
     UPDATE_RECORDS = 'updateRecords'
 
 
-class SmartSheetOperationOptions(FrozenModel):
+class SmartSheetOperationOptions(BaseModel, frozen=True, extra='forbid'):
     """Validated parameters serializable beneath one dynamic API operation key."""
 
 
-class PageOptions(SmartSheetOperationOptions):
+class PageOptions(SmartSheetOperationOptions, frozen=True):
     """Pagination parameters for a list operation."""
 
     offset: int = Field(ge=0)
     limit: int = Field(ge=1, le=MAX_PAGE_SIZE)
 
 
-class RecordReadOptions(PageOptions):
+class RecordReadOptions(PageOptions, frozen=True):
     """Record-request ID filter; schema-only empty selections are handled by the client."""
 
     record_ids: tuple[str, ...] | None = Field(
@@ -64,10 +63,8 @@ class RecordReadOptions(PageOptions):
     )
 
 
-class RecordWrite(FrozenModel):
+class RecordWrite(BaseModel, frozen=True, extra='forbid', validate_by_name=True):
     """One record create or update payload."""
-
-    model_config = ConfigDict(populate_by_name=True)
 
     values: JsonObject
     record_id: str | None = Field(
@@ -75,13 +72,13 @@ class RecordWrite(FrozenModel):
     )
 
 
-class RecordWriteOptions(SmartSheetOperationOptions):
+class RecordWriteOptions(SmartSheetOperationOptions, frozen=True):
     """Parameters for a record create or update operation."""
 
     records: tuple[RecordWrite, ...]
 
 
-class FileIdConversion(ExternalModel):
+class FileIdConversion(BaseModel):
     """Possible fields returned by the file-ID conversion endpoint."""
 
     file_id: str | None = Field(
@@ -90,10 +87,8 @@ class FileIdConversion(ExternalModel):
     )
 
 
-class SmartSheet(ExternalModel):
+class SmartSheet(BaseModel, extra='allow', validate_by_name=True):
     """A Smart Sheet sub-sheet."""
-
-    model_config = ConfigDict(extra='allow', populate_by_name=True)
 
     sheet_id: str = Field(validation_alias='sheetID')
     title: str = ''
@@ -101,20 +96,20 @@ class SmartSheet(ExternalModel):
     type: str | None = None
 
 
-class SmartSheetSelectOption(ExternalModel):
+class SmartSheetSelectOption(BaseModel):
     """One visible option declared by a Smart Sheet select field."""
 
     text: str
     id: str | None = None
 
 
-class SmartSheetSelect(ExternalModel):
+class SmartSheetSelect(BaseModel):
     """Options declared for one Smart Sheet single- or multi-select field."""
 
     options: list[SmartSheetSelectOption] = Field(default_factory=list)
 
 
-class SmartSheetField(ExternalModel):
+class SmartSheetField(BaseModel):
     """One Smart Sheet field, as returned by the metadata operation."""
 
     field_id: str = Field(validation_alias='fieldID')
@@ -140,29 +135,27 @@ class SmartSheetField(ExternalModel):
         return () if choices is None else tuple(choices.options)
 
 
-class FieldsResult(ExternalModel):
+class FieldsResult(BaseModel):
     """Validated result of the ``getFields`` operation."""
 
     fields: list[SmartSheetField]
     total: int | None = None
 
 
-class ViewsResult(ExternalModel):
+class ViewsResult(BaseModel):
     """Validated result of the ``getViews`` operation."""
 
     total: int | None = None
 
 
-class SmartSheetRecord(ExternalModel):
+class SmartSheetRecord(BaseModel, validate_by_name=True):
     """One Smart Sheet record returned by a read or write operation."""
-
-    model_config = ConfigDict(populate_by_name=True)
 
     record_id: str | None = Field(default=None, validation_alias='recordID')
     values: JsonObject = Field(default_factory=dict)
 
 
-class SheetTextFragment(ExternalModel):
+class SheetTextFragment(BaseModel):
     """A text or hyperlink fragment returned in a Smart Sheet cell."""
 
     text: str
@@ -172,14 +165,14 @@ class SheetTextFragment(ExternalModel):
 TEXT_FRAGMENTS_ADAPTER = TypeAdapter(tuple[SheetTextFragment, ...])
 
 
-class RecordsResult(ExternalModel):
+class RecordsResult(BaseModel):
     """Validated result of a record read or write operation."""
 
     records: list[SmartSheetRecord]
     total: int | None = None
 
 
-class GetSheetsData(ExternalModel):
+class GetSheetsData(BaseModel):
     """Data payload for the Smart Sheet metadata operation."""
 
     sheets: list[SmartSheet] = Field(default_factory=list, validation_alias='getSheet')
@@ -201,7 +194,7 @@ class InspectionReport(BaseModel):
     sheets: list[SubSheetInspection]
 
 
-class MainSheetSnapshot(FrozenModel):
+class MainSheetSnapshot(BaseModel, frozen=True, extra='forbid'):
     """Live main-table schema and complete rows, optionally restricted to requested IDs."""
 
     file_id: str

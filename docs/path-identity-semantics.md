@@ -38,28 +38,38 @@ Pist 同时处理宿主文件系统路径、ZIP 内的 Everest 虚拟资源路�
 - 目录根是原生 `Path`，保留宿主的读写和拼接语义。游戏读取入口用 `ContentPath` 校验外部虚拟路径，再与根目录拼接；不要直接拼接未经校验的外部字符串。
 - 不以 `casefold()` 推断物理路径相同；需要比较两个已存在文件时使用 `Path.samefile()`。
 
-存档槽位的独立 Mod 会话按 Everest 默认的 `<编号>-modsession-<Mod名>.celeste` 定位，debug 使用 `debug`；`SaveSlot.mod_session_paths()` 只在 Saves 目录直接发现对应文件，使用宿主 `Path.match()` 的大小写规则，返回实际文件路径和原始 Mod 名称，不对 metadata 名称做 casefold。文件组整组替换时，目标旧路径是否仍被使用按宿主 Path 相等语义判断，不能仅按原始名称字典做差集，否则 Windows 上仅大小写不同的旧文件可能被误当残留而删除。同编号目录别名的自转移通过 `Path.samefile()` 比较已存在目录后拒绝，不增加并发锁或承诺竞态安全。证据：Everest `Mod/Module/EverestModule.cs` 的 ReadSession／WriteSession 默认文件路径，以及 `Patches/SaveData.cs` 的 GetFilename debug 映射。覆盖自定义会话文件位置的 Mod 不在默认发现约定中。
+存档槽位的独立 Mod 会话按 Everest 默认的 `<编号>-modsession-<模块名>.celeste` 定位，调试槽位用 `debug` 代替编号。[模块名](domain-concepts.md#mod-与模块)取自 `Metadata.Name`。`SaveSlot.mod_session_paths()` 只在 Saves 目录直接发现对应文件，使用宿主 `Path.match()` 的大小写规则，返回原始模块名到实际文件路径的映射，保留模块名的大小写。
+
+文件组整组替换时，目标旧路径是否仍被使用按宿主 Path 相等语义判断，不能仅按原始名称字典做差集，否则 Windows 上仅大小写不同的旧文件可能被误当残留而删除。同编号目录别名的自转移通过 `Path.samefile()` 比较已存在目录后拒绝，不增加并发锁或承诺竞态安全。依据见 Everest `Mod/Module/EverestModule.cs` 的 ReadSession／WriteSession 默认文件路径，以及 `Patches/SaveData.cs` 的 GetFilename debug 映射。自定义会话文件位置的模块不在默认发现约定中。
 
 ### Everest 虚拟资源路径
 
 - Everest 将反斜杠规范为 `/`，随后以默认 `Dictionary<string, ModAsset>` 查表。
 - Berries 的 `ContentPath` 定义在 `game.content`。它继承 `PurePosixPath`，在构造前拒绝空段、`.`、`..`、绝对路径和盘符形式，避免 pathlib 静默折叠身份；不支持连续斜杠的地图读取漂移。ZIP 的虚拟定位使用 `PurePosixPath`，目录条目使用宿主 `Path`。
-- `Map` 的具体类型 `VanillaMap`、`ModMap` 分别绑定 Content 目录或 Mod 来源。`ModMap.mod` 始终为物理包 `LocalMod`，读取始终使用声明路径及其所属来源。`Campaign.uses_mod()` 和 `CampaignCatalog.mod_for()` 按 `LocalMod` 的宿主路径相等性识别包，同一虚拟路径的覆盖前后来源仍可分别查询。外部地图路径通过 `MapFilePath` 校验，不增加跨来源重定向或真实文件系统回退。
+- `Map` 的具体类型 `VanillaMap`、`ModMap` 分别绑定 Content 目录或 Mod 来源。`ModMap.mod` 始终为 Mod `LocalMod`，读取始终使用声明路径及其所属来源。`Campaign.uses_mod()` 和 `CampaignCatalog.mod_for()` 按 `LocalMod` 的宿主路径相等性识别 Mod，同一虚拟路径的覆盖前后来源仍可分别查询。外部地图路径通过 `MapFilePath` 校验，不增加跨来源重定向或真实文件系统回退。
 - 官图 `Content`、目录 Mod 和 ZIP Mod 使用同一个地图发现入口。它通过 `find_exact_child()` 匹配实际拼写为 `Maps` 的根级目录，用 `walk()` 剪枝点前缀隐藏目录，仅收集非隐藏的小写 `.bin` 文件。每个目录只计算一次相对于内容根的路径。目录枚举失败默认抛出异常；Mod 扫描器按 `MAPS` 阶段报告，回调返回后继续遍历可访问的其他目录。
 
 `ContentPath` 是 Everest 虚拟路径的受支持子集，不是完整资源表或游戏读取行为的模拟器。外部边界必须传入原始字符串检查；若调用方先构造 `PurePath`，重复分隔符或点段可能已经丢失，之后无法恢复或识别。大小写保持精确，不做 Unicode 归一化。
 
-正常从目录树创建的 ZIP（条目名相对于包根目录，分隔符单一且无空段、`.`／`..`、有根路径或盘符）不会触发这些路径规范化与读取漂移的不一致。原始名称索引同时避免反斜杠条目的平台差异；有效目录末尾的单个 `/` 正常支持。这里仅说明路径定位边界，不承诺所有游戏行为或任意 Unicode Dialog 查询都完全兼容；手工构造或异常打包得到的非规范条目按下文处理。
+正常从目录树创建的 ZIP（条目名相对于 Mod 根目录，分隔符单一且无空段、`.`／`..`、有根路径或盘符）不会触发这些路径规范化与读取漂移的不一致。原始名称索引同时避免反斜杠条目的平台差异；有效目录末尾的单个 `/` 正常支持。这里仅说明路径定位边界，不承诺所有游戏行为或任意 Unicode Dialog 查询都完全兼容；手工构造或异常打包得到的非规范条目按下文处理。
 
 #### 隐藏资源
 
-加载层与 Everest 一样静默忽略 Mod 内名称以 `.` 开头的文件和目录（包括其后代），不发提示或警告；目录 Mod 和 ZIP Mod 采用相同规则。这里指名称前缀，不是 Windows 的 Hidden 文件属性。Mod 包根目录本身即使以 `.` 开头也仍加载。通用文件系统不隐藏这些成员，过滤发生在资源加载时；地图发现从遍历中剪除隐藏目录，隐藏 Dialog 文件也不参与加载。
+加载层与 Everest 一样静默忽略 Mod 内名称以 `.` 开头的文件和目录（包括其后代），不发提示或警告；目录 Mod 和 ZIP Mod 采用相同规则。这里指名称前缀，不是 Windows 的 Hidden 文件属性。Mod 根目录本身即使以 `.` 开头也仍加载。通用文件系统不隐藏这些成员，过滤发生在资源加载时；地图发现从遍历中剪除隐藏目录，隐藏 Dialog 文件也不参与加载。
 
 已处于隐藏目录或本身为隐藏文件的 ZIP 条目，即使还带连续斜杠等不支持的形式，也静默忽略。精确的 `.`、`..` 段仍按下文单独发 info，不与 `.hidden` 名称混为一谈。证据：Everest `Everest.Content.cs` 的目录 `Crawl`（约 198 行，明确排除 Mod 根目录）与 `TryAdd`（约 558 行）。
 
 #### ZIP 原始条目索引与忽略策略
 
-独立使用 `ZipFileSystem` 时，原始名称完全相同的成员默认取 ZIP 中央目录中的最后一项，传入 `keep_last=False` 则取第一项。传入 `members=` 时，映射直接指定每条路径对应的 `ZipInfo`。
+`ZipFileSystem` 默认按原始名称匹配，完全同名的成员取 ZIP 中央目录中的最后一项。游戏内容层通过 `content.open_fs()` 和 `content.open_zip_root()` 固定以下配置。
+
+| 配置 | 默认值 | Everest 内容读取 | 作用 |
+| --- | --- | --- | --- |
+| `keep_last` | `True` | `False` | 原始名称完全相同时，分别取最后一项或第一项。 |
+| `normalize_seps` | `False` | `True` | 将成员名中的反斜杠转换为 `/`。不同拼写映射到同一路径时使用最后注册的拼写，保留该路径首次出现的位置。 |
+| `reject_drive_prefix` | `False` | `True` | 跳过以 ASCII 字母和冒号开头的成员名。 |
+
+传入 `members=` 时，映射直接指定每个别名对应的 `ZipInfo`。构造视图时按上述路径规则处理别名并保留快照。通过 `members` 或 `invalid_paths` 访问完整索引时，分别得到按首次出现顺序排列的只读成员映射和被跳过的原始名称。
 
 `ZipPath` 按所属 `ZipFileSystem` 实例及区分大小写的内部 POSIX 路径比较和哈希。同一个 ZIP 可以构建不同的成员视图，各视图中的路径分别比较。`str(path)` 返回归档内的相对路径，根路径为 `.`。`repr(path)` 同时显示所属文件系统。同一视图内，`path.relative_to(root)` 返回 `PurePosixPath`，相对于根的查询直接复用内部路径。两个不同视图的 `ZipPath` 不能互求相对路径。
 
@@ -67,7 +77,7 @@ Pist 同时处理宿主文件系统路径、ZIP 内的 Everest 虚拟资源路�
 
 `CompositePath(outer, inner)` 的 `outer` 可以是 `PurePath` 或另一个组合路径，`inner` 必须是无锚点且不含 `..` 的 `PurePath`。相对路径运算保留沿途跨过的容器边界，同一层内的结果是该层的普通路径。容器根的名称取自容器本身，`parent` 指向容器所在目录。组合路径不保存文件句柄或成员选择策略，不同视图可以产生相等的组合路径。普通目录名也可以以 `!` 结尾，因此不能从展示字符串中的 `!/` 反推边界。
 
-`filesystem.location(path)` 提取可在读取结束后使用的词法位置。原生路径保留宿主路径规则，有宿主路径的 ZIP 保留归档边界，匿名 ZIP 使用完整的内部 `PurePosixPath`。其他 `ReadablePath` 只保证提供 `name`，以该名称构造 `PurePosixPath`。Dialog 在失败时提取目录位置，文件错误再附加实际文件名。Mod 扫描器使用打开包时的路径标识来源，并在报告中保留相对包根的资源名。
+`filesystem.location(path)` 提取可在读取结束后使用的词法位置。原生路径保留宿主路径规则，有宿主路径的 ZIP 保留归档边界，匿名 ZIP 使用完整的内部 `PurePosixPath`。其他 `ReadablePath` 只保证提供 `name`，以该名称构造 `PurePosixPath`。Dialog 在失败时提取目录位置，文件错误再附加实际文件名。Mod 扫描器使用打开 Mod 时的路径标识来源，并在报告中保留相对 Mod 根目录的资源名。
 
 `ZipPath` 的 `glob()` 按路径对象的分段处理 `PureWindowsPath` 模式，字符串中的反斜杠保持为原始 ZIP 名称字符。`filesystem.find_exact_child()` 也按原始 ZIP 名匹配单个子项。`game.content.find_exact_child()` 先检查虚拟名称，含反斜杠的多段路径不能作为单个子项。
 
@@ -77,7 +87,7 @@ ZIP 条目的文件和目录不互斥：`Maps/Pack.bin` 和 `Maps/Pack.bin/A.bin
 
 首次查找已知文件时，可以直接从 `infolist()` 选出对应的 `ZipInfo`。普通 ZIP 按 `keep_last` 选择扫描方向，Everest 内容读取只记录目标虚拟路径对应的原始拼写。再次读取同一路径复用选中的成员。查找其他路径、首次查找未命中或需要目录枚举时，按需建立并复用完整索引。成员路径诊断仍基于完整索引。
 
-`ContentZipFile` 负责 Everest 的成员名选择和路径诊断，可通过 `member_index.entries[virtual_path]` 取得选中的 `ZipInfo`。继承的 `getinfo()` 采用标准库名称查询语义。`content.open_root()` 为目录返回 `Path`，为 ZIP 返回 `ZipPath`，并在上下文结束时关闭自己打开的归档。`content.open_zip_root(archive)` 借用调用方打开的 `ContentZipFile`。通过 `root.fs.archive` 可访问共享归档，`archive.member_index.invalid_paths` 保存原始路径问题。通用 `ZipFileSystem` 在需要目录查询时建立排序成员表，`walk()` 才为目标子树缓存直接子项，其他目录以及单文件读取无需建树。Pist 的 `catalog_fingerprint` 从本地 `Path.stat()` 或 `ZipInfo` 选取元数据，负责生成缓存签名及管理其版本。
+`content.open_root()` 为目录返回 `Path`，为 ZIP 返回 `ZipPath`，并在上下文结束时关闭自己打开的归档。`content.open_zip_root(archive)` 借用调用方打开的标准库 `ZipFile`。通过 `root.fs.archive` 可访问共享归档，`root.fs.members[virtual_path]` 给出当前视图选中的 `ZipInfo`，`root.fs.invalid_paths` 保留路径诊断所需的原始拼写。`ZipFileSystem` 在需要目录查询时建立排序成员表，`walk()` 才为目标子树缓存直接子项，其他目录以及单文件读取无需建树。Pist 的 `catalog_fingerprint` 从本地 `Path.stat()` 或 `ZipInfo` 选取元数据，负责生成缓存签名及管理其版本。
 
 | 原始条目路径 | Pist 处理 | 级别 |
 | --- | --- | --- |
@@ -97,7 +107,7 @@ ZIP 条目的文件和目录不互斥：`Maps/Pack.bin` 和 `Maps/Pack.bin/A.bin
 
 为了只测原始索引的代价，前后使用同一份最终代码、相同的路径忽略与文件／目录共存规则。基线临时恢复旧式“由 ZipInfo.filename 建立文件／目录集合、用标准库 getinfo 按名称读取”，不建立原始名称映射；实验组使用新的原始索引。不是用整份历史 commit 与新代码混比。索引计时仅包围每个 ZIP 的惰性索引构建；不启用 profiler，避免将插桩开销计入结论。
 
-样本包含 275 个 ZIP、258,753 个条目；112 个已启用包、172 个 Mod 地图文件，整合出 10 个可见地图集与 10 个隐藏地图集。前后各预热一轮，再按 ABBA 顺序交错测量，各 6 轮、每轮独立 Python 进程。操作系统文件缓存已经预热，不能称为冷磁盘启动。每轮 Mods 顶层文件时间／大小摘要与 Catalog 身份摘要均一致。
+样本包含 275 个 ZIP、258,753 个条目；112 个已启用的 Mod、172 个 Mod 地图文件，整合出 10 个可见地图集与 10 个隐藏地图集。前后各预热一轮，再按 ABBA 顺序交错测量，各 6 轮、每轮独立 Python 进程。操作系统文件缓存已经预热，不能称为冷磁盘启动。每轮 Mods 顶层文件时间／大小摘要与 Catalog 身份摘要均一致。
 
 | 阶段（中位数） | 旧式名称读取 | 原始条目索引 | 差值 |
 | --- | ---: | ---: | ---: |
@@ -113,7 +123,7 @@ ZIP 条目的文件和目录不互斥：`Maps/Pack.bin` 和 `Maps/Pack.bin/A.bin
 
 #### 已知地图的 ZIP 单文件读取（2026-12-12）
 
-在 Windows、CPython 3.15.2、热文件缓存下，从 57 个含地图的实际 Mod ZIP 中按成员数取中位、九成分位和最大包。每个包选大小最接近 64 KiB 的地图，交替运行完整索引基线和单文件查找各 20 次，比较从打开 ZIP 到读完地图的中位耗时。完整索引基线在同一构建中复现 `49ae471c` 的索引构造路径。所有样本选中的成员偏移及读取字节一致。
+在 Windows、CPython 3.15.2、热文件缓存下，从 57 个含地图的实际 Mod ZIP 中按成员数取中位、九成分位和最大的 Mod。每个 Mod 选大小最接近 64 KiB 的地图，交替运行完整索引基线和单文件查找各 20 次，比较从打开 ZIP 到读完地图的中位耗时。完整索引基线在同一构建中复现 `49ae471c` 的索引构造路径。所有样本选中的成员偏移及读取字节一致。
 
 | ZIP | 成员数 | 普通 ZIP（ms） | Everest 内容读取（ms） |
 | --- | ---: | ---: | ---: |
@@ -140,7 +150,7 @@ ZIP 条目的文件和目录不互斥：`Maps/Pack.bin` 和 `Maps/Pack.bin/A.bin
 
 ### SID 到 LevelSet 的归属规则
 
-- Campaign 在此对应 Everest 的 LevelSet。对非空 SID，归属是最后一个 `/` 之前的原始文本，不是首段，也不是 Mod metadata 名称。例如 `Cdog/ExtendedCSides/Example` 属于 `Cdog/ExtendedCSides`。
+- Campaign 在此对应 Everest 的 LevelSet。对非空 SID，归属取最后一个 `/` 之前的原始文本。例如 `Cdog/ExtendedCSides/Example` 属于 `Cdog/ExtendedCSides`。不能只取首段或用模块名推断归属。
 - `berries.game.saves.progress.level.campaign_name(sid)` 统一提供上述派生，空 SID 抛出 `ValueError`；存档的加载校验、成员归属、冲突修复及转移范围复用该函数，不各自实现路径拆分。
 - 没有 `/` 的非空 SID 属于空字符串 LevelSet；原版已映射 SID 如 `Celeste/1-ForsakenCity` 属于 `Celeste`。不能统一把无分隔符的 SID 当作原版。
 - 不折叠大小写、替换分隔符、折叠点段或删去扩展名；这里处理的是最终 SID，不是要先规范化的地图文件路径。尤其不能用宿主 `Path.parent` 改写其语义。
@@ -168,11 +178,13 @@ ZIP 条目的文件和目录不互斥：`Maps/Pack.bin` 和 `Maps/Pack.bin/A.bin
 
 ### Mod 文件名、清单与启停名单
 
-Everest `790e3a5` 的 `Everest.Loader.cs` 约 109–141、179–193 行以物理包文件名精确查表，名单逐行先判断行首 `#`，再去除首尾空白。只发现以小写 `.zip` 结尾的文件，目录排除精确的 `Cache`。Berries 保留扫描得到的拼写；导出时拒绝会被解释为注释、被裁剪或拆成多行的文件名。预演添加包时，实际落盘能否共存按宿主 `Path` 语义检查。命令行用 `file:` 或 `name:` 区分物理包与清单名称。
+Everest `790e3a5` 的 `Everest.Loader.cs` 约 109–141、179–193 行以 Mod 文件名精确查表，名单逐行先判断行首 `#`，再去除首尾空白。只发现以小写 `.zip` 结尾的文件，目录排除精确的 `Cache`。Berries 保留扫描得到的拼写；导出时拒绝会被解释为注释、被裁剪或拆成多行的文件名。预演添加 Mod 时，实际落盘能否共存按宿主 `Path` 语义检查。
+
+启停、移除、影响查询以及 `resolve()` 的 `keep_enabled` 和 `keep_disabled` 直接接受精确的文件名字符串。求解目标和冲突规则只接受模块名或 `ModuleSpec`。`DepGraph.iter_dependencies()` 接受模块名或图中的 `ModInfo`，`iter_dependents()` 按模块名反查。CLI 的依赖查询用 `--file` 查找 Mod，反查时展开 Mod 内全部模块名。CLI 的 `resolve` 将 `--name`、`--file` 和 `--exclude` 分别传给 `targets`、`keep_enabled` 和 `keep_disabled`。
 
 同文件约 274–298、364–388 行的 `LoadZip` 按归档顺序使用首个原始名称为 `everest.yaml` 或 `everest.yml` 的条目，`LoadDir` 按宿主路径优先查找 `everest.yaml`。Berries 在两类来源上分别遵循该选择。ZIP 与目录各自的发现排序沿用 Python 字符串顺序，未模拟 .NET 随区域设置变化的排序。
 
-同文件约 341–349、423–431 行在没有反序列化结果时使用 dummy 身份。ZIP 名称取 `_zip_` 加去掉最后一个扩展名的文件名，目录名称取 `_dir_` 加完整目录名，均保留原始大小写。ZIP 中只有 `EVEREST.YAML` 时按缺少清单处理，物理包仍参与加载。启停名单继续使用实际文件名或目录名。
+同文件约 341–349、423–431 行在没有反序列化结果时使用 dummy 身份。ZIP 名称取 `_zip_` 加去掉最后一个扩展名的文件名，目录名称取 `_dir_` 加完整目录名，均保留原始大小写。ZIP 中只有 `EVEREST.YAML` 时按缺少清单处理，Mod 仍参与加载。启停名单继续使用实际文件名或目录名。
 
 ### Dialog key
 
@@ -186,7 +198,7 @@ Everest `790e3a5` 的 `Everest.Loader.cs` 约 109–141、179–193 行以物理
 
 Python `casefold()` 使用 Unicode 完整大小写折叠，允许一个字符展开为多个字符，例如 `ß` 折叠为 `ss`；.NET `OrdinalIgnoreCase` 不采用这种多字符展开。因此 `Straße` 与 `STRASSE` 在 Pist 的 `CaseFoldDict` 中视为同键，在游戏的比较器中不是同键。当前实现保留这一已知差异：极少数 Unicode Dialog key 可能在 Pist 中发生游戏里不存在的覆盖或误命中，本次仅澄清文档，不替换比较器。
 
-普通 ASCII 字母大小写比较一致；不能据此泛化到所有 Unicode 字符，不同运行时的 Unicode 数据版本也可能不同。大小写折叠也不是 NFC 等通用 Unicode 归一化。这一限制仅涉及使用 `CaseFoldDict` 的查询，不能扩展为 ZIP 路径、SID 或 Mod 名称忽略大小写的依据。
+普通 ASCII 字母大小写比较一致，不能据此泛化到所有 Unicode 字符，不同运行时的 Unicode 数据版本也可能不同。大小写折叠也不是 NFC 等通用 Unicode 归一化。这一限制仅涉及使用 `CaseFoldDict` 的查询，不能扩展为 ZIP 路径、SID、Mod 文件名或模块名忽略大小写的依据。
 
 参考：[Python str.casefold](https://docs.python.org/3/library/stdtypes.html#str.casefold)、[.NET StringComparer.OrdinalIgnoreCase](https://learn.microsoft.com/en-us/dotnet/api/system.stringcomparer.ordinalignorecase?view=net-8.0)。
 

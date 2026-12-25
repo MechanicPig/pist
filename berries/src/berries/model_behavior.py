@@ -6,18 +6,20 @@ copy=False omits the value entirely; model_post_copy rebuilds derived state.
 """
 
 from annotationlib import Format, get_annotations
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cache, wraps
 from inspect import Parameter, Signature
 from keyword import iskeyword
-from typing import Any, Literal, Self, cast, dataclass_transform, overload
+from typing import cast, dataclass_transform, overload
+lazy from collections.abc import Iterator, Mapping
+lazy from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, GetCoreSchemaHandler
-from pydantic._internal._model_construction import ModelMetaclass  # noqa: PLC2701
+from pydantic import BaseModel, Field
 from pydantic.fields import FieldInfo, ModelPrivateAttr
 from pydantic_core import PydanticUndefined, core_schema
+lazy from pydantic import GetCoreSchemaHandler
 
 
 @dataclass(frozen=True)
@@ -167,7 +169,7 @@ def _private_inputs(model: type[BaseModel]) -> tuple[_PrivateInput, ...]:
     return tuple(result)
 
 
-def _initialize_private_inputs(model: BaseModel, _: object, /) -> None:
+def _init_private_inputs(model: BaseModel, _: object, /) -> None:
     for item in _private_inputs(type(model)):
         alias = item.attr.alias
         assert alias is not None
@@ -218,14 +220,14 @@ def _hash_values(model: BaseModel) -> int:
 
 
 @dataclass_transform(kw_only_default=True, field_specifiers=(Field, PrivateAttr))
-class _FieldModelMeta(ModelMetaclass):
+class _FieldModelMeta(type(BaseModel)):
     """Declare constructor field specifiers without changing class creation."""
 
 
 class FieldModel(BaseModel, metaclass=_FieldModelMeta):
     """BaseModel with opt-in field policies; other Pydantic models are unchanged."""
 
-    model_post_init = _initialize_private_inputs
+    model_post_init = _init_private_inputs
 
     @classmethod
     def _wrap_post_init(cls) -> None:
@@ -250,7 +252,7 @@ class FieldModel(BaseModel, metaclass=_FieldModelMeta):
                     if value is not PydanticUndefined:
                         values[name] = value
                 object.__setattr__(self, '__pydantic_private__', values)
-            _initialize_private_inputs(self, context)
+            _init_private_inputs(self, context)
             callback(self, context)
 
         cls.model_post_init = model_post_init
