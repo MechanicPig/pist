@@ -125,7 +125,7 @@ whitelist = update_list(whitelist, add=changes.to_enable, remove=changes.to_disa
 
 ### 加载顺序和自定义策略
 
-默认按[官方 Everest 规则](everest-dep-loading.md)静态推演，不检测或模拟 Everest Ultra。替换推演时，`LoadingStrategy` 接受按发现顺序排列的已启用 Mod 和关键字参数 `builtin_versions`，返回 `ModLoading`。使用输入中的对象，保留 `ModSnapshot` 携带的资源。每次推演的 `mods` 按资源顺序列出，`providers` 按注册顺序给出实际提供者。调整资源覆盖顺序可以直接复用 `load_everest()`，只替换结果的 `mods`。
+默认按[官方 Everest 规则](everest-dep-loading.md)静态推演。自定义策略 `LoadingStrategy` 接受按发现顺序排列的已启用 Mod 和关键字参数 `builtin_versions`，返回 `ModLoading`。使用输入中的对象，保留 `ModSnapshot` 携带的资源。每次推演的 `mods` 按资源顺序列出，`providers` 按注册顺序给出实际提供者。调整资源覆盖顺序可以直接复用 `load_everest()`，只替换结果的 `mods`。
 
 ```python
 from dataclasses import replace
